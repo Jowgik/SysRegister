@@ -1,0 +1,15 @@
+//! What every engine test shares: a fresh database made through the migrator, the origin's keys and a signed trigger, the
+//! commands the tests send, the image of every table read back through the units' own types, and the checks of an outcome by
+//! its exact variant. Tests use no assert macro (clippy.toml): each returns `Result<(), String>`. The database is the one
+//! `DATABASE_URL` names; each test makes a database of its own on it.
+
+pub(crate) use fixture::lane::{recorded, rows};
+pub(crate) use fixture::outcome::{applied, ok, run, shown};
+pub(crate) use fixture::lane::unsigned;
+pub(crate) use support::project::sealer_of;
+pub(crate) use fixture::image::{Image, image};
+pub(crate) use fixture::world::World;
+pub(crate) use fixture::lane::Lane;
+pub(crate) use fixture::lane::lane;
+
+

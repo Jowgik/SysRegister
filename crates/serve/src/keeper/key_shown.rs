@@ -1,0 +1,22 @@
+//! A held key as the routes show it.
+
+use super::key_bodies::KeyAnswer;
+use crate::deploy::Target;
+use contract::refusal::Refusal;
+use trigger::key::{HeldKey, KeyEnd};
+
+impl KeyAnswer {
+    /// The key `held` of `target` as a wall's rows hold it.
+    pub(super) fn of(target: Target, held: &HeldKey) -> Result<Self, Refusal> {
+        Ok(Self {
+            key: held.id().to_string(),
+            name: target.environment().key_name(held.id())?,
+            environment: String::from(target.word()),
+            began: held.validity().start(),
+            ended: match held.validity().end() {
+                KeyEnd::Open => None,
+                KeyEnd::Ended(at) => Some(at),
+            },
+        })
+    }
+}

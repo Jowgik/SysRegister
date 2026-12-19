@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_macros
+// names: core::debug_assert_eq
+pub fn f(x: u8) {
+    debug_assert_eq!(x, 1, "x is one")
+}

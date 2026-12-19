@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import pytest
 
-import jowgik
-from jowgik.developer import Done
-from jowgik.errors import JowgikRefusal
-from jowgik.ids import Id
+import sysregister
+from sysregister.developer import Done
+from sysregister.errors import SregRefusal
+from sysregister.ids import Id
 
 from .env import Product, front_url, made_product, pause
 
@@ -32,19 +32,19 @@ DEFINITIONS = '{"kinds":[' + ",".join([entity("Sale"), entity("Vehicle"), entity
 
 
 @pytest.fixture(scope="module")
-def db() -> jowgik.Jowgik:
+def db() -> sysregister.Sreg:
     product: Product = made_product("live-nodes@example.test")
-    client = jowgik.connect(front_url(), product.keys.sandbox.secret, definitions=DEFINITIONS)
+    client = sysregister.sreg(front_url(), product.keys.sandbox.secret, definitions=DEFINITIONS)
     assert isinstance(client.deploy(DEFINITIONS, "sandbox"), Done)
     return client
 
 
-def started(db: jowgik.Jowgik, kind: str) -> Id:
+def started(db: sysregister.Sreg, kind: str) -> Id:
     pause()
     return db.kind(kind).start({"status": "active"}).unit
 
 
-def test_a_sale_its_vehicle_and_its_buyer_are_one_node_and_the_members_read_back_by_node_and_by_kind(db: jowgik.Jowgik) -> None:
+def test_a_sale_its_vehicle_and_its_buyer_are_one_node_and_the_members_read_back_by_node_and_by_kind(db: sysregister.Sreg) -> None:
     sale, vehicle, buyer = started(db, "Sale"), started(db, "Vehicle"), started(db, "Buyer")
     deal = db.node_kind("Deal")
     pause()
@@ -63,7 +63,7 @@ def test_a_sale_its_vehicle_and_its_buyer_are_one_node_and_the_members_read_back
     assert set(deal.members(begun.node)) == {sale, vehicle, buyer}
 
 
-def test_the_node_id_the_client_derives_is_the_one_the_engine_reads(db: jowgik.Jowgik) -> None:
+def test_the_node_id_the_client_derives_is_the_one_the_engine_reads(db: sysregister.Sreg) -> None:
     sale = started(db, "Sale")
     pause()
     begun = db.node_kind("Deal").begin(sale)
@@ -71,9 +71,9 @@ def test_the_node_id_the_client_derives_is_the_one_the_engine_reads(db: jowgik.J
     assert db.node_members(begun.node) == (sale,)
 
 
-def test_a_unit_of_a_kind_the_deal_does_not_name_is_refused_JG1348_and_the_node_is_not_begun(db: jowgik.Jowgik) -> None:
+def test_a_unit_of_a_kind_the_deal_does_not_name_is_refused_JG1348_and_the_node_is_not_begun(db: sysregister.Sreg) -> None:
     sale, stranger = started(db, "Sale"), started(db, "Stranger")
     pause()
-    with pytest.raises(JowgikRefusal) as refused:
+    with pytest.raises(SregRefusal) as refused:
         db.node_kind("Deal").begin(sale, [stranger])
     assert refused.value.code == "JG1348"

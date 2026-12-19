@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::default::Default::default
+pub fn f() -> u8 {
+    Default::default()
+}

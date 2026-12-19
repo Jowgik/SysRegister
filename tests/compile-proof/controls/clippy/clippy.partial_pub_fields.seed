@@ -1,0 +1,12 @@
+// expect: clippy::partial_pub_fields
+#[derive(Debug)]
+pub struct Holding {
+    pub node: u64,
+    amount: i64,
+}
+
+impl Holding {
+    pub fn amount(&self) -> i64 {
+        self.amount
+    }
+}

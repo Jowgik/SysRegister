@@ -31,12 +31,15 @@ from typing import Annotated, Literal, TypeVar, assert_never, dataclass_transfor
 
 from .base import SregError
 
-TextWord = Literal["digit", "letter", "space", "punctuation"]
+TextWord = Literal["digit", "letter", "space", "punctuation", "line_break", "tab", "symbol", "mark", "unicode_punctuation"]
 Atom = Literal["entity", "agent"]
 Access = Literal["open", "closed"]
 
-CLASS_ORDER: tuple[TextWord, ...] = ("digit", "letter", "space", "punctuation")
+CLASS_ORDER: tuple[TextWord, ...] = ("digit", "letter", "space", "punctuation", "line_break", "tab", "symbol", "mark", "unicode_punctuation")
 """The classes in the one order the file is written in, so the same limits are the same bytes whatever order they were given in."""
+
+DEFAULT_FORMAT: tuple[TextWord, ...] = ("digit", "letter", "space", "punctuation")
+"""The classes a text takes when its format is not given: the four the engine named first, so a definition written before the later classes keeps its bytes."""
 
 
 class DefinitionNotWritable(SregError):
@@ -79,7 +82,7 @@ class Text:
 
     longest: int
     shortest: int = 0
-    format: Sequence[TextWord] = CLASS_ORDER
+    format: Sequence[TextWord] = DEFAULT_FORMAT
     sensitive: bool = False
 
 
@@ -91,7 +94,7 @@ class StateText:
     first: str
     steps: Sequence[tuple[str, str]]
     shortest: int = 0
-    format: Sequence[TextWord] = CLASS_ORDER
+    format: Sequence[TextWord] = DEFAULT_FORMAT
     sensitive: bool = False
 
 

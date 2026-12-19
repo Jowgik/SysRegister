@@ -1,0 +1,4 @@
+// expect: clippy::get_unwrap
+pub fn first(v: &[u8]) -> u8 {
+    *v.get(0).unwrap()
+}

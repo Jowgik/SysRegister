@@ -18,7 +18,7 @@ export interface Home {
 /** Where the key signs, as the front answers it. */
 export interface KeyPlace {
   readonly key: Id;
-  /** The key's name: `sreg_key_test_` or `sreg_key_live_` (or the older `jk_key_` form) and 24 letters. */
+  /** The key's name: `sreg_key_test_` or `sreg_key_prod_` (or an older `sreg_key_live_` or `jk_key_` form) and 24 letters. */
   readonly name: string;
   readonly environment: Target;
   readonly origin: Id;
@@ -52,13 +52,14 @@ export function keyNameOf(environment: Target, key: Id): string {
   return prefixOf(environment) + lettersOf(key);
 }
 
-/** The two prefixes a key's stored name can carry: the current front's and the older one's, for keys made before 2026-12-14. */
+/** The prefix the current front gives a key of `environment` (`Environment::key_prefix`). */
 function prefixOf(environment: Target): string {
-  return environment === "sandbox" ? "sreg_key_test_" : "sreg_key_live_";
+  return environment === "sandbox" ? "sreg_key_test_" : "sreg_key_prod_";
 }
 
-function olderPrefixOf(environment: Target): string {
-  return environment === "sandbox" ? "jk_key_test_" : "jk_key_live_";
+/** The older prefixes a key's stored name can still carry: `jk_key_` for keys made before 2026-12-14, and `sreg_key_live_` for production keys made before 2026-12-17. */
+function olderPrefixesOf(environment: Target): readonly string[] {
+  return environment === "sandbox" ? ["jk_key_test_"] : ["sreg_key_live_", "jk_key_live_"];
 }
 
 function lettersOf(key: Id): string {
@@ -70,9 +71,10 @@ function lettersOf(key: Id): string {
   return letters;
 }
 
-/** Both names key `key` of `environment` can be stored under: the current prefix and the older prefix the front still reads. */
+/** Every name key `key` of `environment` can be stored under: the current prefix and each older prefix. */
 export function keyNamesOf(environment: Target, key: Id): readonly string[] {
-  return [prefixOf(environment) + lettersOf(key), olderPrefixOf(environment) + lettersOf(key)];
+  const letters = lettersOf(key);
+  return [prefixOf(environment) + letters, ...olderPrefixesOf(environment).map((prefix) => prefix + letters)];
 }
 
 function homeOf(fields: Fields): Home {

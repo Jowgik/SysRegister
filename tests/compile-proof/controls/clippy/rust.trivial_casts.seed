@@ -1,0 +1,4 @@
+// expect: trivial_casts
+pub fn cast(x: &mut u8) -> &u8 {
+    x as &u8
+}

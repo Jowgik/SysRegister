@@ -1,0 +1,37 @@
+//! The founding of a wall by the keeper.
+
+use super::ground::Ground;
+use super::seat::Seat;
+use super::under::Under;
+use super::whole::Keeper;
+use crate::Front;
+use crate::keys::Half;
+use base::id::{self, Uuid};
+use contract::founding::Founder;
+use contract::place::KeyIds;
+use contract::refusal::Refusal;
+use contract::wire;
+
+impl Front {
+    /// The wall `wall`, founded by `keeper` when `ground` says it is not yet, with each of `halves` begun on it that it does not hold: its
+    /// founding act's transaction. Called again, it begins what is missing and nothing twice.
+    ///
+    /// # Errors
+    /// The refusals of the founding and of each act; the project's declaring act unread.
+    pub(crate) async fn raised(&self, wall: Uuid, ground: Ground, under: Under, keeper: &Keeper, halves: &[Half]) -> Result<Uuid, Refusal> {
+        let founding = match ground {
+            Ground::Founded { founding } => founding,
+            Ground::Issued => {
+                let founder = match under {
+                    Under::Itself => Founder::of(wall)?,
+                    Under::Project(project) => Founder::under(wall, project, self.declaring_of(project).await?)?,
+                };
+                let seat = Seat { wall, ids: KeyIds::new(id::issue(), id::issue(), founder.agent()) };
+                let (command, first) = keeper.founds(seat, founder)?;
+                Refusal::applied(&self.founded(wall, wire::Founding::made(command, first)).await?.0)?
+            }
+        };
+        self.begun(&self.opened(wall).await?, keeper, halves).await?;
+        Ok(founding)
+    }
+}

@@ -1,0 +1,8 @@
+// expect: unreachable_pub
+mod inner {
+    pub fn hidden() {}
+}
+
+pub fn call() {
+    inner::hidden()
+}

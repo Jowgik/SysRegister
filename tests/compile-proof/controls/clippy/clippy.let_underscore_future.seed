@@ -1,0 +1,6 @@
+// expect: clippy::let_underscore_future
+pub async fn later() {}
+
+pub fn drops() {
+    let _ = later();
+}

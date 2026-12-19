@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::option::Option::map_or
+pub fn f(x: Option<u8>) -> u8 {
+    x.map_or(0, |v| v)
+}

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_macros
+// names: core::panic
+pub fn f() {
+    core::panic!("stop")
+}

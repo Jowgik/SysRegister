@@ -1,0 +1,3 @@
+# Seeded defect: a workspace with no members list. It must be refused, never read as an empty engine.
+[workspace]
+resolver = "3"

@@ -1,0 +1,25 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "unit"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The unit level (founder, 2026-11-17, on one crate per level starting with `unit` above the atoms and below the store: "yes.
+# crates. that also matches rust."): unit kinds and units. It stands on the crates this manifest names; no atom crate names it, and
+# the engine stands on it. No statement builder and no database library: every table, column, insert and select
+# is the store's (crates/store).
+[dependencies]
+base = { path = "../base" }
+record = { path = "../record" }
+# The operation kind names the atom operations its expansion is made of and the grant it needs.
+action = { path = "../action" }
+# A kind is declared only when an act could carry what it describes: the ceilings of one act are the transaction atom's.
+transaction = { path = "../transaction" }
+# A kind declares rules as data over its facts with the generic operators (founder, 2026-11-17: "we define set of generic operations
+# allowed. the kinds and values will be only compared."); the operators are the one home of a comparison.
+operators = { path = "../operators" }
+
+[lints]
+workspace = true

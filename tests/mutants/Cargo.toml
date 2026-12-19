@@ -1,0 +1,18 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "mutants"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Bar 13 (docs/design/core-rules.md): the runner reads the workspace as cargo describes it (serde_json into typed structs) and
+# generates its mutants from the code with syn, a parser, never a pattern match on text. Every version is one Cargo.lock holds.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+
+[lints]
+workspace = true

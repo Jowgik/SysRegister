@@ -1,0 +1,7 @@
+# Seeded defect: checks the file does not declare: one absent, one only in a line comment, one only in a block comment,
+# one only in a string.
+path-not-zero | rule 2 | check tests/compile-proof/controls/register/checks.rs path_amount_not_zero
+absent | rule 2 | check tests/compile-proof/controls/register/checks.rs path_never_written
+commented | rule 2 | check tests/compile-proof/controls/register/checks.rs path_commented_out
+block | rule 2 | check tests/compile-proof/controls/register/checks.rs path_also_commented
+string | rule 2 | check tests/compile-proof/controls/register/checks.rs path_only_in_a_string

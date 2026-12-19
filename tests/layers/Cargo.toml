@@ -1,0 +1,14 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "layers"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The layer check: every crate under crates/ is assigned a level here, and no crate may depend on a
+# crate above it. Reads each crate's own Cargo.toml; refuses a crate this table does not name.
+[dependencies]
+
+[lints]
+workspace = true

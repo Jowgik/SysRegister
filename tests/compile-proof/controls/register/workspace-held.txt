@@ -1,0 +1,7 @@
+# Correct case: a type home under each checked root of the held workspace, each real, and the register's checks reach them.
+core-amount-sealed | rule 2 | type fixture_core_one::CoreAmount
+lane-amount-sealed | rule 2 | type fixture_lane_one::LaneAmount
+lane-holding-sealed | rule 4 | type fixture_lane_one::LaneHolding
+lane-side-named | rule 4 | type fixture_lane_one::LaneSide
+proto-token-sealed | rule 3 | type fixture_proto_one::ProtoToken
+lane-check-declared | rule 5 | check tests/compile-proof/controls/register/checks.rs path_balances

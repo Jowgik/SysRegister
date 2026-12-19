@@ -1,0 +1,25 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "seal"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The seal (founder-rulings.md#hash-and-seal): the wall's writer chains each commit as one block over a
+# Merkle root per table, proves a leaf's inclusion, and names every tampering. It stands on the crates this manifest names: no database
+# library, no SQL; the engine hands it leaves and stores what it returns (founder-rulings.md#no-sql-and-strict-code).
+[dependencies]
+store = { path = "../store" }
+base = { path = "../base" }
+ed25519-dalek.workspace = true
+
+[dev-dependencies]
+# The refusal checks every crate's tests share (tests/support/src/row.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+sealer = { path = "../sealer" }
+# The test that every refusal has its own code reads the `coded!` table from the source with syn (ban 19).
+ban = { path = "../../tests/ban" }
+
+[lints]
+workspace = true

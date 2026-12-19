@@ -1,0 +1,8 @@
+// expect: clippy::manual_let_else
+pub fn first(x: Option<u8>) -> u8 {
+    let y = match x {
+        Some(v) => v,
+        None => return 0,
+    };
+    y
+}

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_macros
+// names: core::assert_ne
+pub fn f(x: u8) {
+    assert_ne!(x, 1, "x is not one")
+}

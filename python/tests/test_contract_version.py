@@ -21,8 +21,8 @@ def _front_serving(version: int, seen: list[str]) -> Front:
     return Front("http://front.test", httpx.Client(transport=httpx.MockTransport(handler)))
 
 
-def test_the_sdk_is_written_against_the_engines_contract_version_12() -> None:
-    assert CONTRACT_VERSION == 13
+def test_the_sdk_is_written_against_the_engines_contract_version_23() -> None:
+    assert CONTRACT_VERSION == 23
 
 
 def test_a_served_version_equal_to_the_sdks_is_held_and_any_other_is_a_mismatch_naming_both() -> None:

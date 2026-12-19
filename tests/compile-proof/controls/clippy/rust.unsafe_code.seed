@@ -1,0 +1,2 @@
+// expect: unsafe_code
+pub unsafe fn raw() {}

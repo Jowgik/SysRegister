@@ -1,0 +1,39 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "record"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autotests = false
+
+# The record atom (founder-rulings.md#what-jowgik-is, 2026-11-13: one crate per atom, flat under crates/): value, fact, state
+# with its hash chain, start and the paths value moves by. It stands on base alone. No statement builder and no database
+# library: every table, column, insert and select is the store's (crates/store).
+[dependencies]
+base = { path = "../base" }
+
+# The one driver that compiles a named program alone (tests/compile-proof/src/alone.rs).
+[dev-dependencies]
+# The refusal checks every crate's tests share (tests/support/src/row.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+compile-proof = { path = "../../tests/compile-proof" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "record_correct_refusals"
+path = "tests/correct_refusals.rs"
+
+[[test]]
+name = "record_correct_value"
+path = "tests/correct_value.rs"
+
+[[test]]
+name = "record_lane_c"
+path = "tests/lane_c.rs"
+
+[[test]]
+name = "record_atom_gates"
+path = "tests/atom_gates.rs"

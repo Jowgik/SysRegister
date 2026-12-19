@@ -1,0 +1,5 @@
+# Seeded defect, the same as open-lane but under crates/: caught in the same way, so a member outside crates/ is held to the
+# same corpus as one inside.
+[workspace]
+resolver = "3"
+members = ["crates/*"]

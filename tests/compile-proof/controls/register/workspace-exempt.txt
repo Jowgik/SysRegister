@@ -1,0 +1,3 @@
+# Seeded defect: the register names a type of a member under an exempt root (tests). That member is the build's own, not
+# engine code, so its types are in no corpus and the register refuses the home.
+loose-sealed | rule 2 | type fixture_harness::Loose

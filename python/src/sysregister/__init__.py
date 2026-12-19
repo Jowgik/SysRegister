@@ -13,6 +13,7 @@
 
 from . import define, typed
 from .base import SregError
+from .body import Erasure
 from .command import Operation
 from .developer import (
     Sreg,
@@ -121,6 +122,7 @@ __all__ = [
     "BegunNode",
     "BlockEntry",
     "Decimal",
+    "Erasure",
     "Finding",
     "Holding",
     "IssuedKey",

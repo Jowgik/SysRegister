@@ -1,0 +1,119 @@
+//! The route that reads a transaction's outcome.
+
+use super::answers::OutcomeAnswer;
+use crate::came::Came;
+use crate::grants::GrantAnswer;
+use crate::{Front, Opened, Reply};
+use action::node::Used;
+use action::operation::Called;
+use base::id::Uuid;
+use base::mark::Read as Marked;
+use contract::refusal::Refusal;
+use contract::whole::{ActFactAnswer, CallAnswer, ChangedAnswer, JoinedAnswer, MovedAnswer, level_word, operation_word, sealing_block};
+use contract::wire::{Read as SignedRead, base64};
+use engine::read::{ActNode, ActWhole, Read, Recorded};
+use serde_json::json;
+use std::collections::BTreeSet;
+use store::stored::Cell;
+use transaction::outcome::Outcome;
+
+impl Front {
+    /// `GET /v1/walls/{wall}/outcomes/{transaction}`: the transaction's outcome as the record holds it, whole (`Walls::act_whole`), with the
+    /// agent its trigger names (bar 10: the agent is read through the trigger, never copied). A fact's value is shown as its row holds
+    /// it, so a sensitive one stays ciphertext for every reader (design.md section 10). What the act called and the grant it used are the
+    /// whole wall's to know, so a reader whose read grant does not reach the wall is told they are left out (`narrowed`), and is shown
+    /// only the records its grant reaches and, of those, only the facts it reads. Every statement names the transaction or a row it names,
+    /// so its cost is the act's size, which the act ceiling bounds, and never the wall's.
+    pub(crate) async fn outcome(&self, wall: Uuid, read: SignedRead) -> Result<Reply, Refusal> {
+        let opened = self.opened(wall).await?;
+        let reader = self.proven(&opened, read.received()).await?;
+        let whole = match self.walls(&opened.environment).act_whole(&opened.writer, read.target()).await? {
+            Recorded::Held(whole) => whole,
+            Recorded::Unknown => {
+                // A reader that holds no read grant is refused before it is told whether the wall holds the transaction.
+                let _scope = reader.scope(Vec::new()).await?;
+                return Err(Refusal::TransactionUnknown);
+            }
+        };
+        let scope = reader.scope(touched(&whole)).await?;
+        let header = whole.header();
+        let by = Read::<trigger::Row<'static, Marked>>::of()?.equals(store::trigger::Column::Id, Cell::Id(header.trigger()));
+        let triggers: Vec<trigger::Row<'static, Marked>> = self.walls(&opened.environment).select(&opened.writer, &by).await?;
+        let trigger = triggers.first().ok_or(Refusal::TransactionUnknown)?;
+        let (outcome, code) = match header.outcome() {
+            Outcome::Applied => (Came::Applied, None),
+            Outcome::Refused(cause) => (Came::Refused, Some(String::from(cause.code()))),
+        };
+        let (operation, level) = match whole.node() {
+            ActNode::Written(node) => {
+                let operation = match node.called() {
+                    Called::One(called) => Some(String::from(operation_word(&called))),
+                    Called::NoSingleOne | Called::Unheld(_) => None,
+                };
+                (operation, Some(String::from(level_word(&node.level()))))
+            }
+            ActNode::Unwritten => (None, None),
+        };
+        let narrowed = !scope.reaches_wall();
+        let (call, grant) = if narrowed { (None, None) } else { (Some(self.call_shown(&opened, header.id()).await?), self.grant_used(&opened, whole.node()).await?) };
+        let mut changed = Vec::new();
+        for made in whole.changed().iter().filter(|made| scope.reaches(made.version().unit())) {
+            changed.push(ChangedAnswer::of(made)?);
+        }
+        Ok(Reply::ok(json!(OutcomeAnswer {
+            transaction: header.id().to_string(),
+            outcome: String::from(outcome.word()),
+            code,
+            reason: String::from(header.reason()),
+            time: header.time(),
+            trigger: header.trigger().to_string(),
+            agent: trigger.claim().agent().to_string(),
+            action: trigger.claim().action().to_string(),
+            kind: String::from(header.under().name()),
+            kind_version: header.under().version(),
+            operation,
+            level,
+            leaf: base64(&header.leaf()),
+            block: sealing_block(whole.sealing()),
+            changed,
+            facts: whole.facts().iter().filter(|row| scope.reads(row.attribute(), row.unit())).map(ActFactAnswer::of).collect(),
+            memberships: whole.memberships().iter().filter(|change| scope.reaches(change.member().id())).map(JoinedAnswer::of).collect(),
+            moved: whole.holdings().iter().filter(|row| scope.reaches(row.unit())).map(MovedAnswer::of).collect(),
+            narrowed,
+            call,
+            grant,
+        })))
+    }
+
+    /// What the act of `transaction` called, from its stored command read back under the kinds the wall holds in force.
+    async fn call_shown(&self, opened: &Opened, transaction: Uuid) -> Result<CallAnswer, Refusal> {
+        let kinds = opened.writer.kinds().await?;
+        let calls = self.walls(&opened.environment).calls_of(&opened.writer, &[transaction], &kinds).await?;
+        Ok(CallAnswer::of(calls.get(&transaction)))
+    }
+
+    /// The grant the act node `node` records the act used, with its scope; none for an act that used none.
+    async fn grant_used(&self, opened: &Opened, node: &ActNode) -> Result<Option<GrantAnswer>, Refusal> {
+        let used = match node {
+            ActNode::Written(row) => row.used(),
+            ActNode::Unwritten => return Ok(None),
+        };
+        let grant = match used {
+            Used::Grant(grant) => grant,
+            Used::Nothing => return Ok(None),
+        };
+        let named = Read::<engine::grant::Row<Marked>>::of()?.equals(store::grant::Column::Node, Cell::Id(grant));
+        let rows: Vec<engine::grant::Row<Marked>> = self.walls(&opened.environment).select(&opened.writer, &named).await?;
+        // The grant an act node names is a node of the same wall: none is a record that does not hold together.
+        rows.first().map(|row| Some(GrantAnswer::of(row))).ok_or(Refusal::NodeUnknown)
+    }
+}
+
+/// The units an act touched: those it made a version of, stated a fact of, joined or took out, and moved value of.
+fn touched(whole: &ActWhole) -> Vec<Uuid> {
+    let changed = whole.changed().iter().map(|changed| changed.version().unit());
+    let stated = whole.facts().iter().map(record::fact::FactRow::unit);
+    let joined = whole.memberships().iter().map(|change| change.member().id());
+    let moved = whole.holdings().iter().map(record::value::HoldingRow::unit);
+    changed.chain(stated).chain(joined).chain(moved).collect::<BTreeSet<Uuid>>().into_iter().collect()
+}

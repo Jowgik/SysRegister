@@ -1,0 +1,31 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "test-units"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The test units (founder-rulings.md#fact-and-unit: "you can bulid test kinds."): the rows listed from the code of Parts
+# Hisaab, Yardik and Loopency in docs/design/test-units.md, read from that one home and built through the engine's typed door.
+# No test unit is in a core crate ("no kinds in the core units."); this crate is a test.
+[dependencies]
+store = { path = "../../crates/store" }
+base = { path = "../../crates/base" }
+engine = { path = "../../crates/engine" }
+# The agent kind the founding act of a test wall carries.
+unit = { path = "../../crates/unit" }
+record = { path = "../../crates/record" }
+trigger = { path = "../../crates/trigger" }
+node = { path = "../../crates/node" }
+action = { path = "../../crates/action" }
+seal = { path = "../../crates/seal" }
+sealer = { path = "../../crates/sealer" }
+# The project's sealed declaring act a wall's move carries.
+support = { path = "../support" }
+sea-query.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+# Seeded defect: lines that are not an invariant with one of the two homes: a third home kind, a missing home, a home
+# with no name, and the database guard home that no longer exists (founder-rulings.md#no-sql-and-strict-code).
+runtime | rule 2 | test checks_it_at_run_time
+homeless | rule 2
+nameless | rule 2 | check tests/compile-proof/controls/register/checks.rs
+sql | rule 2 | guard target/homes/record.sql no_change

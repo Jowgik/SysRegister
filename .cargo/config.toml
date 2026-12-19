@@ -1,0 +1,4 @@
+# The AWS SDK takes a caller's own rustls crypto provider (CryptoMode::Custom) only under this cfg, which it names unstable:
+# the head store's TLS runs on rustls-graviola, pure Rust, so no C library is built (ADR 0002).
+[build]
+rustflags = ["--cfg", "aws_sdk_unstable"]

@@ -1,0 +1,4 @@
+// expect: clippy::let_underscore_untyped
+pub fn drops() {
+    let _ = 1_u8;
+}

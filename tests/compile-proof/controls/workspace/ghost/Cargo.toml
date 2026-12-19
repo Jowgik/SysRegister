@@ -1,0 +1,4 @@
+# Seeded defect: a member that names a folder with no Cargo.toml. It must be refused, never skipped.
+[workspace]
+resolver = "3"
+members = ["lanes/ghost"]

@@ -1,0 +1,8 @@
+// expect: clippy::disallowed_methods
+// names: sea_query::InsertStatement::with_cte
+// uses: sea-query
+pub fn carrying() -> sea_query::InsertStatement {
+    let mut insert = sea_query::Query::insert();
+    let _ = insert.with_cte(sea_query::WithClause::new());
+    insert
+}

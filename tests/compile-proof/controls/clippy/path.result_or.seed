@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::result::Result::or
+pub fn f(x: Result<u8, u8>) -> Result<u8, u8> {
+    x.or(Ok(0))
+}

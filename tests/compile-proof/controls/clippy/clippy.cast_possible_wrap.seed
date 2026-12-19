@@ -1,0 +1,4 @@
+// expect: clippy::cast_possible_wrap
+pub fn wrap(a: u8) -> i8 {
+    a as i8
+}

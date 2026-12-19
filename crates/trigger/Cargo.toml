@@ -1,0 +1,21 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "trigger"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The trigger atom (founder-rulings.md#what-jowgik-is, 2026-11-13: one crate per atom, flat under crates/): the claim, its
+# origin's keys and the proof, the proven claim and the trigger an act writes from it. It stands on base and on record,
+# for the one `Under` type every unit's kind is held with: the
+# transaction that writes it is named by its header's id. No statement builder and no database library: every table,
+# column, insert and select is the store's (crates/store). Its tests run through the engine (crates/engine/tests/trigger).
+[dependencies]
+base = { path = "../base" }
+# The kind a trigger is realized under is the one `Under` type of the record atom, which depends on base alone.
+record = { path = "../record" }
+ed25519-dalek.workspace = true
+
+[lints]
+workspace = true

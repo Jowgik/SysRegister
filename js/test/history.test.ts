@@ -224,7 +224,7 @@ test("the Sreg history calls sign the read hash of each route on the environment
     assert.equal(versions.versions[0]?.version, 1);
     assert.equal(versions.versions[0]?.transaction, transaction);
     assert.equal(versions.versions[0]?.time, 1700000000000000n);
-    assert.deepEqual(versions.versions[0]?.facts, [{ attribute, value: { type: "text", text: "draft" }, stance: "assert", line: 1 }]);
+    assert.deepEqual(versions.versions[0]?.facts, [{ attribute, name: "status", value: { type: "text", text: "draft" }, stance: "assert", line: 1 }]);
     assert.equal(declaring.organization, wall);
     assert.equal(declaring.kind, kind);
     assert.equal(declaring.version, 1);

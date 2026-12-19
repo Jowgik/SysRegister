@@ -1,0 +1,4 @@
+// expect: clippy::as_conversions
+pub fn widen(a: u8) -> u16 {
+    a as u16
+}

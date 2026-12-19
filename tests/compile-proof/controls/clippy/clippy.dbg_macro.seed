@@ -1,0 +1,4 @@
+// expect: clippy::dbg_macro
+pub fn show(x: u8) -> u8 {
+    dbg!(x)
+}

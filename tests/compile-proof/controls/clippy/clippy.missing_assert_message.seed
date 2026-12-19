@@ -1,0 +1,4 @@
+// expect: clippy::missing_assert_message
+pub fn check(x: bool) {
+    assert!(x)
+}

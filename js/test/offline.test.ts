@@ -232,8 +232,8 @@ test("the SDK's only runtime dependencies are the two audited Ed25519 and sha256
   assert.ok(existsSync(join(import.meta.dirname, "..", "..", "package-lock.json")));
 });
 
-test("contract version 11: the number of the version, and the numbers the heads and declaring reads ask by", () => {
-  assert.equal(CONTRACT_VERSION, 11);
+test("contract version 23: the number of the version, and the numbers the heads and declaring reads ask by", () => {
+  assert.equal(CONTRACT_VERSION, 23);
   assert.equal(Asked.Heads, 8);
   assert.equal(Asked.Declaring, 9);
   assert.deepEqual(
@@ -296,6 +296,7 @@ test("a kind's declaring answer is read whole: the action, the block with or wit
     block: { wall, sequence: 1, wall_root: hashed(2), entries: [{ table: "actions", count: 2, root: hashed(3) }], head: hashed(4) },
     proof: { index: 1, size: 2, path: [hashed(5)] },
     signature: toBase64(new Uint8Array(64).fill(6)),
+    encoded: toBase64(utf8("sealed")),
   };
   const read = kindDeclaringOf(new Fields("a declaring", answer));
   assert.deepEqual(read, {
@@ -307,6 +308,7 @@ test("a kind's declaring answer is read whole: the action, the block with or wit
     block: { organization: wall, sequence: 1, previous: null, organizationRoot: new Uint8Array(32).fill(2), entries: [{ table: "actions", count: 2, root: new Uint8Array(32).fill(3) }], head: new Uint8Array(32).fill(4) },
     proof: { index: 1, size: 2, path: [new Uint8Array(32).fill(5)] },
     signature: new Uint8Array(64).fill(6),
+    encoded: utf8("sealed"),
   });
   const after = kindDeclaringOf(new Fields("a declaring", { ...answer, block: { ...answer.block, sequence: 2, previous: hashed(9) } }));
   assert.deepEqual(after.block.previous, new Uint8Array(32).fill(9));

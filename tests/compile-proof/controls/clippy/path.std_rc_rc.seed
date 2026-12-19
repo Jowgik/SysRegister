@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_types
+// names: std::rc::Rc
+pub fn count(shared: std::rc::Rc<u64>) -> u64 {
+    *shared
+}

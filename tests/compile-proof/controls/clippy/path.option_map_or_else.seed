@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::option::Option::map_or_else
+pub fn f(x: Option<u8>) -> u8 {
+    x.map_or_else(|| 0, |v| v)
+}

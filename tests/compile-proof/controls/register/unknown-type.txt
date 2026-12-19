@@ -1,0 +1,4 @@
+# Seeded defect: type homes that are no checked engine type: a type that does not exist, a standard library type.
+amount-sealed | rule 2 | type fixture_sealed::Amount
+ghost | rule 2 | type fixture_sealed::Ghost
+string | rule 2 | type std::string::String

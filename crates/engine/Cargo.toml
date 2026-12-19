@@ -1,0 +1,160 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "engine"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The engine: the only crate that depends on the database library and the async runtime (founder-rulings.md#no-sql-and-strict-code,
+# "the rules run in the Rust engine, and Postgres stores what the engine writes"; founder-rulings.md#transaction, "2. W1": one
+# writer per wall). It executes only what the units build with sea-query, an insert or a select, and applies each wall's
+# commands one at a time in one database transaction each. The units stay pure Rust: no database library below this crate.
+[dependencies]
+operators = { path = "../operators" }
+base = { path = "../base" }
+record = { path = "../record" }
+trigger = { path = "../trigger" }
+node = { path = "../node" }
+transaction = { path = "../transaction" }
+action = { path = "../action" }
+store = { path = "../store" }
+seal = { path = "../seal" }
+# The unit level: unit kinds and units (founder, 2026-11-17: "yes. crates. that also matches rust.").
+unit = { path = "../unit" }
+# The sealer's public key, named by its own type.
+ed25519-dalek.workspace = true
+sea-query.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+# The developer's body is outside data the engine parses at its edge (ADR 0002, "Parsing outside data at the edge"): `crate::body`.
+serde.workspace = true
+serde_json.workspace = true
+# The production key service (`keys::KeyStore`): a wall key's secret from the operating system's random bits (getrandom, ADR
+# 0002, the version uuid already takes) and wiped from memory when dropped (zeroize, ADR 0002).
+getrandom.workspace = true
+zeroize.workspace = true
+# Envelope encryption of personal values (design.md section 10, brief.md promise 11): a per-value data key and the wall's
+# wrapping key. The AEAD is RustCrypto's AES-256-GCM, pure Rust (no C compiler, so the cross checks of scripts/green.sh need no
+# cross C toolchain; ADR 0004), released 2023-09-21; the key derivation is HMAC-SHA256, already the row tag's primitive
+# (store::tag).
+aes-gcm.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+# The form the database reads a login's verifier in (`logins`): the version the front already takes.
+base64.workspace = true
+
+# The sealer holds the signing key and the head store's write: the engine's tests reach it, the engine crate never does
+# (tests/bars/sealer.rs; tests/compile-proof/programs/engine).
+[dev-dependencies]
+sealer = { path = "../sealer" }
+# The project's sealed declaring act a wall's move carries, made once for the tests (tests/support).
+support = { path = "../../tests/support" }
+# The tests that every refusal has its own code read each `coded!` table from the source with syn (ban 19: no atom holds a
+# list of its refusals).
+ban = { path = "../../tests/ban" }
+# The engine's own tests strike the attempts timer by hand (`Clock::Hand`, Decided 2026-11-15c); no other build has that clock,
+# so a production writer's timer is the minute itself (tests/compile-proof/programs/engine/clock-by-hand-outside-tests.rs).
+engine = { path = ".", features = ["hand-clock"] }
+# The one test fixture: the world of a wall, its founding act, the lane and the outcome checks every folder of tests/ shares
+# (founder-rulings.md#the-test).
+fixture = { path = "../../tests/fixture" }
+# The one driver that compiles a named program alone (tests/compile-proof/src/alone.rs), which every program harness calls.
+compile-proof = { path = "../../tests/compile-proof" }
+
+[features]
+# The tests' in-memory key service (`keys::empty`, the map behind a lock) is in the default build, which every test crate takes.
+# Each production crate (front, cli, control, portal) takes the engine with `default-features = false`, so a build of its own cannot name it.
+default = ["memory-keys"]
+memory-keys = []
+# Only the dev-dependency above turns it on.
+hand-clock = []
+
+[lints]
+workspace = true
+
+[[test]]
+name = "action_bars"
+path = "tests/action/bars.rs"
+
+[[test]]
+name = "action_facts"
+path = "tests/action/facts.rs"
+
+[[test]]
+name = "declaration_bars"
+path = "tests/declaration/bars.rs"
+
+[[test]]
+name = "declaration_facts"
+path = "tests/declaration/facts.rs"
+
+[[test]]
+name = "node_bars"
+path = "tests/node/bars.rs"
+
+[[test]]
+name = "node_named"
+path = "tests/node/named.rs"
+
+[[test]]
+name = "record_connected_units"
+path = "tests/record/connected_units.rs"
+
+[[test]]
+name = "record_correct_start"
+path = "tests/record/correct_start.rs"
+
+[[test]]
+name = "record_deterministic_state"
+path = "tests/record/deterministic_state.rs"
+
+[[test]]
+name = "record_ssot_store"
+path = "tests/record/ssot_store.rs"
+
+[[test]]
+name = "transaction_bars"
+path = "tests/transaction/bars.rs"
+
+[[test]]
+name = "trigger_bars"
+path = "tests/trigger/bars.rs"
+
+[[test]]
+name = "trigger_facts"
+path = "tests/trigger/facts.rs"
+
+
+[[test]]
+name = "kinds_record"
+path = "tests/kinds_record/main.rs"
+
+[[test]]
+name = "operations"
+path = "tests/operations/main.rs"
+
+[[test]]
+name = "trigger_kind"
+path = "tests/trigger_kind/main.rs"
+
+# A trigger kind taken by a wall's move act, as every other kind (founder, 2026-12-15: "Trigger: A"; ADR 0004).
+[[test]]
+name = "trigger_moved"
+path = "tests/trigger_moved/main.rs"
+
+# The cost of a scheduled fire, written plain against the same fire through `Writer::due`, on the scheduled fixture
+# (founder-rulings.md, 2026-11-23: "ok. do b."). Bar 14, load, on the build box.
+[[test]]
+name = "trigger_fire"
+path = "tests/gate7_speed/trigger_fire.rs"
+
+# The developer's signed JSON body as the stored record of a signed act (ADR 0004; founder, 2026-11-25: "yes. do it").
+[[test]]
+name = "body"
+path = "tests/body/main.rs"
+
+[[test]]
+name = "kind_codes"
+path = "tests/kind_codes/main.rs"

@@ -1,0 +1,32 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "support"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# What the engine's tests share and no test owns: the project's sealed declaring act a wall's move carries (design.md 4.7, founder,
+# 2026-11-20, "build b"), made through the engine's typed path. This crate is a test; no core crate depends on it.
+[dependencies]
+base = { path = "../../crates/base" }
+engine = { path = "../../crates/engine" }
+action = { path = "../../crates/action" }
+seal = { path = "../../crates/seal" }
+sealer = { path = "../../crates/sealer" }
+store = { path = "../../crates/store" }
+record = { path = "../../crates/record" }
+trigger = { path = "../../crates/trigger" }
+unit = { path = "../../crates/unit" }
+# The refusals a row check names by their codes (row.rs).
+node = { path = "../../crates/node" }
+transaction = { path = "../../crates/transaction" }
+sea-query.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+# The one maker of a portal's proof of a request (`ProofBody::signed`), which `project::Portal` calls.
+contract = { path = "../../crates/contract" }
+
+[lints]
+workspace = true

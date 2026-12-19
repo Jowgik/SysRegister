@@ -100,7 +100,7 @@ test("a key made before 2026-12-14, whose stored name carries the older jk_key_ 
     const key = SecretKey.parse(each.text("secret"));
     const stored = each.object("place");
     const environment = keyPlaceOf(stored, key).environment;
-    const older = keyNameOf(environment, key.id).replace(environment === "sandbox" ? "sreg_key_test_" : "sreg_key_live_", environment === "sandbox" ? "jk_key_test_" : "jk_key_live_");
+    const older = keyNameOf(environment, key.id).replace(environment === "sandbox" ? "sreg_key_test_" : "sreg_key_prod_", environment === "sandbox" ? "jk_key_test_" : "jk_key_live_");
     const json = stored.toJson();
     if (json === null || typeof json !== "object" || Array.isArray(json)) {
       throw new Error("the place is an object");

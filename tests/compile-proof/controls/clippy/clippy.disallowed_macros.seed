@@ -1,0 +1,4 @@
+// expect: clippy::disallowed_macros
+pub fn check(x: bool) {
+    assert!(x, "x holds")
+}

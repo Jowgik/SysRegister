@@ -1,0 +1,4 @@
+// expect: clippy::panic
+pub fn stop() {
+    panic!("stop")
+}

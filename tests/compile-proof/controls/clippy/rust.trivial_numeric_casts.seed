@@ -1,0 +1,4 @@
+// expect: trivial_numeric_casts
+pub fn cast(x: u8) -> u8 {
+    x as u8
+}

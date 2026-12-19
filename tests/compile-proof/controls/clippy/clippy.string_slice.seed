@@ -1,0 +1,4 @@
+// expect: clippy::string_slice
+pub fn tail(s: &str) -> &str {
+    &s[1..]
+}

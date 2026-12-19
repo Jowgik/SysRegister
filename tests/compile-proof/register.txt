@@ -1,0 +1,428 @@
+# The invariant register (compile proof): each invariant of the engine with its one home, one a line.
+#   <id> | <source> | type <crate>::<path>::<Type>
+#   <id> | <source> | check <file> <function>
+# Checked by cargo test (tests/compile-proof). No home is SQL (ban 13, founder-rulings.md#no-sql-and-strict-code).
+id-never-chosen | founder-rulings.md#identity-agent-permission | check crates/base/src/id/issued.rs issue
+id-is-version-7 | founder-rulings.md#identity-agent-permission | check crates/base/src/id/checked.rs checked
+time-set-by-the-writer | founder-rulings.md#time; founder-rulings.md#transaction | check crates/base/src/time/last.rs admit
+time-never-before-1970 | founder-rulings.md#time | check crates/base/src/time/moment.rs parse
+wall-names-one-org | founder-rulings.md#identity-agent-permission, founder-rulings.md#transaction | check crates/store/src/wall.rs holds
+leaf-one-formula | founder-rulings.md#hash-and-seal | check crates/base/src/leaf/formula.rs leaf
+leaf-is-32-bytes | founder-rulings.md#hash-and-seal | check crates/base/src/leaf/stored.rs parse
+refusal-has-one-code | core-rules.md, The test every design passes | type base::refusal::Refusal
+transaction-reason-is-checked-once-where-a-command-is-built | core-rules.md, bar 10 Audited; founder-rulings.md, Decided 2026-11-13e | check crates/transaction/src/reason.rs stated_reason
+refusal-number-is-its-codes-digits-read-at-compile-time | core-rules.md, The test every design passes; docs/ban.md ban 5 | check crates/base/src/lib.rs code_number
+writers-time-never-goes-back | founder-rulings.md#time; one home for the rule, the clock and a replayed record both pass through it | check crates/base/src/time/last.rs admit
+time-of-a-wall-before-its-first-transaction-is-a-case | founder-rulings.md#time; no fallback | type base::time::last::Last
+amount-has-no-raw-constructor-and-no-lowest-i64 | design.md section 5; founder-rulings.md#value | check crates/base/src/amount.rs parse_minor
+amount-of-a-move-is-parsed-where-the-move-is-made | design.md section 5; founder-rulings.md#value; core-rules.md, bar 2 Deterministic | check crates/record/src/path/moving.rs new
+amount-sum-never-wraps | design.md section 5; founder-rulings.md#value; founder-rulings.md#no-sql-and-strict-code | check crates/record/src/amount.rs checked_add
+amount-difference-never-wraps | design.md section 5; founder-rulings.md#value; founder-rulings.md#no-sql-and-strict-code | check crates/record/src/amount.rs checked_sub
+amount-side-of-zero-is-named | design.md section 5; founder-rulings.md#value | type record::value::sign::Sign
+measure-is-named-by-its-declaration-and-is-no-unit | design.md section 5; founder-rulings.md#value, founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; founder-rulings.md#fact-and-unit | check crates/base/src/id/checked.rs parse
+unit-sides-set-once-at-its-start | design.md section 5; founder-rulings.md#value | type record::value::sides::Sides
+unit-side-is-allowed-or-refused | design.md section 5; founder-rulings.md#value | type record::value::permit::Permit
+holding-below-zero-only-where-it-may-owe | design.md section 5; founder-rulings.md#value | check crates/record/src/value/sides.rs admits
+holding-above-zero-only-where-it-may-hold | design.md section 5; founder-rulings.md#value | check crates/record/src/value/sides.rs admits
+holding-in-one-measure-only | design.md section 5; founder-rulings.md#value | check crates/record/src/value/holding.rs after
+holding-has-no-raw-constructor | design.md section 5; founder-rulings.md#value | type record::value::holding::Holding
+holding-row-balance-is-the-rules-balance | founder-rulings.md#what-jowgik-is | type record::value::holding_row::HoldingRow
+line-number-from-one-and-never-chosen-whole | founder-rulings.md#state | check crates/record/src/line/number.rs parse
+fact-value-is-one-typed-variant | founder-rulings.md#fact-and-unit; founder-rulings.md#no-sql-and-strict-code | type base::fact::value::FactValue
+fact-value-is-made-only-by-its-parser | core-rules.md, bar 11 Compile proof; design.md E7 | check crates/base/src/fact/value.rs text
+fact-holds-no-relation-to-another-unit | founder-rulings.md#place; design.md section 3; founder-rulings.md#atoms-and-units | type base::fact::value::FactValue
+fact-value-variants-are-numbered-once | founder-rulings.md#fact-and-unit | type base::fact::fact_type::FactType
+fact-text-is-bounded | founder-rulings.md#fact-and-unit | check crates/base/src/text.rs parse
+fact-bytes-are-bounded | founder-rulings.md#fact-and-unit | check crates/base/src/blob.rs parse
+fact-attribute-is-named-by-its-declaration-and-is-no-unit | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; founder-rulings.md#fact-and-unit | check crates/base/src/id/checked.rs parse
+fact-is-asserted-or-retracted-never-removed | founder-rulings.md#fact-and-unit; founder-rulings.md#what-jowgik-is | type record::fact::stance::Stance
+fact-row-is-one-statement-of-one-transaction | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | type record::fact::fact_row::FactRow
+start-states-an-asserted-fact-and-value-only-where-its-unit-holds-it | founder-rulings.md#start; founder-rulings.md#atoms-and-units | check crates/record/src/start/started.rs begin
+start-holds-its-lines-to-its-own-sides | design.md section 5; founder-rulings.md#value | check crates/record/src/start/started.rs begin
+start-of-a-record-unit-holds-its-sides-no-raw-constructor | design.md section 5; founder-rulings.md#value | type record::start::start_row::Start
+start-names-its-unit-and-transaction | founder-rulings.md#start | type record::start::start_row::Start
+version-from-one-with-no-raw-constructor | founder-rulings.md#state | check crates/record/src/version.rs parse
+version-is-the-last-plus-one | founder-rulings.md#state | check crates/record/src/state/following.rs following
+version-leaf-chains-the-previous-leaf-by-the-one-formula | founder-rulings.md#hash-and-seal | check crates/record/src/state/following.rs following
+version-absence-of-a-last-is-a-case | founder-rulings.md#state | type record::state::last::Last
+version-records-a-fact-or-a-line-of-value | founder-rulings.md#state, founder-rulings.md#transaction | type record::state::change::Change
+version-row-is-made-only-by-following | founder-rulings.md#state | type record::state::version_row::VersionRow
+start-wall-and-transaction-are-its-transactions-own | founder-rulings.md#what-jowgik-is; founder-rulings.md#atoms-and-units | check crates/record/src/start/started.rs begin
+changes-transaction-is-its-transactions-own | founder-rulings.md#what-jowgik-is; founder-rulings.md#atoms-and-units | check crates/record/src/state/changes.rs of
+version-time-and-transaction-are-its-transactions-own | founder-rulings.md#time; founder-rulings.md#atoms-and-units, option D: "calls take the unit, never a bare id" | check crates/record/src/state/following.rs following
+node-version-time-and-transaction-are-its-transactions-own | founder-rulings.md#time; founder-rulings.md#atoms-and-units, option D: "calls take the unit, never a bare id" | check crates/node/src/following.rs following
+record-refusal-has-one-code-a-cause | core-rules.md, bar 11 | type record::refusal::Refusal
+unit-named-has-a-start | core-rules.md, bar 4 Connected; founder-rulings.md#what-jowgik-is | check crates/record/src/start/standing.rs found
+unit-starts-once | founder-rulings.md#start; Identity, never reused | check crates/record/src/start/standing.rs vacant
+path-names-only-units-with-a-start | core-rules.md, bar 4 Connected; design.md section 5; founder-rulings.md#value | check crates/transaction/src/connected.rs connected
+cause-is-the-unit-that-owns-its-code | core-rules.md, bar 10 Audited | check crates/engine/src/cause.rs of_transaction
+cause-of-a-record-refusal-is-the-record-or-the-abstract-unit | core-rules.md, bar 10 Audited | check crates/engine/src/cause.rs of_record
+trigger-names-its-ids-as-the-units-own-id | ban 17, docs/ban.md; founder-rulings.md#identity-agent-permission; ruling #22 | type trigger::claim::said::Claim
+custom-key-1-to-255-bytes-not-blank | founder-rulings.md#transaction; ban 17 | check crates/trigger/src/claim/said.rs made
+custom-key-absence-is-a-case | ban 5 and founder-rulings.md#no-sql-and-strict-code, no fallback | type trigger::claim::said::Claim
+white-space-has-one-list | founder-rulings.md#transaction | check crates/base/src/blank.rs is_blank
+secret-never-leaves-its-key | design.md E1; founder-rulings.md#trigger-and-action, "the private key stays with the origin" | type trigger::key::origin_key::OriginKey
+key-ends-after-it-starts | design.md E1 | type trigger::key::held_key::HeldKey
+key-end-is-a-case | founder-rulings.md#trigger-and-action | type trigger::key::key_end::KeyEnd
+key-valid-at-the-writers-time | founder-rulings.md#trigger-and-action | check crates/trigger/src/key/held_key.rs valid_at
+proof-is-64-bytes | design.md E1; RFC 8032 | type trigger::claim::proof::Proof
+proof-covers-every-field | founder-rulings.md#transaction; founder-rulings.md#what-jowgik-is | check crates/trigger/src/claim/message.rs message
+trigger-only-by-proof | founder-rulings.md#transaction | check crates/trigger/src/claim/verify.rs verify
+trigger-leaf-one-formula | founder-rulings.md#hash-and-seal | check crates/trigger/src/trigger_leaf.rs leaf_of
+trigger-carries-a-time-set-by-the-system | founder-rulings.md#time; founder-rulings.md#transaction | type trigger::trigger_unit::Trigger
+trigger-time-is-in-its-leaf | founder-rulings.md#time, a unit that carries a hash carries a time | check crates/trigger/src/trigger_leaf.rs leaf_of
+trigger-leaf-holds-the-transaction-that-wrote-it | founder-rulings.md#hash-and-seal; Decided 2026-11-13b, founder-rulings.md#the-test | check crates/trigger/src/written.rs written
+proven-claim-has-no-leaf-and-no-row | Decided 2026-11-13b, founder-rulings.md#the-test | type trigger::proven::Proven
+trigger-has-one-code-per-refusal | core-rules.md, The test every design passes | type trigger::refusal::Refusal
+transaction-id-is-the-units-own-id | founder-rulings.md#identity-agent-permission; ban 17 | check crates/base/src/id/checked.rs parse
+path-ends-are-the-units-own-id | design.md section 5; founder-rulings.md#value; ban 17 | check crates/base/src/id/checked.rs parse
+amount-is-whole-minor-units-and-has-an-opposite | design.md section 5; founder-rulings.md#value; ban 6 (no unchecked arithmetic on amounts), docs/ban.md | check crates/base/src/amount.rs parse_minor
+reason-never-blank | founder-rulings.md#transaction; founder-rulings.md#transaction | check crates/transaction/src/reason.rs stated_reason
+outcome-is-a-case | founder-rulings.md#transaction | type transaction::outcome::came_to::Outcome
+refusal-cause-is-typed | founder-rulings.md#transaction | type engine::cause::Cause
+refusal-moves-nothing | founder-rulings.md#transaction; founder-rulings.md#transaction | check crates/transaction/src/made.rs refused
+lines-start-at-1 | design.md section 5; founder-rulings.md#value | check crates/record/src/line/number.rs parse
+path-is-a-typed-row | design.md section 5; founder-rulings.md#value | type record::path::numbered::Path
+paths-are-numbered-and-balanced | design.md section 5; founder-rulings.md#value | check crates/record/src/path/numbered.rs lines
+transaction-names-its-triggers-agent-and-action | founder-rulings.md#transaction | check crates/transaction/src/header.rs agrees_with
+transaction-leaf-one-formula | founder-rulings.md#hash-and-seal | check crates/transaction/src/transaction_leaf.rs leaf_of
+transaction-is-written-once | founder-rulings.md#transaction | type transaction::transaction_unit::Transaction
+transaction-has-one-code-per-refusal | core-rules.md, The test every design passes | type transaction::refusal::Refusal
+declaration-value-type-is-a-tag-a-fact-value-has | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction: the attributes its units take and their value type | check crates/engine/src/declaration/fact/check.rs check
+declaration-a-value-is-of-its-attributes-declared-type | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declaration/fact/check.rs check
+declaration-attribute-is-made-only-by-its-parser | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | type engine::declaration::fact::declaration::FactDeclaration
+declaration-attribute-row-is-written-once-and-never-changed | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; core-rules.md, bar 1 Immutable | type engine::declaration::fact::row::FactDeclarationRow
+declaration-attribute-is-declared-once-while-it-stands | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declaration/fact/declare.rs declare
+declaration-end-is-made-only-by-its-parser | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | type engine::declaration::end::ending::Ending
+declaration-end-names-a-declaration-that-exists-and-is-not-ended | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declaration/end/names.rs names
+declaration-end-is-a-new-row-that-names-the-declaration | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction: ended by a new row | type engine::declaration::fact::end::FactEndRow
+declaration-measure-end-is-a-new-row-that-names-the-declaration | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction: ended by a new row | type engine::declaration::measure::end::MeasureEndRow
+declaration-terms-are-the-declarations-that-stand-in-a-wall | founder-rulings.md#fact-and-unit | type engine::declaration::terms::Terms
+declaration-a-fact-outside-the-declaration-is-refused-JG056 | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declaration/fact/admit.rs admit
+declaration-a-retraction-outside-the-declaration-is-refused-JG056 | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; founder-rulings.md#fact-and-unit | check crates/engine/src/declaration/fact/admit.rs declares
+declaration-measure-is-made-only-by-its-parser | design.md section 5; founder-rulings.md#value, founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/base/src/id/checked.rs parse
+declaration-measure-row-is-written-once-and-never-changed | design.md section 5; founder-rulings.md#value, founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; core-rules.md, bar 1 Immutable | type engine::declaration::measure::row::MeasureRow
+declaration-a-measure-is-declared-once-in-a-wall-while-it-stands | design.md section 5; founder-rulings.md#value | check crates/engine/src/declaration/measure/declare.rs declare
+declaration-measure-terms-are-the-measure-declarations-that-stand-in-a-wall | founder-rulings.md#fact-and-unit | type engine::declaration::terms::Terms
+declaration-a-measure-outside-the-declaration-is-refused-JG068 | founder-rulings.md#start | check crates/engine/src/declaration/measure/holds.rs holds
+declaration-has-one-code-per-refusal | core-rules.md, The test every design passes | type engine::declaration::refusal::Refusal
+declaration-rows-and-ends-are-made-only-from-the-transactions-header | founder-rulings.md#no-sql-and-strict-code | type engine::declaration::declarations::Declarations
+seal-sequence-from-one-and-never-wraps | founder-rulings.md#hash-and-seal | check crates/seal/src/sequence.rs following
+seal-count-is-one-or-more | founder-rulings.md#hash-and-seal; founder-rulings.md#hash-and-seal, per table | check crates/seal/src/count.rs parse
+seal-table-is-a-closed-set-of-the-records-tables | founder-rulings.md#hash-and-seal, per table | check crates/store/src/table.rs name
+seal-root-is-32-bytes | founder-rulings.md#hash-and-seal, a Merkle root per table | check crates/base/src/leaf/stored.rs parse
+seal-tree-has-the-shape-of-rfc-6962 | founder-rulings.md#hash-and-seal, a Merkle root per table | type seal::tree::levels::Tree
+seal-tree-of-no-leaves-is-refused | founder-rulings.md#hash-and-seal, an empty table is absent | check crates/seal/src/tree/levels.rs build
+seal-leaves-are-one-or-more | founder-rulings.md#hash-and-seal, an empty table is absent | type seal::leaves::Leaves
+seal-commit-lists-a-table-with-no-leaf-as-absent | founder-rulings.md#hash-and-seal, an empty table is absent | check crates/seal/src/written.rs listed
+seal-proof-is-a-typed-path | founder-rulings.md#hash-and-seal, proven by the seal's Merkle inclusion | type seal::tree::proof::Proof
+seal-proof-verifies-by-the-rfc-walk | founder-rulings.md#hash-and-seal, proven by the seal's Merkle inclusion | check crates/seal/src/tree/verify.rs verify
+seal-head-is-32-bytes | founder-rulings.md#hash-and-seal, an unbroken chain of hashes | check crates/base/src/leaf/stored.rs parse
+seal-first-block-has-no-previous-as-a-case | founder-rulings.md#hash-and-seal | type seal::block::previous::Previous
+seal-entry-is-count-and-root-of-one-table | founder-rulings.md#hash-and-seal, per table | type seal::block::entry::Entry
+seal-block-is-made-only-by-the-writer-or-taken-from-an-intact-chain | founder-rulings.md#hash-and-seal | type seal::block::sealed_block::Block
+seal-stored-block-is-a-block-as-the-store-gives-it-and-proves-nothing | founder-rulings.md#hash-and-seal | type seal::block::stored_block::Stored
+seal-head-is-the-one-formula-in-a-fixed-order | founder-rulings.md#hash-and-seal, one formula | check crates/seal/src/block/head_of.rs head_of
+seal-commit-names-each-table-once-with-leaves | founder-rulings.md#hash-and-seal, per table | type seal::written::Written
+seal-tip-is-the-chain-end-held-by-the-one-writer | founder-rulings.md#transaction, W1 | type seal::tip::chain_end::Tip
+seal-tip-absence-of-a-block-is-a-case | founder-rulings.md#hash-and-seal | type seal::tip::last::Last
+seal-next-block-is-the-last-number-plus-one | founder-rulings.md#hash-and-seal, an unbroken chain | check crates/seal/src/tip/sealing.rs seal
+seal-publication-is-wall-number-and-head | founder-rulings.md#cell-and-scale (the seal head goes to a second account and a public chain) | type seal::publish::Published
+seal-publication-of-a-wall-is-nothing-or-the-latest | founder-rulings.md#cell-and-scale (the seal head goes to a second account and a public chain) | type seal::publish::Publication
+seal-finding-is-a-typed-case | founder-rulings.md#hash-and-seal, if it's tampered, show it | type seal::verify::finding::Finding
+seal-observed-rows-are-one-commits-leaves | founder-rulings.md#hash-and-seal | type seal::verify::observed::Observed
+seal-report-says-what-it-checked | founder-rulings.md#hash-and-seal, if it's tampered, show it | type seal::verify::report::Report
+seal-chain-walk-names-changed-removed-gap-and-tail | founder-rulings.md#hash-and-seal, if it's tampered, show it | check crates/seal/src/verify/walk.rs walk
+seal-chain-is-a-walls-stored-blocks | founder-rulings.md#hash-and-seal | type seal::verify::chain::Chain
+seal-intact-chain-is-made-only-by-the-verifier | founder-rulings.md#hash-and-seal, an unbroken chain | type seal::verify::intact::Intact
+seal-verdict-is-intact-or-tampered | founder-rulings.md#hash-and-seal, if it is tampered, show it | type seal::verify::verdict::Verdict
+seal-rows-compared-with-their-block-by-count-and-root | founder-rulings.md#hash-and-seal, if it's tampered, show it | check crates/seal/src/verify/compare.rs compare
+seal-has-one-code-per-refusal | core-rules.md, The test every design passes | type seal::refusal::Refusal
+engine-store-executes-only-an-insert-or-a-select | core-rules.md, bar 1 Immutable; founder-rulings.md#no-sql-and-strict-code | type engine::store::prepared::Prepared
+engine-store-is-the-one-door-to-the-database | core-rules.md, bar 6 Enforcement | type engine::walls::door::Walls
+engine-a-read-holds-no-join-subquery-or-union | design.md E6; core-rules.md, bars 6 Enforcement and 8 Isolation | check crates/engine/src/read/table.rs of
+engine-a-read-condition-names-a-column-of-its-units-table | design.md E6; core-rules.md, bars 6 Enforcement and 8 Isolation | check crates/engine/src/read/table.rs with
+engine-a-read-is-held-to-the-wall-of-its-writer | design.md E6; core-rules.md, bars 6 Enforcement and 8 Isolation | check crates/engine/src/walls/select.rs select
+engine-a-count-is-held-to-the-wall-of-its-writer | design.md E6; core-rules.md, bars 6 Enforcement and 8 Isolation | check crates/engine/src/walls/count.rs count
+engine-work-is-one-database-transaction-applied-whole-or-not-at-all | core-rules.md, bar 7 Atomicity | check crates/engine/src/store/ending.rs commit
+engine-reads-a-row-column-by-column-as-its-kind | founder-rulings.md#hash-and-seal, founder-rulings.md#identity-agent-permission; core-rules.md, bar 11 | check crates/store/src/stored/cell_reading.rs held
+engine-binds-only-the-kinds-the-contract-uses | core-rules.md, bar 11 | type engine::bind::Param
+engine-database-error-is-a-typed-refusal-with-its-own-code | founder-rulings.md#the-test | type engine::refusal::Refusal
+engine-sql-state-is-five-digits-or-capitals-made-by-its-parser | founder-rulings.md#no-sql-and-strict-code | type engine::refusal::SqlState
+engine-sql-state-is-five-characters-of-digits-and-capitals | founder-rulings.md#the-test | check crates/engine/src/refusal.rs state
+engine-schema-step-keeps-its-number | founder-rulings.md#how-we-work, a setup step keeps its number | type engine::schema::Step
+engine-schema-step-is-a-table-made-or-a-column-added | founder-rulings.md#how-we-work, a new step only goes at the end; founder-rulings.md#time | type engine::schema::Statement
+engine-one-writer-per-wall | founder-rulings.md#transaction, 2. W1 | type engine::walls::door::Walls
+engine-a-wall-is-founded-by-the-engine-and-reopened-only-from-a-recorded-transaction | founder-rulings.md#atoms-and-units, option D, "accept d"; programs engine/wall-is-opened-by-no-bare-id.rs, engine/wall-founded-by-the-engine-compiles.rs | check crates/engine/src/walls/found.rs found
+engine-writer-takes-commands-on-a-channel-in-arrival-order | founder-rulings.md#transaction, 2. W1 | type engine::writer::door::Writer
+engine-writer-task-holds-the-wall-and-its-last-time | founder-rulings.md#transaction, 2. W1 | type engine::writer::applying::Applying
+engine-origin-keys-are-read-from-the-record | design.md E1; founder-rulings.md#trigger-and-action | check crates/engine/src/memory/keys.rs origin_keys
+engine-writer-time-is-the-databases-clock-or-a-replayed-record | core-rules.md, bar 2 Deterministic; founder-rulings.md#the-test, Decided 2026-11-13d | type engine::writer::clock::Clock
+engine-writers-time-is-the-databases-read-inside-its-commit | founder-rulings.md#the-test, Decided 2026-11-13d, "db time." | check crates/engine/src/store/now.rs now
+engine-writers-time-never-goes-back | founder-rulings.md#time | check crates/engine/src/writer/ticking.rs next
+engine-command-is-a-trigger-a-transaction-and-the-rows-it-produces | founder-rulings.md#start, founder-rulings.md#transaction | type engine::command::whole::Command
+engine-outcome-is-applied-refused-or-unproven | founder-rulings.md#transaction, a refusal is a transaction | type engine::outcome::Outcome
+engine-halt-is-a-rule-of-a-unit-or-a-failure-of-the-engine | core-rules.md, bar 7 Atomicity | type engine::halt::Halt
+engine-every-row-is-checked-before-any-insert | core-rules.md, bars 5 and 7 | check crates/engine/src/plan/build.rs build
+engine-trigger-is-proven-at-the-writers-time-before-anything-is-written | founder-rulings.md#transaction | check crates/engine/src/writer/write.rs write
+engine-a-refusal-is-a-transaction-that-moves-nothing | founder-rulings.md#transaction | check crates/engine/src/writer/decide.rs decide
+act-ids-are-derived-from-its-trigger | founder-rulings.md#identity-agent-permission; core-rules.md, bar 2; founder-rulings.md#atoms-and-units, option D | check crates/action/src/act/action_id.rs derived
+engine-another-walls-command-is-refused | core-rules.md, bar 6 Enforcement | check crates/engine/src/writer/write.rs write
+engine-commit-hands-the-seal-its-leaves-per-table | founder-rulings.md#hash-and-seal; founder-rulings.md#hash-and-seal, "1. per table" | type engine::sealing::commit::Commit
+engine-block-row-is-one-block-of-the-chain | founder-rulings.md#hash-and-seal | type engine::sealing::block::BlockRow
+engine-a-row-that-does-not-recompute-to-its-leaf-is-a-case | founder-rulings.md#hash-and-seal, "if it's tempared, we have to show it's tempered" | type engine::sealing::recomputed::Recomputed
+engine-a-row-the-unit-refuses-keeps-its-cause | founder-rulings.md#hash-and-seal, "if it is tampered, show it" | type engine::refusal::Refusal
+engine-writer-seals-each-commit-in-its-own-database-transaction | core-rules.md, bar 7 Atomicity; founder-rulings.md#hash-and-seal | check crates/engine/src/writer/send.rs apply
+engine-writer-resumes-the-chain-from-the-last-stored-block | founder-rulings.md#hash-and-seal; founder-rulings.md#transaction, 2. W1 | check crates/engine/src/sealing/resume.rs resume
+engine-seal-is-verified-over-the-stored-rows-and-blocks | founder-rulings.md#hash-and-seal, "if it's tempared, we have to show it's tempered" | check crates/engine/src/sealing/verify.rs verify
+engine-a-units-id-is-issued-by-the-engine-when-its-start-is-made | founder-rulings.md#identity-agent-permission: "its id is never chosen" | type engine::command::starting::Starting
+engine-a-transactions-id-is-issued-by-the-engine-when-its-command-is-made | founder-rulings.md#identity-agent-permission; founder-rulings.md#time | type engine::command::whole::Command
+engine-a-start-names-no-kind | founder-rulings.md#fact-and-unit, "no kinds in the core units." | type engine::command::starting::Starting
+engine-a-declaring-command-does-nothing-else-JG064 | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; founder-rulings.md#fact-and-unit | check crates/engine/src/declared.rs declare
+engine-a-command-declares-an-attribute-or-a-measure | founder-rulings.md#fact-and-unit | type engine::command::declare::Declare
+engine-a-fact-is-held-to-its-walls-declaration-JG056 | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/command/fact_statement.rs statement
+engine-a-walls-terms-are-its-attributes-and-its-measures | founder-rulings.md#fact-and-unit | type engine::declaration::terms::Terms
+engine-a-starts-lines-are-held-to-the-walls-measures-JG068 | founder-rulings.md#start; founder-rulings.md#fact-and-unit | check crates/engine/src/plan/build.rs build
+engine-a-changes-lines-are-held-to-the-walls-measures-JG068 | founder-rulings.md#start | check crates/engine/src/plan/build.rs build
+engine-a-measure-end-is-refused-while-a-unit-holds-value-in-it-JG070 | design.md section 5; founder-rulings.md#value, founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declared.rs declare
+engine-a-measure-is-declared-once-in-a-wall-while-it-stands-JG071 | design.md section 5; founder-rulings.md#value | check crates/engine/src/declared.rs declare
+engine-a-retraction-is-held-to-the-walls-declaration-JG056 | founder-rulings.md#fact-and-unit | check crates/engine/src/command/fact_statement.rs statement
+engine-a-declaration-or-an-end-is-checked-alone-before-any-insert | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declared.rs declare
+engine-an-end-is-refused-while-a-unit-holds-a-current-fact-JG057 | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | check crates/engine/src/declared.rs declare
+engine-declared-rows-are-one-commands-and-written-with-it | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction; core-rules.md, bar 7 Atomicity | type engine::declaration::declarations::Declarations
+engine-the-last-row-of-a-fact-is-found-by-a-second-reading-of-its-tables | founder-rulings.md#fact-and-unit, founder-rulings.md#transaction | type store::declaration::fact::later::Later
+engine-a-units-current-line-is-selected-once-for-facts-value-and-a-declaration-in-use | founder-rulings.md#state | check crates/store/src/declaration/fact/selecting.rs current
+statement-never-has-more-parameters-than-the-protocols-16-bit-count | PostgreSQL 17, Message Formats (Bind, Parse); core-rules.md, bar 6 Enforcement | check crates/engine/src/store/prepared.rs of
+engine-lookup-of-units-is-split-below-the-parameter-count | founder-rulings.md#transaction; core-rules.md, bar 7 Atomicity | check crates/engine/src/memory/starts.rs starts_among
+effect-of-a-statement-is-a-change-or-nothing | founder-rulings.md#transaction | type record::effect::changed::Effect
+effect-of-a-fact-is-read-against-what-the-unit-held-or-never-stated | founder-rulings.md#transaction | type record::effect::held::Held
+fact-stated-again-or-taken-back-when-not-held-changes-nothing | founder-rulings.md#transaction | check crates/record/src/effect/of_fact.rs of_fact
+paths-that-leave-every-unit-as-it-was-move-no-value | founder-rulings.md#transaction | check crates/transaction/src/paths.rs effect
+transaction-that-changes-nothing-is-refused | founder-rulings.md#transaction | check crates/transaction/src/required.rs required
+engine-a-units-last-state-is-read-by-its-start-never-by-a-bare-id | founder-rulings.md#what-jowgik-is; founder-rulings.md#atoms-and-units | check crates/engine/src/memory/versions.rs last_version
+command-that-changes-nothing-is-refused-before-any-insert | founder-rulings.md#transaction | check crates/engine/src/plan/effect_of.rs effect_of
+node-holds-no-relation-fact | founder-rulings.md#place | type base::fact::value::FactValue
+node-facts-attribute-once | design.md section 3; founder-rulings.md#atoms-and-units | type base::fact::held_fact::Fact
+node-has-id-time-leaf-facts | design.md section 3; founder-rulings.md#atoms-and-units | type node::node_unit::Node
+node-header-leaf-covers-facts | founder-rulings.md#hash-and-seal | type node::header::Header
+node-fact-row-is-one-typed-value | founder-rulings.md#place | type node::fact_row::FactRow
+member-is-one-of-five-units | design.md section 2 | type node::member::meets::Member
+membership-change-is-join-or-leave | founder-rulings.md#transaction | type node::change::step::Step
+membership-change-line-never-chosen | founder-rulings.md#trigger-and-action | type node::change::draft::Draft
+membership-change-has-its-own-leaf | founder-rulings.md#trigger-and-action | type node::change::membership::Change
+membership-changes-once-numbered-hashed | founder-rulings.md#trigger-and-action | type node::change::changes::Changes
+roster-is-a-fold-of-changes | founder-rulings.md#state | type node::roster::held::Roster
+nesting-walk-always-ends | design.md section 2; founder-rulings.md#place | type node::graph::walk::Walk
+node-refusal-has-one-code | core-rules.md, The test every design passes | type node::refusal::Refusal
+action-is-one-round-with-no-outcome | founder-rulings.md#trigger-and-action | type action::action_unit::Action
+stored-action-is-checked-before-it-is-an-action | founder-rulings.md#no-sql-and-strict-code | type action::action_row::Row
+action-leaf-holds-its-rounds-transaction | founder-rulings.md#hash-and-seal: "the previous hash, this transaction, what changed"; founder-rulings.md#hash-and-seal "2 is ok." | check crates/action/src/action_leaf.rs leaf_of
+approval-is-a-node-fact-made-only-by-its-check | founder-rulings.md#trigger-and-action; founder-rulings.md, Decided 2026-11-15d (6) | type engine::declaration::fact::approval::Approval
+node-fact-is-checked-only-by-the-writers-declaration-check | founder-rulings.md, Decided 2026-11-15d (6); founder-rulings.md#identity-agent-permission | type engine::declaration::fact::checked::CheckedFact
+node-is-asked-a-fact-unchecked | founder-rulings.md, Decided 2026-11-15d (6), (7) | type node::fact::ask::Ask
+action-refusal-has-one-code | core-rules.md, The test every design passes | type action::refusal::Refusal
+stored-outcome-fault-has-its-own-refusal | core-rules.md, bar 10 Audited; ban 5 (no fallback) | check crates/transaction/src/outcome/stored.rs stored
+stored-trigger-is-checked-before-it-is-a-trigger | founder-rulings.md#transaction | type trigger::trigger_row::Row
+origin-key-id-is-held-once-in-a-key-set | founder-rulings.md#transaction | check crates/trigger/src/key/key_set.rs held
+origin-key-is-found-under-the-id-it-holds | founder-rulings.md#transaction; founder-rulings.md#what-jowgik-is | check crates/trigger/src/key/key_set.rs named
+record-refusals-and-their-codes-are-one-table | ban 5 and ban 6, docs/ban.md | type record::refusal::Refusal
+fact-tags-and-their-numbers-are-one-table | ban 5 and ban 6, docs/ban.md | type base::fact::fact_type::FactType
+stance-has-one-stored-form | ban 5 and ban 6, docs/ban.md | type record::fact::stance::Stance
+permit-has-one-stored-form | ban 5 and ban 6, docs/ban.md | type record::value::permit::Permit
+change-leaf-opening-is-a-closed-set-numbered-once | ban 5 and ban 6, docs/ban.md | type record::state::opens::Opens
+start-makes-its-own-rows-of-its-wall-unit-and-transaction | founder-rulings.md#start | type record::start::started::Started
+changes-are-of-one-started-unit-and-never-empty | founder-rulings.md#transaction | type record::state::changes::Changes
+statement-is-the-parsed-ask-and-no-stored-row | ban 5 and ban 6, docs/ban.md | type record::fact::statement::Statement
+lines-are-numbered-by-the-record-and-chosen-by-no-caller | ban 5 and ban 6, docs/ban.md | type record::line::lines::Lines
+holding-opens-only-by-a-stated-line | founder-rulings.md#start | check crates/record/src/value/holding.rs open
+line-in-a-measure-never-stated-is-refused | founder-rulings.md#start | check crates/record/src/state/changes.rs of
+membership-has-no-maker-outside-the-act | founder-rulings.md#atoms-and-units (2026-11-12, "1. a."); founder-rulings.md#start | check crates/node/src/change/draft.rs join
+seal-row-leaf-is-over-the-table-and-every-cell | founder-rulings.md#no-sql-and-strict-code, everything typed sealed and hashed | check crates/seal/src/row.rs leaf_in
+act-takes-its-trigger-and-each-rounds-transaction-as-units | founder-rulings.md#atoms-and-units, option D: "calls take the unit, never a bare id" | type action::act::act_unit::Act
+engine-replayed-time-comes-from-the-engines-own-outcomes | founder-rulings.md#atoms-and-units, option D; core-rules.md, bar 2 | type engine::writer::clock::Clock
+received-is-made-only-by-its-claim | founder-rulings.md#no-sql-and-strict-code ("no direct row. put all through engine") | type trigger::claim::received::Received
+stored-changes-are-read-against-their-stored-version | founder-rulings.md#atoms-and-units, option D: "calls take the unit, never a bare id" | check crates/record/src/state/stored_changes.rs changes
+claim-ids-are-given-by-their-names | founder-rulings.md#atoms-and-units, option D: "calls take the unit, never a bare id" | type trigger::claim::named::Named
+claim-origin-is-its-keys | founder-rulings.md#atoms-and-units, option D | check crates/trigger/src/claim/said.rs new
+origin-key-ids-are-given-by-their-names | founder-rulings.md#atoms-and-units, option D: "calls take the unit, never a bare id" | type trigger::key::key_named::KeyNamed
+trigger-write-set-is-the-triggers-own | founder-rulings.md#no-sql-and-strict-code | check crates/store/src/trigger/write_set.rs rows
+node-write-set-is-the-nodes-own | founder-rulings.md#no-sql-and-strict-code | check crates/store/src/node/write_set.rs rows
+round-write-set-is-the-rounds-own | founder-rulings.md#no-sql-and-strict-code | check crates/store/src/action/act.rs rows
+declarations-write-set-is-the-transactions-own | founder-rulings.md#no-sql-and-strict-code | check crates/engine/src/declaration/parts.rs parts
+writer-unheard-count-is-checked-never-saturated | ban 5, ban 6 (no unchecked arithmetic) | check crates/engine/src/writer/run.rs run
+key-validity-is-one-interval-ending-after-its-start | founder-rulings.md#trigger-and-action ("Keys with an end time") | type trigger::key::validity::Validity
+number-counted-from-one-is-one-check | founder-rulings.md#state | check crates/store/src/stored/checks.rs from_first
+facts-of-an-atom-are-none-or-these-never-an-empty-list | ban 5 | type engine::declaration::fact::given::CheckedFacts
+starts-are-held-by-unit-and-a-unit-starts-once-asked-in-one-place | founder-rulings.md#start | check crates/record/src/start/standing.rs held
+round-effect-before-its-facts-is-the-atoms-own | founder-rulings.md#transaction | check crates/record/src/effect/round.rs of_round
+origin-key-row-holds-a-public-key-only | design.md E1; founder-rulings.md#trigger-and-action, "the store holds origin public keys only" | type trigger::key::key_row::KeyRow
+origin-key-ends-by-a-later-row | design.md E1; founder-rulings.md#trigger-and-action, "ended by a later row" | type trigger::key::key_end_row::KeyEndRow
+origin-key-is-a-public-key | design.md E1; RFC 8032 | type trigger::key::public_key::PublicKey
+origin-keys-fold-from-their-rows | design.md E1 | check crates/trigger/src/key/key_set.rs of
+wall-key-is-held-outside-the-database | design.md E4, section 8 | type store::tag::wall_key::WallKey
+row-tag-is-over-the-rows-leaf | design.md E4 | check crates/store/src/tag/row_leaf.rs row_leaf
+row-is-tagged-as-it-is-sent | design.md E4 | check crates/engine/src/store/inserting.rs insert
+row-is-checked-before-it-is-used | design.md E4 | check crates/engine/src/store/tag_check.rs held
+wall-stops-writes-on-a-failed-tag | design.md E4, section 11 | check crates/engine/src/writer/reload.rs watched
+every-table-has-its-tag-column | design.md E4 | check crates/store/src/stored/tag_column.rs tagged
+each-measure-balances-by-the-path-itself | design.md, section 5; founder-rulings.md#atoms-and-units | type record::path::moving::Move
+a-path-that-nets-zero-changes-nothing | design.md, section 5; founder-rulings.md#atoms-and-units | check crates/record/src/path/nets.rs effect_of
+a-version-changes-by-a-fact-or-a-derived-holding | design.md, section 5; founder-rulings.md#atoms-and-units | check crates/record/src/state/changes.rs of
+a-path-measure-is-a-declared-measure | design.md, section 5; founder-rulings.md#atoms-and-units | check crates/engine/src/declaration/measure/holds.rs holds
+holding-changes-only-by-the-paths-of-a-transaction | design.md, section 5; founder-rulings.md#atoms-and-units | type record::value::holdings::Holdings
+holdings-come-from-the-nets-of-paths-and-nothing-else | design.md, section 5; founder-rulings.md#atoms-and-units | type record::path::nets::Nets
+engine-every-command-is-an-act | founder-rulings.md#trigger-and-action, "each act begins its own node" | check crates/engine/src/writer/send.rs apply
+engine-an-act-has-one-trigger-and-one-content | design.md, section 4.2; founder-rulings.md#transaction | type engine::command::whole::Command
+engine-an-act-calls-the-one-operation-its-content-holds | design.md, section 4.2 | check crates/engine/src/command/content_called.rs called
+action-records-the-operation-called | design.md, section 4.2; founder-rulings.md#atoms-and-units | type action::operation::primitive::Operation
+action-records-the-level-entered-by | design.md, section 4.4; founder-rulings.md#atoms-and-units | type action::operation::level::Level
+act-holds-one-action-and-one-transaction | design.md, section 4.2 | type action::act::act_unit::Act
+act-memberships-come-only-from-its-atoms-and-its-transactions-versions | founder-rulings.md#atoms-and-units (2026-11-12, "1. a.") | check crates/action/src/act/begin.rs begin
+act-holds-one-action | design.md, section 4.2 | type action::action_unit::Action
+act-node-members-are-derived-and-written-as-no-membership-row | design.md, section 3 | check crates/action/src/act/act_unit.rs members
+membership-atom-is-read-from-its-reference-column-only | design.md, section 3 | type store::node::change::names::Column
+membership-standing-is-the-step-of-its-last-row | design.md, section 3; core-rules.md, bar 11 Compile proof | type node::roster::standing::Standing
+command-hash-is-one-formula-over-the-whole-command | design.md E1, section 6 step 1; founder-rulings.md#trigger-and-action, "B is ok." | check crates/engine/src/command/hash.rs hash
+trigger-is-proven-only-with-the-hash-of-the-command-it-carries | design.md E1, section 6 step 1; founder-rulings.md#trigger-and-action, "B is ok." | check crates/engine/src/command/proving.rs verify
+origin-signs-the-hash-of-the-command-it-is-given | design.md E1; founder-rulings.md#trigger-and-action, "B is ok." | type trigger::claim::signer::Signer
+nesting-is-acyclic | design.md section 2; founder-rulings.md#place, "A" | check crates/node/src/roster/nesting.rs nest
+net-past-an-amount-is-one-refusal-whichever-side-of-zero | design.md section 5; core-rules.md, bar 5 Correctness | check crates/record/src/amount.rs of_net
+starts-are-held-of-one-wall-only-by-held | core-rules.md, bar 4 Connected; bar 11 Compile proof | type record::start::standing::Standing
+node-last-version-is-held-to-its-chain | design.md 4.6, E5; core-rules.md, bar 11 Compile proof | type node::last::Last
+node-begun-takes-an-id-its-wall-does-not-hold | design.md section 3; core-rules.md, bar 4 Connected | check crates/node/src/link/admit.rs admit
+node-begun-takes-the-id-its-wall-transaction-and-position-give | design.md section 3; core-rules.md, bar 8 Isolation | check crates/node/src/link/admit.rs admit
+transaction-is-made-under-its-proven-trigger | core-rules.md, bar 10 Audited; bar 11 Compile proof | type transaction::trigged::Trigged
+key-set-proves-for-its-own-wall | founder, 2026-11-14 ("FIX THEM", wave 2: the set holds the wall the keys belong to); design.md E1 | type trigger::key::key_set::KeySet
+act-node-id-is-issued-from-its-trigger-by-the-node-unit | design.md section 3; register id-never-chosen | check crates/node/src/begun.rs of_act
+record-last-version-is-held-to-its-chain | design.md 4.6, E5; core-rules.md, bar 11 Compile proof | type record::state::version::Version
+node-begun-id-is-made-only-by-its-derivation | design.md section 3; core-rules.md, bar 11 Compile proof | check crates/node/src/link/beginning.rs derived
+membership-changes-are-made-of-one-request-only | design.md section 3; core-rules.md, bar 11 Compile proof | check crates/node/src/link/linked.rs into_parts
+unproven-attempts-counted-by-refusal-one-row-each-per-write | founder-rulings.md#identity-agent-permission, Decided 2026-11-15c | check crates/engine/src/attempts/counting.rs count
+engine-attempts-timer-is-the-minute-outside-the-engines-tests | founder-rulings.md#identity-agent-permission, Decided 2026-11-15c | type engine::writer::clock::Clock
+act-counts-are-held-to-their-ceilings | founder-rulings.md#identity-agent-permission, Decided 2026-11-15d (1); design.md section 6, step 3 | check crates/transaction/src/ceiling.rs of
+act-plan-is-built-only-from-content-under-its-ceilings | founder-rulings.md#identity-agent-permission, Decided 2026-11-15d (1); core-rules.md, bar 11 Compile proof | type engine::plan::bounded::Bounded
+unit-changed-only-by-its-owner-or-an-agent-it-gave-authority | design/individual-wall.md | check crates/engine/src/plan/yours.rs yours
+owner-is-the-agent-of-the-starting-trigger | design/individual-wall.md | check crates/engine/src/memory/stored_owners.rs owned
+unit-made-only-by-its-kind | founder, 2026-11-16: "unit is a realized atom with kinds properties"; founder, 2026-11-17: "yes. crates. that also matches rust." | type unit::Unit
+unit-kind-version-numbered-never-chosen | design.md 4.7; founder, 2026-11-16: "kinds are generic description." | type unit::shelf::version::Version
+unit-kind-one-version-in-force-per-kind-per-wall | design.md 4.7; founder, 2026-11-17: "yes" (every unit on the latest version of its kind) | type unit::shelf::in_force::Shelf
+unit-kind-version-is-the-one-in-force-plus-one | design.md 4.7 | check crates/unit/src/shelf/in_force.rs next_of
+unit-kind-one-fact-kind-per-attribute | founder, 2026-11-17: "Q9 is correct. facts are kinds. common measures are per wall" | check crates/unit/src/records/facets_declaring.rs with
+unit-kind-version-made-only-by-its-shelf | founder, 2026-11-17: "bulid the kinds first."; design.md 4.7 | type unit::shelf::version::Version
+unit-kind-shelf-holds-one-version-in-force-per-name | design.md 4.7; founder, 2026-11-17: "yes" (every unit on the latest version of its kind) | type unit::shelf::in_force::Shelf
+unit-kind-body-is-of-one-numbered-class | founder, 2026-11-17: "bulid the kinds first." | type unit::shelf::class::Class
+unit-kind-versions-read-back-are-consecutive-from-one | design.md 4.7 | check crates/unit/src/shelf/restoring.rs restored
+unit-entity-declares-its-measures-or-refuses-every-value-move | founder, 2026-11-17: "one record makes more sense" | type unit::records::entity::Entity
+unit-entity-every-fact-is-marked-sensitive-or-not | founder, 2026-11-16: "yes, sensitive. sensitive can work for any unit, block, module" | type unit::records::sensitivity::Sensitivity
+unit-entity-one-fact-kind-per-attribute | founder, 2026-11-17: "facts are kinds" | check crates/unit/src/records/facets_declaring.rs with
+unit-entity-a-step-is-one-the-kind-names | founder, 2026-11-17: "bulid the kinds first." | check crates/unit/src/records/facets_judging.rs moves
+unit-entity-every-acts-legs-sum-to-zero-per-measure | design.md section 5; founder, 2026-11-17: "bulid the kinds first." | check crates/engine/src/kind_rules/judge/legs.rs legs
+unit-membership-counts-are-exact-on-both-sides | design.md section 4, the Unit row: "the nodes it meets, each an exact count" | check crates/unit/src/membership/stating_building.rs rule
+unit-membership-held-counts-are-exactly-the-designs | design.md section 4, the Unit row: "the nodes it meets, each an exact count" | check crates/unit/src/membership/admits.rs admits
+unit-membership-direction-is-flat-or-nested | founder-rulings.md#atoms-and-units; design.md section 3 | type unit::membership::direction::Direction
+unit-operation-step-is-a-unit-primitive | design.md 4.1 | type unit::operations::bound::Bound
+unit-operation-grant-is-an-operation-its-expansion-calls | design.md 4.5 | check crates/unit/src/operations/declared.rs declared
+unit-operation-call-gives-every-parameter-one-argument-of-its-type | design.md 4.1 | check crates/unit/src/operations/calling.rs call
+unit-transaction-is-applied-whole-or-refused-whole | founder-rulings.md#transaction, rule 1 | check crates/unit/src/transactions/deciding.rs decide
+unit-transaction-effect-is-value-fact-or-membership | founder-rulings.md#transaction, rule 1 | type unit::transactions::effect::Effect
+unit-membership-kind-made-only-by-its-counts | design.md section 4, the Unit row: "the nodes it meets, each an exact count" | type unit::membership::kind::Membership
+unit-membership-pair-is-held-once-or-not-asked | design.md section 3: "pair uniqueness" | type unit::membership::pairs::Pairs
+unit-membership-pair-once-counts-can-hold-it | design.md section 3: "pair uniqueness" | check crates/unit/src/membership/kind_declaring.rs pairs_once
+unit-membership-no-pair-in-two-nodes | design.md section 3: "pair uniqueness" | check crates/unit/src/membership/pairs_settled.rs pairs_distinct
+unit-operation-made-only-by-its-declaration | design.md 4.1 and 4.5 | type unit::operations::kind::Operation
+unit-transaction-kind-made-only-by-its-effects | founder-rulings.md#transaction, rule 1 | type unit::transactions::kind::Transaction
+unit-transaction-atomicity-has-one-case-whole | the atomicity bar; founder-rulings.md#transaction | type unit::transactions::atomicity::Atomicity
+unit-every-public-type-is-send-and-sync | docs/design/rust-properties.md: Send and Sync | type unit::shelf::in_force::Shelf
+engine-a-kind-version-is-declared-by-an-act-as-the-facts-of-a-unit | design.md 4.7; founder, 2026-11-17: "bulid the kinds first." | type engine::kind_rules::carried::version::Carried
+engine-a-kind-is-read-back-only-from-the-facts-of-its-acts | design.md 4.7; core-rules.md, bar 3 SSOT | check crates/engine/src/kind_rules/carried/stored.rs stored
+engine-kind-declaration-is-made-only-from-a-numbered-kind-version | design.md 4.7; founder, 2026-11-17: "kinds must be enforced by the writer." | type engine::kind_rules::row::Declaration
+engine-kind-version-is-the-one-in-force-plus-one-or-refused | design.md 4.7; core-rules.md, bar 3 SSOT | check crates/engine/src/kind_rules/kinds/declared.rs declared
+engine-kind-judge-is-one-function-of-the-kinds-and-the-plan | founder, 2026-11-17: "kinds must be enforced by the writer. speed first." | check crates/engine/src/kind_rules/judge/verdict.rs judge
+engine-kind-rules-are-refused-with-their-own-cause | core-rules.md, bar 10 Audited; founder, 2026-11-17: "there can't be a may." | type engine::kind_rules::refusal::Rule
+engine-kind-legs-are-held-to-the-kind-per-measure | design.md section 5; section 6, step 6 | check crates/engine/src/kind_rules/judge/legs.rs legs
+engine-a-start-takes-its-kind-and-version-when-it-is-made | founder-rulings.md#atoms-and-units, 2026-11-17: "every unit must have a kind" | type record::start::under::Under
+engine-a-move-may-skip-versions-and-is-judged-against-the-version-it-moves-to | founder-rulings.md#atoms-and-units, 2026-11-18: "may a wall move straight to any later version of a kind, checked against that version?" | check crates/engine/src/kind_rules/kinds/moved.rs moved
+engine-the-units-that-block-a-move-are-all-named | founder-rulings.md#atoms-and-units, 2026-11-18: "even a removal must be compatible" | check crates/engine/src/kind_rules/judge/blocking.rs blocking
+unit-membership-every-pair-of-states-has-its-rule-declared | founder-rulings.md#atoms-and-units, 2026-11-17: "for a deterministic system, there's no may" | check crates/unit/src/membership/stating_declared.rs declared
+unit-membership-count-is-at-least-at-most-between-or-any | founder-rulings.md#atoms-and-units, 2026-11-17: "1. yes" (count rules per state) | type unit::membership::count::Count
+unit-membership-held-design-settles-under-every-count-rule | founder-rulings.md#atoms-and-units, 2026-11-18: "count can be on both." | check crates/unit/src/membership/counting.rs node_holds
+unit-membership-duplicate-nodes-are-refused-only-when-declared | founder-rulings.md#atoms-and-units, 2026-11-18: "yes. these makes sense" | type unit::membership::duplicates::Duplicates
+unit-membership-no-two-nodes-hold-the-same-members-in-the-held-design | founder-rulings.md#atoms-and-units, 2026-11-18: "yes. these makes sense" | check crates/unit/src/membership/duplicates_settled.rs nodes_distinct
+unit-mod-made-only-by-its-constructor | founder-rulings.md#atoms-and-units, 2026-11-16: "yes. sealed" | type unit::mods::unit_mod::Mod
+unit-mod-reports-what-it-does-to-its-kind | founder-rulings.md#atoms-and-units, 2026-11-16: "as long as the promises are kept, we can add/tighten/loosen" | check crates/unit/src/mods/shifted.rs shift_by
+operators-the-set-of-operators-is-closed | founder, 2026-11-17: "we define set of generic operations allowed. the kinds and values will be only compared." | type operators::rule::operator::Operator
+operators-an-order-operator-takes-only-a-type-that-has-an-order | founder, 2026-11-17: "we must keep the rules generic" | check crates/operators/src/compare/ordered.rs less_than
+operators-between-takes-only-a-type-that-has-an-order-and-bounds-that-ascend | founder, 2026-11-17: "we must keep the rules generic" | check crates/operators/src/compare/ordered.rs between
+operators-a-span-operator-takes-only-two-spans-of-one-type | founder, 2026-11-17: "we must keep the rules generic"; research 2026-11-17 section 5, range operators | check crates/operators/src/span/ranged.rs overlaps
+operators-a-span-is-never-empty-or-backwards | research 2026-11-17 section 5, range operators | check crates/operators/src/span/spans.rs new
+operators-no-two-members-of-a-node-overlap | research 2026-11-17 section 5, range operators; design.md 4.3, two ranges do not overlap | check crates/operators/src/span/ranged.rs no_two_overlap
+operators-a-rule-is-made-only-by-its-declaration | founder, 2026-11-17: "we must keep the rules generic" | type operators::rule::declared::Rule
+operators-a-rule-over-every-two-members-is-made-only-over-spans-of-members | design.md 4.3, the writer checks every invariant-bearing node; founder, 2026-11-18: "does it pass our promises? if yes, do it with agents and box" | check crates/operators/src/rule/related.rs relation
+operators-a-fold-is-made-only-of-a-type-it-can-fold | founder, 2026-11-18: "does it pass our promises? if yes, do it with agents and box" | check crates/operators/src/rule/operand_made.rs made
+unit-membership-a-node-rule-is-made-only-over-the-node-its-facts-and-its-members | founder-rulings.md#atoms-and-units, 2026-11-18: "does it pass our promises? if yes, do it with agents and box" | check crates/unit/src/rules/node_described.rs node_described
+operators-a-value-is-made-only-by-its-parser | founder-rulings.md#value | type operators::value::operand_value::Value
+operators-a-span-of-time-is-made-only-by-its-parser | founder-rulings.md#time | check crates/operators/src/span/spans.rs new
+operators-a-span-of-amounts-is-made-only-by-its-parser | design.md section 5 | check crates/operators/src/span/spans.rs new
+operators-every-refusal-has-one-code | core-rules.md, The test every design passes | type operators::refusal::Refusal
+unit-entity-a-rule-reads-only-facts-the-kind-describes | founder, 2026-11-17: "the kinds and values will be only compared." | check crates/unit/src/records/facets_declaring.rs ruled
+unit-entity-rules-are-judged-by-the-generic-operators | founder, 2026-11-17: "we can't keep adding rules. that's the vertical trap we fell with jowgik core and loopency." | check crates/unit/src/records/facets_judging.rs judged
+unit-agent-is-one-kind-for-every-actor | founder, 2026-11-18: "1. every actor"; "for jowgik api, it doesn't matter if a person or company or ai is working. all goes through under the same 15 bars and grants" | type unit::agent::kind::Agent
+unit-agent-one-fact-kind-per-attribute | founder, 2026-11-17: "facts are kinds" | check crates/unit/src/records/facets_declaring.rs with
+unit-agent-a-rule-reads-only-facts-the-kind-describes | founder, 2026-11-17: "the kinds and values will be only compared." | check crates/unit/src/rules/declaring.rs declare
+unit-operation-a-time-guard-compares-the-act-time-with-a-fact | founder, 2026-11-17: "1. yes" to "Must state rules that depend on a time also hold before the timed act runs?" | check crates/unit/src/operations/timed.rs timed
+engine-a-call-of-an-operation-kind-is-made-only-from-its-kind | design.md 4.1 and 4.5 | type engine::grant::calling::Calling
+engine-a-call-names-its-operation-kind-and-the-writer-reads-it-from-the-kinds-its-wall-holds | design.md 4.2: "from the declaration version it holds" | check crates/engine/src/grant/resolving.rs resolve
+trigger-a-cause-that-aims-at-a-node-names-the-node | founder, 2026-11-18: "yes. probe it" and "ok. they are running on branches, right?"; ADR 0004 | type trigger::source::by::By
+unit-trigger-origin-is-signed-or-caused-and-matched-whole | founder, 2026-11-19: "yes. one trigger kind. record it"; design.md section 4: the trigger kind describes the trigger unit itself, its origin, signed or caused, and its facts | type unit::triggers::origin::Origin
+unit-kind-states-its-access-open-or-closed-and-has-no-default | design.md 4.4; founder, 2026-11-18: "similar to others, we define them, devs decide which to use or both to use." | type unit::access::Access
+engine-a-closed-kind-is-changed-only-by-a-call-of-an-operation | design.md 4.4 and 4.2; brief.md, promise 2; founder, 2026-11-18: "we mustn't limit users. we only enforce." | check crates/engine/src/kind_rules/judge/entry.rs entry
+trigger-is-realized-under-its-kind | design.md section 4, every unit has a kind; 4.7, a unit's hash covers its kind and version; founder-rulings.md#atoms-and-units, 2026-11-17 | check crates/trigger/src/written.rs written
+action-is-realized-under-its-kind | design.md section 4, every unit has a kind; 4.7, a unit's hash covers its kind and version; founder-rulings.md#atoms-and-units, 2026-11-17 | check crates/action/src/made.rs parse
+transaction-is-realized-under-its-kind | design.md section 4, every unit has a kind; 4.7, a unit's hash covers its kind and version; founder-rulings.md#atoms-and-units, 2026-11-17 | check crates/transaction/src/made.rs made
+engine-a-start-takes-its-kind-name-version-and-sides-from-the-typed-version | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+engine-a-start-is-made-from-an-entity-or-an-agent-kind-version-and-no-other-class | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+engine-a-carry-is-made-only-through-the-declarations-doors | founder-rulings.md#identity-agent-permission: "no runtime. all must be typed."; founder, 2026-11-20: "yes. do it. no weakening"; design.md 4.7 | type engine::kind_rules::carried::version::Carried
+value-leg-is-made-only-from-kinds-that-declare-its-measure | founder-rulings.md, 2026-11-13: "no runtime. all must be typed."; glossary, Entity: "with none declared, every value move on it is refused" | type engine::kind_rules::judge::declared::Declared
+value-leg-is-refused-when-its-kind-declares-no-such-measure | founder-rulings.md, 2026-11-13: "no runtime. all must be typed."; design.md section 5 | check crates/engine/src/kind_rules/judge/declared.rs between
+value-leg-on-the-kind-the-wall-pins-is-held-to-its-measure-at-the-act | design.md section 5; founder-rulings.md, 2026-11-13: "a path in a measure its kind does not declare is refused" | check crates/engine/src/kind_rules/judge/legs.rs legs
+engine-a-start-of-a-unit-mod-takes-its-kind-version-mod-and-sides-from-the-typed-mod | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+engine-a-start-of-a-unit-mod-is-made-from-an-entity-or-an-agent-mod-and-no-other-class | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+engine-a-start-of-a-kind-version-takes-no-sides-of-its-own | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+engine-an-agent-start-takes-no-value-sides | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+engine-a-start-takes-no-kind-named-by-text | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+value-leg-takes-no-version-of-a-kind-class-that-holds-no-value | founder-rulings.md, 2026-11-13: "no runtime. all must be typed."; glossary, Entity: "with none declared, every value move on it is refused" | type engine::kind_rules::judge::declared::Declared
+engine-a-start-is-not-made-by-the-closed-new | founder, 2026-11-20: "yes. do it. no weakening"; founder, 2026-11-20: "no runtime. all must be typed." | type engine::command::starting::Starting
+engine-a-carried-version-is-not-made-past-the-declarations-door | founder, 2026-11-20: "yes. do it. no weakening"; founder-rulings.md#identity-agent-permission: "no runtime. all must be typed." | type engine::kind_rules::carried::version::Carried
+record-a-move-is-not-made-by-the-closed-new | founder, 2026-11-20: "yes. do it. no weakening"; design.md section 5 | type record::path::moving::Move
+unit-a-version-is-not-read-back-by-the-closed-stored | founder, 2026-11-20: "yes. do it. no weakening"; founder-rulings.md, 2026-11-13: "no runtime. all must be typed." | type unit::shelf::version::Version
+engine-a-start-is-made-from-no-transaction-kind-version | founder, 2026-11-20: "no runtime. all must be typed."; design.md 4.7 | type engine::command::starting::Starting
+# Types a macro writes (round6): the scanner reads unexpanded source and does not see them, so each is named here (test data,
+# for the founder's ruling).
+engine-changed-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/changed.rs | type engine::command::bytes::changed::ChangedCase
+engine-founds-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/founds.rs | type engine::command::bytes::founds::FoundsCase
+engine-origination-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/trigger.rs | type engine::command::bytes::trigger::OriginationCase
+engine-declare-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/declare.rs | type engine::command::bytes::declare::DeclareCase
+engine-keying-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/keying.rs | type engine::command::bytes::keying::KeyingCase
+engine-end-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/end.rs | type engine::command::bytes::end::EndCase
+engine-realized-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/command/bytes/realized.rs | type engine::command::bytes::realized::RealizedCase
+engine-choices-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/declaration/fact/choices.rs | type engine::declaration::fact::choices::ChoicesCase
+engine-clause-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/engine/src/grant/scope_bytes.rs | type engine::grant::scope_bytes::ClauseCase
+node-ask-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/node/src/fact/ask.rs | type node::fact::ask::AskCase
+operators-condition-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/operators/src/rule/condition.rs | type operators::rule::condition::ConditionCase
+operators-operand-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/operators/src/rule/operand.rs | type operators::rule::operand::OperandCase
+operators-value-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/operators/src/value/operand_value.rs | type operators::value::operand_value::ValueCase
+record-modding-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/record/src/start/modding.rs | type record::start::modding::ModdingCase
+seal-previous-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/seal/src/block/previous.rs | type seal::block::previous::PreviousCase
+trigger-custom-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/trigger/src/claim/custom.rs | type trigger::claim::custom::CustomCase
+trigger-source-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/trigger/src/source/origin.rs | type trigger::source::origin::SourceCase
+unit-top-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/unit/src/membership/top.rs | type unit::membership::top::TopCase
+unit-step-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/unit/src/operations/bound.rs | type unit::operations::bound::StepCase
+unit-valued-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/unit/src/records/valued.rs | type unit::records::valued::ValuedCase
+unit-origin-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/unit/src/triggers/origin.rs | type unit::triggers::origin::OriginCase
+unit-due-case-is-written-by-numbered | ADR 0004; base::numbered! in crates/unit/src/triggers/due.rs | type unit::triggers::due::DueCase
+store-table-is-written-by-its-macro | ADR 0004; tables! in crates/store/src/table.rs, 9220877a | type store::table::Table
+operators-time-span-is-written-by-its-macro | ADR 0004; spans! in crates/operators/src/span/spans.rs, 9220877a | type operators::span::spans::TimeSpan
+operators-amount-span-is-written-by-its-macro | ADR 0004; spans! in crates/operators/src/span/spans.rs, 9220877a | type operators::span::spans::AmountSpan
+front-route-is-written-by-its-macro | ADR 0004; routes! in crates/serve/src/route.rs, 7c7bf4ff | type serve::route::Route
+cli-ask-is-written-by-its-macro | ADR 0004; verbs! in crates/cli/src/args/ask.rs, 7c7bf4ff | type cli::args::ask::Ask
+cli-flag-is-written-by-its-macro | ADR 0004; flags! in crates/cli/src/args/flag.rs, 6f88a30c | type cli::args::flag::Flag

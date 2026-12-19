@@ -36,6 +36,7 @@ export enum Operation {
   EndKey = 11,
   Grant = 12,
   Read = 13,
+  Erase = 14,
 }
 
 /** The id of the action that calls the operation, derived from its number alone (`Operation::action`). */

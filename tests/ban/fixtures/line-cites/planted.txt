@@ -1,0 +1,8 @@
+Planted line cites: each must be caught at its line. Read as text only.
+By line: founder-rulings.md:12 is caught.
+By range: founder-rulings.md:3-5 is caught.
+By topic: founder-rulings.md#transaction passes.
+A colon before a word passes: founder-rulings.md: "his words".
+Two on one line: docs/founder-rulings.md:7 and founder-rulings.md:8 are both caught.
+A quoted cite passes: "founder-rulings.md:21" is a recorded quote, not a citation.
+A quoted cite beside a live one: "founder-rulings.md:22" passes, founder-rulings.md:23 is caught.

@@ -1,0 +1,3 @@
+# Seeded defect: one invariant registered twice, with two homes.
+amount-sealed | rule 2 | type fixture_sealed::Amount
+amount-sealed | rule 2 | check tests/compile-proof/controls/register/checks.rs path_amount_not_zero

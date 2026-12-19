@@ -1,0 +1,4 @@
+// expect: clippy::mem_forget
+pub fn leak(s: String) {
+    std::mem::forget(s)
+}

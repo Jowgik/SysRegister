@@ -1,0 +1,57 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "serve"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The front's HTTP server (ADR 0005 section 5; design.md 4.2: "the front checks the signature and parses"): one HTTP/1.1 JSON server
+# over the engine's own doors (Walls, Writer, Command, Read), the only way into the engine from outside. It dispatches the wire
+# contract's routes and bodies, which live in `contract`; hyper, hyper-util and base64 are named for it in ADR 0002. The front's two
+# binaries live in `crates/front` and call this crate.
+
+[dependencies]
+contract = { path = "../contract" }
+base ={ path = "../base" }
+engine = { path = "../engine", default-features = false }
+store = { path = "../store" }
+action = { path = "../action" }
+node = { path = "../node" }
+record = { path = "../record" }
+unit = { path = "../unit" }
+trigger = { path = "../trigger" }
+transaction = { path = "../transaction" }
+sealer = { path = "../sealer" }
+seal = { path = "../seal" }
+operators = { path = "../operators" }
+hyper = { version = "=1.12.0", features = ["server", "client", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["server", "tokio"] }
+base64 = "=0.22.1"
+# The wall's export to plain Postgres (src/export.rs): its tables and inserts built by sea-query's typed builders as text the
+# owner loads (ban 13); the front runs none of them.
+sea-query.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["net"] }
+zeroize.workspace = true
+# The token key's check of an app user's ID token (src/token.rs, ADR 0005:71): the issuer's RS256, ES256 or EdDSA signature by the
+# verification algorithms of the Graviola provider the sealer's TLS already uses, and the nonce's SHA-256. No new library.
+rustls.workspace = true
+rustls-graviola.workspace = true
+# An issuer's key set read over https (src/token/https.rs): the workspace's rustls over tokio's sockets, as crates/control/src/tls.rs dials
+# with it, and hyper's own client half. No crate is added to the workspace.
+tokio-rustls.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+# An EdDSA ID token signed in the token key's tests (tests/token.rs).
+ed25519-dalek.workspace = true
+# The state attribute, its limits and the fact that puts a unit in its state, as every wall of the tests declares them.
+test-units = { path = "../../tests/test-units" }
+# The one owner of a test's database, dropped with the test.
+support = { path = "../../tests/support" }
+
+[lints]
+workspace = true

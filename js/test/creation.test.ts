@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { creationBody, emptyBody, entityBody, Front, issueId, KeyFile, Signer } from "../src/index.js";
+import { creationBody, emptyBody, entityBody, Front, issueId, KeyFile, Signer, SregRefusal } from "../src/index.js";
 import { front } from "./env.js";
 import { portalSigner } from "./support.js";
 
@@ -31,7 +31,7 @@ test("a browser's key founds a wall by the SDK's own founding act, and the wall 
   assert.equal((await f.outcome(signer, started.transaction)).outcome, "applied");
 });
 
-test("a kind declared by the SDK's body is held, starts a unit, which is read back", async () => {
+test("a kind declared by the SDK's body is held as a definition and a direct start is refused JG1253", async () => {
   const f = front();
   const signer = await founded(f);
   const [state, title] = [issueId(), issueId()];
@@ -46,13 +46,15 @@ test("a kind declared by the SDK's body is held, starts a unit, which is read ba
   const held = (await f.kinds(signer)).kinds.find((each) => each.name === "Ledger");
   assert.ok(held !== undefined && held.className === "entity" && held.version === 1 && held.record !== null, "the Ledger kind is held as an entity at version 1");
   assert.deepEqual(held.record === null ? null : held.record.steps, [{ from: "open", to: "closed" }]);
-  const started = await f.actBody(signer, {
+  const refused = await f.actBody(signer, {
     ...emptyBody("starts a ledger"),
     starts: [{ kind: "Ledger", version: 1, facts: [{ attribute: state, value: { type: "text", value: "open" }, stance: "assert" }, { attribute: title, value: { type: "text", value: "March" }, stance: "assert" }] }],
-  });
-  const units = await f.unitsOf(signer, "Ledger");
-  const unit = units.units.find((each) => each.transaction === started.transaction);
-  assert.ok(unit !== undefined, "the unit is listed under its kind");
-  const facts = await f.readFacts(signer, unit.unit);
-  assert.ok(facts.facts.some((each) => each.attribute === title && each.value.type === "text" && each.value.text === "March"), "its title is read back");
+  }).then(
+    () => null,
+    (failure: SregRefusal) => failure,
+  );
+  assert.ok(refused instanceof SregRefusal, `${String(refused)} is the refusal of a direct start under a declared definition`);
+  assert.equal(refused.code, "JG1253");
+  assert.equal(refused.status, 500);
+  assert.equal(refused.came.case, "front");
 });

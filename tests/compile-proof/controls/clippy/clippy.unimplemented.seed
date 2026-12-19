@@ -1,0 +1,4 @@
+// expect: clippy::unimplemented
+pub fn stop() {
+    unimplemented!()
+}

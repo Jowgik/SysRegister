@@ -1,0 +1,4 @@
+// expect: clippy::cast_possible_truncation
+pub fn narrow(a: u16) -> u8 {
+    a as u8
+}

@@ -8,9 +8,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import jowgik
-from jowgik.ids import Id
-from jowgik.platform import MemberJoined, Platform, ProductKeys
+import sysregister
+from sysregister.ids import Id
+from sysregister.platform import MemberJoined, Platform, ProductKeys
 
 SALE = (
     '{"kinds":[{"name":"Sale","atom":"entity","access":"open","state":"status","first":"open","steps":[{"from":"open","to":"paid"}],'
@@ -39,7 +39,7 @@ def front_url() -> str:
 def portal() -> Platform:
     """The platform of the front under test, signed by the portal's key the run made."""
     text = Path(need("JOWGIK_PORTAL_KEY_FILE")).read_text(encoding="utf-8")
-    return jowgik.platform(front_url(), jowgik.KeyFile.parse("the portal's key file", text))
+    return sysregister.platform(front_url(), sysregister.KeyFile.parse("the portal's key file", text))
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,5 @@
+# Seeded defect: a package under lanes/ that the members list does not name. It must be refused, so a folder added without
+# a member entry cannot be missed.
+[workspace]
+resolver = "3"
+members = ["crates/*"]

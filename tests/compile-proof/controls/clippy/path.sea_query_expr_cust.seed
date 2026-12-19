@@ -1,0 +1,6 @@
+// expect: clippy::disallowed_methods
+// names: sea_query::Expr::cust
+// uses: sea-query
+pub fn raw() -> sea_query::Expr {
+    sea_query::Expr::cust("now()")
+}

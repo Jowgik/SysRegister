@@ -1,0 +1,4 @@
+// expect: clippy::disallowed_methods
+pub fn first(x: Option<u8>) -> u8 {
+    x.unwrap_or(0)
+}

@@ -31,7 +31,7 @@ from .keyfile import KeyFile
 from .octets import from_base64
 from .publishable import PublishableKey
 from .secretkey import SecretKey
-from .wire import DEVELOPER, ORGANIZATION_QUERY, PRODUCT_LIVE, PRODUCT_MEMBERS, PRODUCTS, PRODUCTS_OF, WALLS, Target, path_of
+from .wire import DEVELOPER, ORGANIZATION_QUERY, PRODUCT_DELETE, PRODUCT_LIVE, PRODUCT_MEMBERS, PRODUCTS, PRODUCTS_OF, WALLS, Target, path_of
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,14 @@ class MemberAdded:
     developer: Id
     sandbox_wall: Id
     founding: Id
+
+
+@dataclass(frozen=True)
+class ProductDeleted:
+    """The answer of a product's delete (crates/serve/src/keeper.rs `DeleteAnswer`): the product, which the record holds closed."""
+
+    product: Id
+    state: Literal["closed"]
 
 
 @dataclass(frozen=True)
@@ -245,6 +253,21 @@ class Platform:
         return MemberAdded(
             parse_id(fields.text("product")), parse_id(fields.text("developer")), parse_id(fields.text("sandbox_wall")), parse_id(fields.text("founding"))
         )
+
+    def delete_product(self, product: Id, developer: Id) -> ProductDeleted:
+        """`POST /v1/platform/products/{product}/delete` (contract 17, ADR 0011): the owner of the product's organization closes the product.
+
+        Its body is the contract's `DeleteBody`, the ordering developer alone. Every key of the product's walls ends (JG409 after) and its
+        walls are kept. A developer who is not the owner is refused JG1576, a product closing or closed is refused JG1577 by the key, live
+        wall and member routes, and a product with a wall founded by the developer's own key JG1578 before any act. A delete sent again
+        answers the same.
+        """
+        body = json.dumps({"developer": developer})
+        fields = self._front.portal(PRODUCT_DELETE, path_of(PRODUCT_DELETE, {"product": product}), self._portal, self._ids.action, body)
+        state = fields.text("state")
+        if state != "closed":
+            raise WireError(fields.where, f"a 200 answer whose state is {state!r}, not closed")
+        return ProductDeleted(parse_id(fields.text("product")), "closed")
 
     def add_member_when_sealed(self, product: Id, developer: Id, sandbox: Id, interval: float = 1.0, timeout: float = 60.0) -> MemberOutcome:
         """Joins a developer, asking again every `interval` seconds, at most `timeout / interval` times, while the front refuses.

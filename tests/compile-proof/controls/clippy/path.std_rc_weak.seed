@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_types
+// names: std::rc::Weak
+pub fn alive(weak: &std::rc::Weak<u64>) -> bool {
+    weak.strong_count() > 0
+}

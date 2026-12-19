@@ -146,15 +146,27 @@ class Shape {
   }
 }
 
-const CLASSES: { readonly [word: string]: TextClass } = { digit: TextClass.Digit, letter: TextClass.Letter, space: TextClass.Space, punctuation: TextClass.Punctuation };
+const CLASSES: { readonly [word: string]: TextClass } = {
+  digit: TextClass.Digit,
+  letter: TextClass.Letter,
+  space: TextClass.Space,
+  punctuation: TextClass.Punctuation,
+  line_break: TextClass.LineBreak,
+  tab: TextClass.Tab,
+  symbol: TextClass.Symbol,
+  mark: TextClass.Mark,
+  unicode_punctuation: TextClass.UnicodePunctuation,
+};
+
+const CLASS_WORDS = "is not digit, letter, space, punctuation, line_break, tab, symbol, mark or unicode_punctuation";
 
 function classOf(where: string, word: Exact): TextClass {
   if (typeof word !== "string" || !Object.hasOwn(CLASSES, word)) {
-    throw new DefinitionsUnreadable(where, "is not digit, letter, space or punctuation");
+    throw new DefinitionsUnreadable(where, CLASS_WORDS);
   }
   const found = CLASSES[word];
   if (found === undefined) {
-    throw new DefinitionsUnreadable(where, "is not digit, letter, space or punctuation");
+    throw new DefinitionsUnreadable(where, CLASS_WORDS);
   }
   return found;
 }

@@ -1,0 +1,5 @@
+# Correct case: one home of each kind, each real.
+amount-sealed | rule 2 | type fixture_sealed::Amount
+token-sealed | rule 3 | type fixture_sealed::inner::Token
+path-not-zero | rule 2 | check tests/compile-proof/controls/register/checks.rs path_amount_not_zero
+path-balances | rule 5 | check tests/compile-proof/controls/register/checks.rs path_balances

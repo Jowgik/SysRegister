@@ -29,16 +29,42 @@ import {
 } from "./reads.js";
 import { fromBase64, toBase64, utf8 } from "./octets.js";
 import {
+  ActsFilter,
+  ActsList,
+  actsListOf,
+  actsQuery,
+  ExportMade,
+  exportMadeOf,
+  ReadinessRun,
+  readinessRunOf,
+  ReadinessRuns,
+  readinessRunsOf,
+  Verified,
+  verifiedOf,
+  Webhook,
+  webhookOf,
+  Webhooks,
+  webhooksOf,
+} from "./ops.js";
+import {
   ActBody,
   Asked,
   BodyActBody,
   contractVersionHeld,
   Environment,
+  ExportBody,
+  operationHash,
+  OperationsRoute,
+  ReadinessBody,
+  VerifyBody,
+  VerifySubject,
+  WebhookBody,
   FactoredActBody,
   factorHash,
   FactorBody,
   IssueBody,
   CreationBody,
+  DeleteBody,
   KIND,
   MemberBody,
   ORGANIZATION,
@@ -127,6 +153,12 @@ export interface MemberAdded {
   readonly developer: Id;
   readonly sandboxOrganization: Id;
   readonly creation: Id;
+}
+
+/** The answer of a product's delete (crates/serve/src/keeper.rs `DeleteAnswer`): the product, which the record holds closed. */
+export interface ProductDeleted {
+  readonly product: Id;
+  readonly state: "closed";
 }
 
 /** A fact of a product's record: the value as its stored bytes in base64, or that the unit states none. */
@@ -426,6 +458,60 @@ export class Front {
     return kindDeclaringOf(await this.#signedGet(routes.kindDeclaring, target, signer, readNamedHash(Asked.Declaring, wall, kind)));
   }
 
+  /** A wall operation (contract 16): `signer`'s proof over `operationHash` of the route, the wall, the target and the body's exact
+   * bytes (empty for a GET), in the `jowgik-proof` header, the body sent as the same text it was hashed from. */
+  async #operation(name: OperationsRoute, target: string, signer: Signer, body: string | null): Promise<Fields> {
+    const hash = operationHash(name, signer.place.organization, target, utf8(body === null ? "" : body));
+    const header = JSON.stringify(proofBody(signer.proof(hash)));
+    return this.#answered(routes[name], target, { [PROOF_HEADER]: header }, body);
+  }
+
+  /** `GET /v1/walls/{wall}/acts`: the wall's acts in sealed order, each accepted or refused with its code and words, narrowed by `filter` (`{}` for every act). */
+  async actsOf(signer: Signer, filter: ActsFilter): Promise<ActsList> {
+    const path = pathOf(routes.actsOf, { wall: signer.place.organization });
+    const query = actsQuery(filter);
+    const target = query === null ? path : `${path}?${query}`;
+    return actsListOf(await this.#operation("actsOf", target, signer, null));
+  }
+
+  /** `GET /v1/walls/{wall}/webhooks`: the wall's webhook endpoints with their recorded deliveries. */
+  async webhooks(signer: Signer): Promise<Webhooks> {
+    return webhooksOf(await this.#operation("webhooks", pathOf(routes.webhooks, { wall: signer.place.organization }), signer, null));
+  }
+
+  /** `POST /v1/walls/{wall}/webhooks`: an endpoint added to the wall at `url`, its signing key id made by the front. */
+  async addWebhook(signer: Signer, url: string): Promise<Webhook> {
+    const body: WebhookBody = { url };
+    return webhookOf(await this.#operation("addWebhook", pathOf(routes.addWebhook, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+  }
+
+  /** `GET /v1/walls/{wall}/readiness-runs`: the wall's readiness runs, in the order recorded. */
+  async readinessRuns(signer: Signer): Promise<ReadinessRuns> {
+    return readinessRunsOf(await this.#operation("readinessRuns", pathOf(routes.readinessRuns, { wall: signer.place.organization }), signer, null));
+  }
+
+  /**
+   * `POST /v1/walls/{wall}/readiness-runs`: one run measuring kind version `version` (from 1) on a sandbox wall. `suiteExit` is the
+   * exit status of the product's own suite run against the sandbox (contract 19, check 6: 0 passes); left out, check 6 fails as not
+   * measured.
+   */
+  async addReadinessRun(signer: Signer, version: number, suiteExit?: number): Promise<ReadinessRun> {
+    const body: ReadinessBody = suiteExit === undefined ? { version } : { version, suiteExit };
+    return readinessRunOf(await this.#operation("addReadinessRun", pathOf(routes.addReadinessRun, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+  }
+
+  /** `POST /v1/walls/{wall}/exports`: the wall's export to plain Postgres. The front of contract 17 refuses it with JG1595, a `SregRefusal`. */
+  async exportWall(signer: Signer): Promise<ExportMade> {
+    const body: ExportBody = {};
+    return exportMadeOf(await this.#operation("exports", pathOf(routes.exports, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+  }
+
+  /** `POST /v1/walls/{wall}/verify`: the record or act `id` checked against the wall's sealed head. */
+  async verify(signer: Signer, kind: VerifySubject, id: Id): Promise<Verified> {
+    const body: VerifyBody = { kind, id };
+    return verifiedOf(await this.#operation("verify", pathOf(routes.verify, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+  }
+
   /** `GET /v1/platform`: the ids a portal names in its claims on the platform wall. */
   async platform(): Promise<PlatformIds> {
     const fields = await this.#answered(routes.platform, pathOf(routes.platform, {}), {}, null);
@@ -484,6 +570,19 @@ export class Front {
   async addMember(portal: Signer, product: Id, member: MemberBody): Promise<MemberAdded> {
     const fields = await this.#portal(routes.members, pathOf(routes.members, { product }), portal, JSON.stringify(member));
     return { product: parseId(fields.text("product")), developer: parseId(fields.text("developer")), sandboxOrganization: parseId(fields.text("sandbox_wall")), creation: parseId(fields.text("founding")) };
+  }
+
+  /** `POST /v1/platform/products/{product}/delete` (contract 17, ADR 0011): the owner of the product's organization closes the product and
+   * every key of its walls ends (JG409 after); its walls are kept. A developer who is not the owner is refused JG1576, a product closing or
+   * closed is refused JG1577 by the key, live wall and member routes, and a product with a wall founded by the developer's own key JG1578
+   * before any act. A delete sent again answers the same. */
+  async deleteProduct(portal: Signer, product: Id, body: DeleteBody): Promise<ProductDeleted> {
+    const fields = await this.#portal(routes.delete, pathOf(routes.delete, { product }), portal, JSON.stringify(body));
+    const state = fields.text("state");
+    if (state !== "closed") {
+      throw new WireError(fields.where, `a 200 answer whose state is ${JSON.stringify(state)}, not closed`);
+    }
+    return { product: parseId(fields.text("product")), state };
   }
 }
 

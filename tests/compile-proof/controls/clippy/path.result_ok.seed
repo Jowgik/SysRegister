@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::result::Result::ok
+pub fn f(x: Result<u8, u8>) -> Option<u8> {
+    x.ok()
+}

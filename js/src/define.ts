@@ -32,10 +32,13 @@ export class LimitNotWritable extends Error {
 export type FactType = "time" | "amount" | "yes_no" | "text" | "bytes" | "number" | "decimal";
 
 /** A class of characters a text admits. */
-export type TextWord = "digit" | "letter" | "space" | "punctuation";
+export type TextWord = "digit" | "letter" | "space" | "punctuation" | "line_break" | "tab" | "symbol" | "mark" | "unicode_punctuation";
 
 /** The classes in the one order the file is written in, so the same limits are the same bytes whatever order they were given in. */
-const CLASS_ORDER: readonly TextWord[] = ["digit", "letter", "space", "punctuation"];
+const CLASS_ORDER: readonly TextWord[] = ["digit", "letter", "space", "punctuation", "line_break", "tab", "symbol", "mark", "unicode_punctuation"];
+
+/** The classes a text takes when its format is not given: the four the engine named first, so a definition written before the later classes keeps its bytes. */
+const DEFAULT_FORMAT: readonly TextWord[] = ["digit", "letter", "space", "punctuation"];
 
 /** The value of a fact as a call carries it. */
 export type Given = Whole | string | boolean | Uint8Array;
@@ -125,14 +128,14 @@ export function yesNo<const R extends boolean = false>(options: Common<R> & { re
 }
 
 /**
- * A text of `shortest` (default 0) to `longest` characters of the classes `format` (default every class), any value or, with `only`, one of
+ * A text of `shortest` (default 0) to `longest` characters of the classes `format` (default digit, letter, space and punctuation), any value or, with `only`, one of
  * the values listed; a start then gives exactly those values.
  */
 export function text<const O extends readonly string[] = readonly string[], const R extends boolean = false>(
   options: Common<R> & { readonly shortest?: Whole; readonly longest: Whole; readonly format?: readonly TextWord[]; readonly only?: O },
 ): Fact<"text", O[number], R> {
   return new Fact("text", needed(options), personal(options), (name) => {
-    const given = options.format === undefined ? CLASS_ORDER : options.format;
+    const given = options.format === undefined ? DEFAULT_FORMAT : options.format;
     const format = CLASS_ORDER.filter((word) => given.includes(word));
     const choices = options.only === undefined ? '"any"' : `{"only":${JSON.stringify(options.only)}}`;
     return `{"type":"text","shortest":${whole(`${name}.shortest`, or(options.shortest, 0))},"longest":${whole(`${name}.longest`, options.longest)},"format":${JSON.stringify(format)},"choices":${choices}}`;

@@ -1,0 +1,5 @@
+# Seeded defect: a members list that is never closed. It must be refused, never read as an empty or partial list.
+[workspace]
+resolver = "3"
+members = ["crates/*",
+    "lanes/*"

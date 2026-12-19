@@ -1,0 +1,4 @@
+// expect: let_underscore_drop
+pub fn drops() {
+    let _ = String::new();
+}

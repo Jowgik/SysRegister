@@ -1,0 +1,7 @@
+// expect: clippy::map_err_ignore
+#[derive(Debug)]
+pub struct Refused;
+
+pub fn lose(r: Result<u8, u8>) -> Result<u8, Refused> {
+    r.map_err(|_| Refused)
+}

@@ -55,6 +55,26 @@ from .ids import Id, issue_id, parse_id
 from .key import Place
 from .named import KindUnits, NamedUnit, Translated, kind_units_of, named_unit_of, translated_of
 from .octets import to_base64
+from .ops import (
+    ActsFilter,
+    ActsList,
+    ExportMade,
+    ReadinessRun,
+    ReadinessRuns,
+    Verified,
+    VerifySubject,
+    Webhook,
+    Webhooks,
+    acts_list_of,
+    acts_query,
+    body_text,
+    export_made_of,
+    readiness_run_of,
+    readiness_runs_of,
+    verified_of,
+    webhook_of,
+    webhooks_of,
+)
 from .query import QUERY, Page, page_of, query_hash
 from .reads import UnitFacts, unit_facts_of
 from .secretkey import SecretKey
@@ -68,6 +88,13 @@ from .wire import (
     KINDS,
     NAMED_ACT,
     NAMED_UNIT,
+    OP_ACTS_OF,
+    OP_ADD_READINESS_RUN,
+    OP_ADD_WEBHOOK,
+    OP_EXPORTS,
+    OP_READINESS_RUNS,
+    OP_VERIFY,
+    OP_WEBHOOKS,
     OUTCOME,
     PLACE,
     PLATFORM,
@@ -79,7 +106,9 @@ from .wire import (
     Asked,
     Route,
     Target,
+    WallOperation,
     looked_hash,
+    operation_hash,
     path_of,
     proof_body,
     query_value,
@@ -395,6 +424,51 @@ class Front:
         wall = signer.place.organization
         header = json.dumps(proof_body(signer.proof(read_hash(Asked.VERSIONS, unit))))
         return unit_versions_of(self._answered(UNIT_VERSIONS, path_of(UNIT_VERSIONS, {"wall": wall, "unit": unit}), {PROOF_HEADER: header}, None))
+
+    def _operation(self, operation: WallOperation, target: str, signer: Signer, body: str | None) -> Fields:
+        """A wall operation (contract 16): `signer`'s proof over `operation_hash` of the route, the wall, the target and the body's exact
+        bytes (empty for a GET), in the `jowgik-proof` header, the body sent as the same text it was hashed from."""
+        text = "" if body is None else body
+        digest = operation_hash(operation, signer.place.organization, target, text.encode("utf-8"))
+        return self._answered(operation.route, target, {PROOF_HEADER: json.dumps(proof_body(signer.proof(digest)))}, body)
+
+    def acts_of(self, signer: Signer, acts_filter: ActsFilter) -> ActsList:
+        """`GET /v1/walls/{wall}/acts`: the wall's acts in sealed order, each accepted or refused with its code and words, narrowed by
+        `acts_filter` (`NO_FILTER` for every act)."""
+        path = path_of(OP_ACTS_OF.route, {"wall": signer.place.organization})
+        query = acts_query(acts_filter)
+        target = path if query is None else f"{path}?{query}"
+        return acts_list_of(self._operation(OP_ACTS_OF, target, signer, None))
+
+    def webhooks(self, signer: Signer) -> Webhooks:
+        """`GET /v1/walls/{wall}/webhooks`: the wall's webhook endpoints with their recorded deliveries."""
+        return webhooks_of(self._operation(OP_WEBHOOKS, path_of(OP_WEBHOOKS.route, {"wall": signer.place.organization}), signer, None))
+
+    def add_webhook(self, signer: Signer, url: str) -> Webhook:
+        """`POST /v1/walls/{wall}/webhooks`: an endpoint added to the wall at `url`, its signing key id made by the front."""
+        target = path_of(OP_ADD_WEBHOOK.route, {"wall": signer.place.organization})
+        return webhook_of(self._operation(OP_ADD_WEBHOOK, target, signer, body_text({"url": url})))
+
+    def readiness_runs(self, signer: Signer) -> ReadinessRuns:
+        """`GET /v1/walls/{wall}/readiness-runs`: the wall's readiness runs, in the order recorded."""
+        return readiness_runs_of(self._operation(OP_READINESS_RUNS, path_of(OP_READINESS_RUNS.route, {"wall": signer.place.organization}), signer, None))
+
+    def add_readiness_run(self, signer: Signer, version: int, suite_exit: int | None = None) -> ReadinessRun:
+        """`POST /v1/walls/{wall}/readiness-runs`: one run measuring kind version `version` (from 1) on a sandbox wall. `suite_exit` is
+        the exit status of the product's own suite run against the sandbox, sent as `suiteExit` (contract 19, check 6: 0 passes); left
+        out, check 6 fails as not measured. The body's keys are in the TypeScript SDK's order, so both SDKs sign the same bytes."""
+        target = path_of(OP_ADD_READINESS_RUN.route, {"wall": signer.place.organization})
+        body: dict[str, object] = {"version": version} if suite_exit is None else {"version": version, "suiteExit": suite_exit}
+        return readiness_run_of(self._operation(OP_ADD_READINESS_RUN, target, signer, body_text(body)))
+
+    def export_wall(self, signer: Signer) -> ExportMade:
+        """`POST /v1/walls/{wall}/exports`: the wall's export to plain Postgres. The front of contract 17 refuses it with JG1595, a `SregRefusal`."""
+        return export_made_of(self._operation(OP_EXPORTS, path_of(OP_EXPORTS.route, {"wall": signer.place.organization}), signer, body_text({})))
+
+    def verify(self, signer: Signer, kind: VerifySubject, subject: Id) -> Verified:
+        """`POST /v1/walls/{wall}/verify`: the record or act `subject` checked against the wall's sealed head."""
+        target = path_of(OP_VERIFY.route, {"wall": signer.place.organization})
+        return verified_of(self._operation(OP_VERIFY, target, signer, body_text({"kind": kind, "id": subject})))
 
     def kind_declaring(self, signer: Signer, kind: str) -> KindDeclaring:
         """`GET /v1/walls/{wall}/kinds/{kind}/declaring`: the act that carried the kind's version in force, as the wall sealed it."""

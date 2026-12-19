@@ -8,13 +8,13 @@ import json
 
 import pytest
 
-import jowgik
-from jowgik.developer import Done
-from jowgik.errors import JowgikRefusal
-from jowgik.ids import issue_id
-from jowgik.key import OriginKey
-from jowgik.keyfile import KeyFile
-from jowgik.octets import to_base64
+import sysregister
+from sysregister.developer import Done
+from sysregister.errors import SregRefusal
+from sysregister.ids import issue_id
+from sysregister.key import OriginKey
+from sysregister.keyfile import KeyFile
+from sysregister.octets import to_base64
 
 from .env import SALE, Product, front_url, made_product
 
@@ -38,25 +38,25 @@ def test_the_organizations_products_list_the_product_made(product: Product) -> N
 
 
 def test_the_sandbox_key_deploys_a_kind_starts_a_unit_and_a_change_the_engine_refuses_is_refused_with_its_code(product: Product) -> None:
-    db = jowgik.connect(front_url(), product.keys.sandbox.secret, definitions=SALE)
+    db = sysregister.sreg(front_url(), product.keys.sandbox.secret, definitions=SALE)
     outcome = db.deploy(SALE, "sandbox")
     assert isinstance(outcome, Done)
     sale = db.kind("Sale").start({"status": "open"})
-    with pytest.raises(JowgikRefusal) as refused:
+    with pytest.raises(SregRefusal) as refused:
         db.kind("Sale").change(sale.unit, {"status": "void"})
     assert refused.value.code == "JG1250"
 
 
 def test_the_production_key_is_refused_a_deploy_to_the_sandbox_before_any_call(product: Product) -> None:
-    db = jowgik.connect(front_url(), product.keys.production.secret, definitions=SALE)
-    with pytest.raises(jowgik.KeyIsOfAnotherEnvironment):
+    db = sysregister.sreg(front_url(), product.keys.production.secret, definitions=SALE)
+    with pytest.raises(sysregister.KeyIsOfAnotherEnvironment):
         db.deploy(SALE, "sandbox")
 
 
 def test_a_portal_proof_of_another_key_is_refused_JG411() -> None:
     seed = bytes(range(9, 41))
     text = json.dumps({"secret": to_base64(seed), "public": to_base64(OriginKey(seed).public_bytes), "origin": issue_id(), "id": issue_id(), "walls": {}})
-    forged = jowgik.platform(front_url(), KeyFile.parse("forged", text))
-    with pytest.raises(JowgikRefusal) as refused:
+    forged = sysregister.platform(front_url(), KeyFile.parse("forged", text))
+    with pytest.raises(SregRefusal) as refused:
         forged.start_developer("forged@example.test", "Forged Inc")
     assert refused.value.code == "JG411"

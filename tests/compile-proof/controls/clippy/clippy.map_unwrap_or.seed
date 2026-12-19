@@ -1,0 +1,4 @@
+// expect: clippy::map_unwrap_or
+pub fn first(x: Option<u8>) -> u8 {
+    x.map(|v| v).unwrap_or_else(|| 0)
+}

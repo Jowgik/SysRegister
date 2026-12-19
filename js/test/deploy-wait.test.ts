@@ -110,7 +110,7 @@ test("a place named with the older jk_key_ prefix is accepted for the same key, 
   const bytes = Uint8Array.from([...file.key.exportSecret(), ...idBytes(project), ...idBytes(file.origin), ...idBytes(file.id)]);
   const secret = SecretKey.parse(`${SECRET_PREFIX}${toBase64(bytes).split("+").join("-").split("/").join("_").split("=").join("")}`);
   const current = keyNameOf("production", file.id);
-  const older = current.replace("sreg_key_live_", "jk_key_live_");
+  const older = current.replace("sreg_key_prod_", "jk_key_live_");
   const json = { key: file.id, name: older, environment: "production", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } };
   assert.equal(keyPlaceOf(new Fields("place", json), secret).name, older);
   const unknown = new Fields("place", { ...json, name: older.slice(0, -1) + (older.endsWith("0") ? "1" : "0") });

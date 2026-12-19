@@ -1,0 +1,16 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "ban"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Ban 17 (docs/ban.md): the check reads every source file of every crate with syn, a parser, never a pattern match on text.
+# Both versions are the ones Cargo.lock already holds (ADR 0002: a library not in its table is a new ADR).
+[dependencies]
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+
+[lints]
+workspace = true

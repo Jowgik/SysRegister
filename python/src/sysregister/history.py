@@ -10,7 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from .errors import WireError, checked_code
+import httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from .base import SregError
+from .errors import SregTransportError, WireError, checked_code
 from .fact import FactValue, Stance, decode_value, stance_of
 from .fields import Fields, Json
 from .ids import Id, parse_id
@@ -104,6 +108,48 @@ class SignedHead:
     """The head of the commit's block: 32 bytes."""
     signature: bytes
     """The sealer's Ed25519 signature over the head's message: 64 bytes."""
+
+
+SEALER_KEY_BYTES = 32
+"""The bytes of the sealer's public key (RFC 8032)."""
+
+
+class SealerKeyUnread(SregError):
+    """The head store answered the read of a sealer's public key with another status than 200: no key is published under the name, or
+    the store does not let it be read."""
+
+    def __init__(self, key_name: str, status: int) -> None:
+        super().__init__(f"the head store answered {status} to the read of {key_name}")
+        self.key_name = key_name
+        self.status = status
+
+
+def sealer_key_name(wall: Id) -> str:
+    """The key name the sealer's public key of `wall` is published under in the head store, beside its heads (crates/sealer/src/publish.rs
+    `name`)."""
+    return f"sealers/{wall}"
+
+
+def read_sealer_key(client: httpx.Client, head_store: str, wall: Id) -> bytes:
+    """The sealer's public key of `wall`, read with `client` from the head store at `head_store`, the address its objects are read at (the
+    head store in the second account, outside the product's host; its operator gives the address). The key is the one the sealer wrote once
+    under `sealer_key_name`, the key a head's signature is checked against. A failed connection is a `SregTransportError`; an answer other
+    than 200 is a `SealerKeyUnread`; a body that is not 32 bytes of an Ed25519 key is a `WireError`."""
+    name = sealer_key_name(wall)
+    try:
+        reply = client.get(f"{head_store}/{name}")
+    except httpx.HTTPError as failure:
+        raise SregTransportError("GET", name, failure) from failure
+    if reply.status_code != 200:
+        raise SealerKeyUnread(name, reply.status_code)
+    key = reply.content
+    if len(key) != SEALER_KEY_BYTES:
+        raise WireError(f"GET {name}", f"the key is {len(key)} bytes, not {SEALER_KEY_BYTES}")
+    try:
+        Ed25519PublicKey.from_public_bytes(key)
+    except ValueError as refused:
+        raise WireError(f"GET {name}", "the key is not an Ed25519 public key") from refused
+    return key
 
 
 def signed_head_of(fields: Fields) -> SignedHead:

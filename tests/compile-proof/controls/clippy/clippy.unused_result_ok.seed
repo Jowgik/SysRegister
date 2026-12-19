@@ -1,0 +1,4 @@
+// expect: clippy::unused_result_ok
+pub fn drops(r: Result<u8, u8>) {
+    r.ok();
+}

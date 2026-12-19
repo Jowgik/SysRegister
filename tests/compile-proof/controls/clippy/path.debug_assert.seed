@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_macros
+// names: core::debug_assert
+pub fn f(x: bool) {
+    debug_assert!(x, "x holds")
+}

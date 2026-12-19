@@ -32,6 +32,11 @@ class TextClass(IntEnum):
     LETTER = 2
     SPACE = 4
     PUNCTUATION = 8
+    LINE_BREAK = 16
+    TAB = 32
+    SYMBOL = 64
+    MARK = 128
+    UNICODE_PUNCTUATION = 256
 
 
 Allowed = Literal["no", "yes", "either"]

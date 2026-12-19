@@ -1,0 +1,8 @@
+// expect: clippy::disallowed_methods
+// names: sea_query::InsertStatement::on_conflict
+// uses: sea-query
+pub fn upsert() -> sea_query::InsertStatement {
+    let mut insert = sea_query::Query::insert();
+    let _ = insert.on_conflict(sea_query::OnConflict::column("id").update_column("name").to_owned());
+    insert
+}

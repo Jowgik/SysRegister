@@ -1,0 +1,3 @@
+# Seeded defect: the register names a type of a lane whose corpus did not hold (its constructor is raw). The type is not
+# an engine type of a checked member, so the register refuses it, as it refuses one under crates/.
+lane-amount-sealed | rule 2 | type fixture_ol_lane::LaneAmount

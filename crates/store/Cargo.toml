@@ -1,0 +1,59 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "store"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autotests = false
+
+# The store's side of the atoms (founder-rulings.md#what-jowgik-is, 2026-11-13: "kinds, store and engine above them"): every table,
+# column name, insert and select, built by sea-query (ban 13), and the row tag of design.md E4, an HMAC under the wall's key over
+# the leaf formula. The atoms hold no statement, no key and no HMAC.
+[dependencies]
+base = { path = "../base" }
+record = { path = "../record" }
+trigger = { path = "../trigger" }
+node = { path = "../node" }
+transaction = { path = "../transaction" }
+action = { path = "../action" }
+sea-query.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# The refusal checks every crate's tests share (tests/support/src/row.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+# The index test applies the store's index statements over the engine's own schema as migrations (`engine::schema::Step`).
+engine = { path = "../engine" }
+sqlx.workspace = true
+# The wall the keyed pages are read from is founded and written through the engine's own typed path (tests/fixture).
+fixture = { path = "../../tests/fixture" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "unit_layers"
+path = "tests/layers.rs"
+
+[[test]]
+name = "stored_row"
+path = "tests/row.rs"
+
+[[test]]
+name = "table_list"
+path = "tests/table_list.rs"
+
+[[test]]
+name = "keyed_indexes"
+path = "tests/keyed_indexes.rs"
+
+[[test]]
+name = "keyed_statements"
+path = "tests/keyed_statements.rs"
+
+[[test]]
+name = "keyed_rows"
+path = "tests/keyed_rows.rs"

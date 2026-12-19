@@ -1,0 +1,5 @@
+// expect: clippy::unwrap_in_result
+// clippy 0.1.91 fires only when the unwrapped value and the function's return are the same kind (Result in Result).
+pub fn first(x: Result<u8, u8>) -> Result<u8, u8> {
+    Ok(x.unwrap())
+}

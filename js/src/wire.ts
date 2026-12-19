@@ -1,14 +1,15 @@
 // The wire form of every request (crates/front/src/wire.rs, route.rs): each route's method and path, each body built from one
-// declaration, and the hashes a read, a second factor and a platform request sign. The routes are listed once (`routes`); the
-// client builds every path from that listing, and the contract test reads the front's `GET /v1/contract` against it.
+// declaration, and the hashes a read, a second factor and a platform request sign. The routes are made from docs/contract.json
+// (`routes`, ./routes.ts); the client builds every path from them, and the contract test reads the front's `GET /v1/contract` against them.
 
 import { Received } from "./claim.js";
 import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
 import { toBase64 } from "./octets.js";
+import { routes } from "./routes.js";
 
 /** The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it. */
-export const CONTRACT_VERSION = 13;
+export const CONTRACT_VERSION = 23;
 
 /** The product's `GET /v1/contract` answers a version other than the one this SDK is written against (`CONTRACT_VERSION`). */
 export class ContractVersionMismatch extends Error {
@@ -39,36 +40,8 @@ export interface Route {
   readonly path: string;
 }
 
-/** Every route of the front, in the front's listing order (crates/front/src/route.rs `routes!`). */
-export const routes = {
-  contract: { name: "contract", method: "GET", path: "/v1/contract" },
-  organizations: { name: "organizations", method: "POST", path: "/v1/walls" },
-  creation: { name: "creation", method: "POST", path: "/v1/walls/{wall}/founding" },
-  acts: { name: "acts", method: "POST", path: "/v1/walls/{wall}/acts" },
-  reads: { name: "reads", method: "POST", path: "/v1/walls/{wall}/reads" },
-  outcome: { name: "outcome", method: "GET", path: "/v1/walls/{wall}/outcomes/{transaction}" },
-  replay: { name: "replay", method: "GET", path: "/v1/walls/{wall}/replay" },
-  deploy: { name: "deploy", method: "POST", path: "/v1/walls/{wall}/deploy" },
-  platform: { name: "platform", method: "GET", path: "/v1/platform" },
-  developer: { name: "developer", method: "POST", path: "/v1/platform/developer" },
-  products: { name: "products", method: "POST", path: "/v1/platform/products" },
-  productsOf: { name: "productsOf", method: "GET", path: "/v1/platform/products" },
-  members: { name: "members", method: "POST", path: "/v1/platform/products/{product}/members" },
-  namedAct: { name: "namedAct", method: "POST", path: "/v1/walls/{wall}/acts/named" },
-  namedUnit: { name: "namedUnit", method: "POST", path: "/v1/walls/{wall}/units/{unit}/named" },
-  live: { name: "live", method: "POST", path: "/v1/platform/products/{product}/live" },
-  nodeMembers: { name: "nodeMembers", method: "GET", path: "/v1/walls/{wall}/nodes/{node}/members" },
-  unitsOf: { name: "unitsOf", method: "GET", path: "/v1/walls/{wall}/units" },
-  unitVersions: { name: "unitVersions", method: "GET", path: "/v1/walls/{wall}/units/{unit}/versions" },
-  kinds: { name: "kinds", method: "GET", path: "/v1/walls/{wall}/kinds" },
-  heads: { name: "heads", method: "GET", path: "/v1/walls/{wall}/heads/{number}" },
-  kindDeclaring: { name: "kindDeclaring", method: "GET", path: "/v1/walls/{wall}/kinds/{kind}/declaring" },
-  place: { name: "place", method: "GET", path: "/v1/keys/{key}/place" },
-  newKey: { name: "newKey", method: "POST", path: "/v1/platform/products/{product}/keys" },
-  keysOf: { name: "keysOf", method: "GET", path: "/v1/platform/products/{product}/keys" },
-  endKey: { name: "endKey", method: "POST", path: "/v1/platform/products/{product}/keys/{key}/end" },
-  usage: { name: "usage", method: "GET", path: "/v1/walls/{wall}/usage" },
-} as const satisfies { [name: string]: Route };
+/** Every route of the front, in the contract's order: made from docs/contract.json (./routes.ts, sdk/python/scripts/routes.py). */
+export { routes };
 
 /** The path of a route with the ids it names filled in. */
 export function pathOf(route: Route, ids: { readonly [name: string]: string }): string {
@@ -95,6 +68,11 @@ export enum Asked {
   Declaring = 9,
   /** GET /v1/walls/{wall}/usage: the wall's usage meters (crates/contract/src/wire.rs Asked::Usage, the next number after Query). */
   Usage = 15,
+  Acts = 16,
+  Webhooks = 17,
+  ReadinessRuns = 18,
+  Exports = 19,
+  Verify = 20,
 }
 
 /** The one query of the read of a kind's units: the kind's name (crates/front/src/route.rs `KIND`). */
@@ -127,6 +105,27 @@ export function factorHash(organization: Id, at: bigint): Uint8Array {
 /** The hash the portal signs for a platform request: its method, its path with its query, and its body's bytes (`request_hash`). */
 export function requestHash(method: string, target: string, body: Uint8Array): Uint8Array {
   return leaf(Domain.Command, [field.text(PLATFORM_TAG), field.text(method), field.text(target), field.bytes(body)]);
+}
+
+/** The routes of a wall's operations (contract 16) and what each asks in its proof's hash: the one pairing, as the front pairs each route with its `Asked` (crates/serve/src/lib.rs `Parsed::read`, each route's `ops::signed_received`). */
+export const operationsAsked = {
+  actsOf: Asked.Acts,
+  webhooks: Asked.Webhooks,
+  addWebhook: Asked.Webhooks,
+  readinessRuns: Asked.ReadinessRuns,
+  addReadinessRun: Asked.ReadinessRuns,
+  exports: Asked.Exports,
+  verify: Asked.Verify,
+} as const satisfies { [name in keyof typeof routes]?: Asked };
+
+/** A route of a wall's operations, by its name in `routes`. */
+export type OperationsRoute = keyof typeof operationsAsked;
+
+/** The hash a wall operation's proof signs (`Asked::request`): the read tag, what the route asks, the wall, the route's method, the
+ * exact target and the body's exact bytes. The front hashes a GET's path with its query and a POST's path alone
+ * (crates/serve/src/lib.rs `Parsed::read`), and a GET's body is empty bytes. */
+export function operationHash(name: OperationsRoute, wall: Id, target: string, body: Uint8Array): Uint8Array {
+  return leaf(Domain.Command, [field.text(READ_TAG), field.int(BigInt(operationsAsked[name])), field.id(wall), field.text(routes[name].method), field.text(target), field.bytes(body)]);
 }
 
 /** A read's or an act's proof on the wire: the claim's ids, the key, the signature and the claim's custom key when it names one (`ProofBody`). Its wall is the path's. */
@@ -263,7 +262,39 @@ export interface NewKeyBody {
   readonly second_factor?: FactorBody;
 }
 
+/** `POST /v1/walls/{wall}/webhooks` (crates/serve/src/ops.rs `WebhookBody`). */
+export interface WebhookBody {
+  readonly url: string;
+}
+
+/**
+ * `POST /v1/walls/{wall}/readiness-runs` (crates/serve/src/ops.rs `ReadinessBody`): the kind version measured, from 1, and from
+ * contract 19 `suiteExit`, the exit status of the product's own suite run against the sandbox, which readiness check 6 reads (0
+ * passes). Left out, check 6 fails as not measured.
+ */
+export interface ReadinessBody {
+  readonly version: number;
+  readonly suiteExit?: number;
+}
+
+/** `POST /v1/walls/{wall}/exports`: the front takes only the empty object (crates/serve/src/ops.rs `export_add`). */
+export type ExportBody = { readonly [name: string]: never };
+
+/** What `POST /v1/walls/{wall}/verify` checks: a record or an act (crates/serve/src/ops.rs `verify_add`). */
+export type VerifySubject = "record" | "act";
+
+/** `POST /v1/walls/{wall}/verify` (crates/serve/src/ops.rs `VerifyBody`). */
+export interface VerifyBody {
+  readonly kind: VerifySubject;
+  readonly id: string;
+}
+
 /** `POST /v1/platform/products/{product}/keys/{key}/end`: the developer ends one of the product's keys. */
 export interface EndKeyBody {
+  readonly developer: string;
+}
+
+/** `POST /v1/platform/products/{product}/delete` (contract 17, ADR 0011; crates/serve/src/keeper.rs `DeleteBody`): the developer who orders the delete, the owner of the product's organization. */
+export interface DeleteBody {
   readonly developer: string;
 }

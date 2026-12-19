@@ -1,0 +1,31 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "fixture"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The one test fixture (founder-rulings.md#the-test, "yes. do it. no weakening."): the world of a wall, its founding act, the lane
+# that founds it on a fresh database, and the checks of an outcome by its exact variant, shared by the engine's tests and the
+# bars. A test only; no engine code lives here.
+[dependencies]
+base = { path = "../../crates/base" }
+engine = { path = "../../crates/engine" }
+unit = { path = "../../crates/unit" }
+transaction = { path = "../../crates/transaction" }
+record = { path = "../../crates/record" }
+trigger = { path = "../../crates/trigger" }
+store = { path = "../../crates/store" }
+sealer = { path = "../../crates/sealer" }
+support = { path = "../support" }
+action = { path = "../../crates/action" }
+node = { path = "../../crates/node" }
+operators = { path = "../../crates/operators" }
+seal = { path = "../../crates/seal" }
+sea-query.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

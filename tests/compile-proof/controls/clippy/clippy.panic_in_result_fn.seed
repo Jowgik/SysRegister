@@ -1,0 +1,4 @@
+// expect: clippy::panic_in_result_fn
+pub fn stop() -> Result<u8, u8> {
+    panic!("stop")
+}

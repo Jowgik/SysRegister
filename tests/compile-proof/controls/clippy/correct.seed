@@ -1,0 +1,29 @@
+// expect: clean
+//! Correct case: a value checked at the edge, every case named, arithmetic checked. Clippy must pass it.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Debit,
+    Credit,
+}
+
+#[derive(Debug)]
+pub struct Amount(i64);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    Overflow,
+}
+
+impl Amount {
+    pub fn add(&self, other: &Amount) -> Result<Amount, Refused> {
+        self.0.checked_add(other.0).map(Amount).ok_or(Refused::Overflow)
+    }
+}
+
+pub fn sign(side: Side) -> i8 {
+    match side {
+        Side::Debit => -1,
+        Side::Credit => 1,
+    }
+}

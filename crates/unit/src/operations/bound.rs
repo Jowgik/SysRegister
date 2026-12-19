@@ -1,0 +1,185 @@
+//! One bound step of an expansion.
+
+use crate::operations::node_name::NodeName;
+use crate::refusal::Refusal;
+use action::operation::Operation as Primitive;
+use base::id::Uuid;
+use base::text::named;
+
+/// What a step needs, each part named by the one place it comes from. A fact is an attribute the declaration names and the
+/// parameter that supplies its value.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Bound {
+    /// A unit is made, named `unit` among the steps, under the kind `kind` (the version the wall holds), stating each fact.
+    Start {
+        /// The name the later steps call the unit by.
+        unit: String,
+        /// The unit kind it is made under.
+        kind: String,
+        /// Each fact's attribute and the parameter that gives its value.
+        facts: Vec<(Uuid, String)>,
+    },
+    /// A node of the membership kind `kind` is begun with `members` (units made by earlier steps), the first of them its first
+    /// member, stating each fact.
+    Join {
+        /// Whether the later steps call the node by a name.
+        node: NodeName,
+        /// The membership kind the node is begun under.
+        kind: String,
+        /// The units that join, in order.
+        members: Vec<String>,
+        /// Each fact's attribute and the parameter that gives its value.
+        facts: Vec<(Uuid, String)>,
+    },
+    /// Value of `measure` moves from the unit `from` to the unit `to` by the amount the parameter `amount` gives.
+    Path {
+        /// The measure.
+        measure: Uuid,
+        /// The parameter that gives the amount.
+        amount: String,
+        /// The unit the amount leaves.
+        from: String,
+        /// The unit the amount reaches.
+        to: String,
+    },
+    /// The unit parameter `unit` states each fact with the value of its parameter.
+    State {
+        /// The unit parameter.
+        unit: String,
+        /// Each fact's attribute and the parameter that gives its value.
+        facts: Vec<(Uuid, String)>,
+    },
+    /// The unit parameter `unit` takes back each fact, with the value of its parameter.
+    Retract {
+        /// The unit parameter.
+        unit: String,
+        /// Each fact's attribute and the parameter that gives its value.
+        facts: Vec<(Uuid, String)>,
+    },
+    /// The unit parameter `unit` leaves the node an earlier step began under the name `node`.
+    Leave {
+        /// The unit parameter.
+        unit: String,
+        /// The name of the node.
+        node: String,
+    },
+}
+
+// A step's number in a stored body, given once and never moved: a Join that names its node has its own.
+base::numbered!(
+    data Bound, number, StepCase, Refusal::BodyMalformed,
+    Bound::Start { .. } = 1 as Start,
+    Bound::Join { node: NodeName::Unnamed, .. } = 2 as Join,
+    Bound::Path { .. } = 3 as Path,
+    Bound::State { .. } = 4 as State,
+    Bound::Retract { .. } = 5 as Retract,
+    Bound::Leave { .. } = 6 as Leave,
+    Bound::Join { node: NodeName::Named(_), .. } = 7 as JoinNamed,
+);
+
+/// Each fact with its parameter named.
+fn bound_facts(facts: &[(Uuid, &str)]) -> Result<Vec<(Uuid, String)>, Refusal> {
+    let mut kept = Vec::with_capacity(facts.len());
+    for (attribute, parameter) in facts {
+        kept.push((*attribute, named(parameter)?));
+    }
+    Ok(kept)
+}
+
+impl Bound {
+    /// A step that makes the unit `unit` under the kind `kind`, stating each fact with the value of its parameter. The unit's two sides
+    /// and its first state are its kind's.
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn start(unit: &str, kind: &str, facts: &[(Uuid, &str)]) -> Result<Self, Refusal> {
+        let facts = bound_facts(facts)?;
+        Ok(Self::Start { unit: named(unit)?, kind: named(kind)?, facts })
+    }
+
+    /// A step that begins a node of the membership kind `kind`, the unit `first` its first member and `others` joining it, stating each
+    /// fact with the value of its parameter.
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn join(kind: &str, first: &str, others: &[&str], facts: &[(Uuid, &str)]) -> Result<Self, Refusal> {
+        Self::joining(NodeName::Unnamed, kind, first, others, facts)
+    }
+
+    /// The one maker of a Join step, its node named or not.
+    fn joining(node: NodeName, kind: &str, first: &str, others: &[&str], facts: &[(Uuid, &str)]) -> Result<Self, Refusal> {
+        let facts = bound_facts(facts)?;
+        let mut members = vec![named(first)?];
+        for other in others {
+            members.push(named(other)?);
+        }
+        Ok(Self::Join { node, kind: named(kind)?, members, facts })
+    }
+
+    /// As `join`, the node named `node` so that a later step can name it (a Leave).
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn join_named(node: &str, kind: &str, first: &str, others: &[&str], facts: &[(Uuid, &str)]) -> Result<Self, Refusal> {
+        Self::joining(NodeName::Named(named(node)?), kind, first, others, facts)
+    }
+
+    /// A step that moves `measure` from the unit `from` to the unit `to` by the amount the parameter `amount` gives.
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn path(measure: Uuid, amount: &str, from: &str, to: &str) -> Result<Self, Refusal> {
+        Ok(Self::Path { measure, amount: named(amount)?, from: named(from)?, to: named(to)? })
+    }
+
+    /// A step that states each fact on the unit parameter `unit`, with the value of its parameter.
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn state(unit: &str, facts: &[(Uuid, &str)]) -> Result<Self, Refusal> {
+        let facts = bound_facts(facts)?;
+        Ok(Self::State { unit: named(unit)?, facts })
+    }
+
+    /// A step that takes back each fact on the unit parameter `unit`, with the value of its parameter.
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn retract(unit: &str, facts: &[(Uuid, &str)]) -> Result<Self, Refusal> {
+        let facts = bound_facts(facts)?;
+        Ok(Self::Retract { unit: named(unit)?, facts })
+    }
+
+    /// A step by which the unit parameter `unit` leaves the node an earlier step began under the name `node` (`join_named`).
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of a name a text column does not hold.
+    pub fn leave(unit: &str, node: &str) -> Result<Self, Refusal> {
+        Ok(Self::Leave { unit: named(unit)?, node: named(node)? })
+    }
+
+    /// The primitive the step calls.
+    #[must_use]
+    pub const fn operation(&self) -> Primitive {
+        match self {
+            Bound::Start { .. } => Primitive::Start,
+            Bound::Join { .. } => Primitive::Join,
+            Bound::Path { .. } => Primitive::Move,
+            Bound::State { .. } => Primitive::State,
+            Bound::Retract { .. } => Primitive::Retract,
+            Bound::Leave { .. } => Primitive::Leave,
+        }
+    }
+
+    /// The parameters the step reads, in order: derived from what it binds, never held beside it.
+    #[must_use]
+    pub fn uses(&self) -> Vec<&str> {
+        match self {
+            Bound::Start { facts, .. } | Bound::Join { facts, .. } | Bound::State { facts, .. } | Bound::Retract { facts, .. } => {
+                facts.iter().map(|(_attribute, parameter)| parameter.as_str()).collect()
+            }
+            Bound::Path { amount, .. } => vec![amount.as_str()],
+            Bound::Leave { .. } => Vec::new(),
+        }
+    }
+}

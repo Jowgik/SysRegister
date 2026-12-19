@@ -1,0 +1,42 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "cli"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The `jowgik` binary (ADR 0005 section 4): every command, claim and proof a developer or the portal sends to the front, made by the
+# engine's own code (the command's stored bytes, the claim and its signature, the front's hashes), so no caller holds a copy of the
+# encoding or the hashing. It makes bytes and touches no network: the caller posts them.
+[[bin]]
+name = "jowgik"
+path = "src/main.rs"
+
+[dependencies]
+base = { path = "../base" }
+engine = { path = "../engine", default-features = false }
+unit = { path = "../unit" }
+record = { path = "../record" }
+trigger = { path = "../trigger" }
+# The wire form's one home: read_hash, request_hash, factor_hash, proof_json and the front's refusal codes.
+contract = { path = "../contract" }
+# The deploy reconciliation the command drives, and the front's routes it speaks.
+serve = { path = "../serve" }
+# The seal's one check of a wall's chain against a signed head (`verify::Chain::intact`), which `jowgik verify` runs on the
+# customer's machine (docs/defects.md V1).
+seal = { path = "../seal" }
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The key file's secret is wiped when its one owner drops it.
+zeroize.workspace = true
+
+[dev-dependencies]
+# The one owner of a test's database, dropped with the test.
+support = { path = "../../tests/support" }
+# The sealer the deploy test is: it signs the project's chain so a wall's move can carry the project's declaring act.
+sealer = { path = "../sealer" }
+
+[lints]
+workspace = true

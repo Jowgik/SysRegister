@@ -1,0 +1,5 @@
+# Seeded defect: a package under lanes/ left out of the workspace by `exclude`. It must be refused, so no package can opt out.
+[workspace]
+resolver = "3"
+members = ["crates/*", "lanes/*"]
+exclude = ["lanes/hidden"]

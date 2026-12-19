@@ -78,8 +78,8 @@ function setup(): { readonly folder: string; readonly app: string; readonly ops:
 
 const HARNESS = `import assert from "node:assert/strict";
 import { amount, issueId, value, type Applied, type FactInput, type Id, type ListedUnit, type NamedFactState, type OperationArguments, type StartedUnit, type Why } from "@sysregister/sdk";
-import { Client as AppClient, type Host } from "./app/jowgik_models.js";
-import { Client as OpsClient } from "./ops/jowgik_models.js";
+import { Client as AppClient, type Host } from "./app/sysregister_models.js";
+import { Client as OpsClient } from "./ops/sysregister_models.js";
 
 type Recorded = readonly [string, string, object];
 const calls: Recorded[] = [];
@@ -123,7 +123,7 @@ assert.deepEqual(calls[1], ["call", "PaySale", { payer: id, till: id, price: 5n,
 console.log("ok");
 `;
 
-const WRONG = `import { Client, type Host } from "./app/jowgik_models.js";
+const WRONG = `import { Client, type Host } from "./app/sysregister_models.js";
 declare const db: Host;
 const app = new Client(db);
 void app.note.start({ status: "draft", prize: 1n });
@@ -161,13 +161,13 @@ test("the generated TypeScript compiles, runs against a recording host and refus
   try {
     writeFileSync(generated.run, HARNESS);
     writeFileSync(generated.wrong, WRONG);
-    const built = tsc([join(generated.app, "jowgik_models.ts"), join(generated.ops, "jowgik_models.ts"), generated.run], join(generated.folder, "out"));
+    const built = tsc([join(generated.app, "sysregister_models.ts"), join(generated.ops, "sysregister_models.ts"), generated.run], join(generated.folder, "out"));
     assert.equal(built.status, 0, built.stdout);
     const ran = spawnSync(process.execPath, [join(generated.folder, "out", "run.js")], { encoding: "utf8" });
     assert.equal(ran.status, 0, ran.stderr);
     assert.equal(ran.stdout.trim(), "ok");
 
-    const refused = tsc([join(generated.app, "jowgik_models.ts"), generated.wrong], null);
+    const refused = tsc([join(generated.app, "sysregister_models.ts"), generated.wrong], null);
     assert.notEqual(refused.status, 0);
     assert.match(refused.stdout, /error TS(2353|2561)/);
   } finally {

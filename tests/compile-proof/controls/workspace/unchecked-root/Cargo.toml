@@ -1,0 +1,4 @@
+# Seeded defect: a member under a root that is neither checked nor exempt. It must be refused, so a new root cannot be missed.
+[workspace]
+resolver = "3"
+members = ["crates/*", "extras/thing"]

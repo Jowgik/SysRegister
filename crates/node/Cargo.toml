@@ -1,0 +1,21 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "node"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The node atom (founder-rulings.md#what-jowgik-is, 2026-11-13: one crate per atom, flat under crates/): a junction where
+# units meet, its versions and facts, and the membership changes a request asks and the roster decides. It stands on base,
+# the record and the trigger, whose proven and written trigger issues an act's node its id: every other unit it names is a
+# member by its base id. No statement builder and no database library:
+# every table, column, insert and select is the store's (crates/store). Its tests run through the engine
+# (crates/engine/tests/node).
+[dependencies]
+base = { path = "../base" }
+record = { path = "../record" }
+trigger = { path = "../trigger" }
+
+[lints]
+workspace = true

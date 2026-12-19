@@ -1,0 +1,5 @@
+// expect: E0453
+#[expect(clippy::unwrap_used, reason = "switching a ban off")]
+pub fn first(x: Option<u8>) -> u8 {
+    x.unwrap()
+}

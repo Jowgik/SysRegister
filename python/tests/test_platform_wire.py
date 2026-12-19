@@ -27,7 +27,7 @@ def test_a_platform_requests_hash_is_the_sha256_of_its_tag_method_target_and_bod
     body = b'{"name":"Gate"}'
     by_hand = bytes([0x14]) + text_field(PLATFORM_TAG) + text_field("GET") + text_field(target) + b"\x07" + struct.pack(">I", len(body)) + body
     assert request_hash("GET", target, body) == hashlib.sha256(by_hand).digest()
-    assert PLATFORM_TAG == "sysregister.front.platform.1"
+    assert PLATFORM_TAG == "jowgik.front.platform.1"
 
 
 def test_a_request_signed_for_one_method_target_or_body_is_no_request_for_another() -> None:

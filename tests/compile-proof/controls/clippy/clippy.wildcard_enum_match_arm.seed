@@ -1,0 +1,14 @@
+// expect: clippy::wildcard_enum_match_arm
+#[derive(Debug)]
+pub enum Side {
+    Debit,
+    Credit,
+    Moved,
+}
+
+pub fn sign(side: &Side) -> i8 {
+    match side {
+        Side::Debit => -1,
+        _ => 1,
+    }
+}

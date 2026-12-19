@@ -1,0 +1,92 @@
+# The engine workspace (ADR 0002). Every ban of ban.md, ban 6, is forbidden here: forbid,
+# not deny, so no #[allow] or #[expect] in source can switch a ban off (rustc refuses it with E0453).
+[workspace]
+resolver = "3"
+members = ["crates/*", "tests/atom-bars", "tests/fixture", "tests/origin", "tests/ban", "tests/compile-proof", "tests/test-units", "tests/support", "tests/mutants", "tests/layers"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99.1"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+# uuid 1.29.3 draws getrandom 0.4, the one getrandom graviola and the engine's key service also use (no getrandom 0.3 beside it).
+uuid = { version = "=1.29.3", features = ["v7"] }
+sea-query = { version = "=1.0.2", default-features = false, features = ["backend-postgres", "thread-safe"] }
+sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "migrate"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
+sha2 = "=0.10.9"
+hmac = "=0.12.1"
+ed25519-dalek = "=2.1.1"
+zeroize = "=1.9.1"
+aws-sdk-s3 = { version = "=1.159.0", default-features = false, features = ["behavior-version-latest", "http-1x", "rt-tokio"] }
+aws-sdk-ec2 = { version = "=1.281.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+aws-smithy-http-client = { version = "=1.5.2", default-features = false, features = ["default-client", "__rustls"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["std", "tls12"] }
+rustls-graviola = "=0.4.0"
+# rustls over tokio's sockets, with no provider of its own: the provider is rustls-graviola (crates/control/src/tls.rs).
+tokio-rustls = { version = "=0.26.6", default-features = false }
+aws-config = { version = "=1.13.2", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+getrandom = "=0.4.3"
+aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
+base64 = "=0.22.1"
+hyper = { version = "=1.12.0", features = ["http1"] }
+hyper-util = { version = "=0.1.21", features = ["server", "tokio"] }
+
+[profile.dev]
+overflow-checks = true
+
+[profile.release]
+overflow-checks = true
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "forbid"
+unused_results = "forbid"
+let_underscore_drop = "forbid"
+trivial_casts = "forbid"
+trivial_numeric_casts = "forbid"
+unreachable_pub = "forbid"
+missing_debug_implementations = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "forbid"
+expect_used = "forbid"
+get_unwrap = "forbid"
+unwrap_in_result = "forbid"
+panic = "forbid"
+panic_in_result_fn = "forbid"
+unreachable = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+missing_assert_message = "forbid"
+indexing_slicing = "forbid"
+string_slice = "forbid"
+arithmetic_side_effects = "forbid"
+float_arithmetic = "forbid"
+as_conversions = "forbid"
+cast_possible_truncation = "forbid"
+cast_possible_wrap = "forbid"
+cast_sign_loss = "forbid"
+wildcard_enum_match_arm = "forbid"
+match_wildcard_for_single_variants = "forbid"
+let_underscore_must_use = "forbid"
+let_underscore_untyped = "forbid"
+let_underscore_future = "forbid"
+unused_result_ok = "forbid"
+map_err_ignore = "forbid"
+disallowed_methods = "forbid"
+disallowed_macros = "forbid"
+disallowed_types = "forbid"
+allow_attributes = "forbid"
+allow_attributes_without_reason = "forbid"
+exit = "forbid"
+dbg_macro = "forbid"
+mem_forget = "forbid"
+manual_let_else = "forbid"
+partial_pub_fields = "forbid"
+manual_unwrap_or = "forbid"
+manual_unwrap_or_default = "forbid"
+map_unwrap_or = "forbid"

@@ -44,6 +44,7 @@ class Operation(IntEnum):
     END_KEY = 11
     GRANT = 12
     READ = 13
+    ERASE = 14
 
 
 def action_of(operation: Operation) -> Id:

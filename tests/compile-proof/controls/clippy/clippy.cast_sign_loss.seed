@@ -1,0 +1,4 @@
+// expect: clippy::cast_sign_loss
+pub fn unsign(a: i8) -> u8 {
+    a as u8
+}

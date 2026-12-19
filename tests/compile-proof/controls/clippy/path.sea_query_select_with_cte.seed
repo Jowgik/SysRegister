@@ -1,0 +1,8 @@
+// expect: clippy::disallowed_methods
+// names: sea_query::SelectStatement::with_cte
+// uses: sea-query
+pub fn carrying() -> sea_query::SelectStatement {
+    let mut select = sea_query::Query::select();
+    let _ = select.with_cte(sea_query::WithClause::new());
+    select
+}

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::option::Option::unwrap_or_default
+pub fn f(x: Option<u8>) -> u8 {
+    x.unwrap_or_default()
+}

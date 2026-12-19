@@ -26,7 +26,7 @@ import httpx
 from .claim import Signer
 from .client import Applied, Front, Home, PlaceAnswer
 from .acts import Acts
-from .body import Written
+from .body import Erasure, Written, empty_body, erasures_of, print_body
 from .command import Content, Operation, sign_command
 from .moves import Move, entry_content
 from .operation import OperationArguments, OperationNotDefined, OperationNotHeld, call_content, call_of
@@ -261,6 +261,19 @@ class Sreg:
         said = f"calls {operation}" if reason is None else reason
         command = sign_command(signer, call_content(said, call_of(defined, version, given)), idempotency_key)
         return self._front.act(signer.place.organization, command)
+
+    def erase(self, first: Erasure, *others: Erasure, reason: str | None = None, idempotency_key: str | None = None) -> Applied:
+        """Erases sensitive facts (ADR 0012, design.md section 10): one act, the operation Erase, naming each unit and the names of its
+        facts to erase.
+
+        Once the act is in the record, the keys of the values of those facts stated before it are destroyed and a read of them answers
+        erased; history and seals stay. The engine refuses the act whole when a fact named is not marked sensitive (JG814).
+        """
+        erasures = (first, *others)
+        said = f"erases facts of {len(erasures)} unit{'' if len(erasures) == 1 else 's'}" if reason is None else reason
+        body = empty_body(said)
+        body["erasures"] = erasures_of(self.place().project.wall, erasures)
+        return self._front.act_text(self._wall_signer(), print_body(body), Operation.ERASE, idempotency_key)
 
     def started(self, kind: str, transaction: Id) -> ListedUnit | None:
         """The unit the transaction `transaction` started in `kind`."""

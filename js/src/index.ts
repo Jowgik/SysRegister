@@ -39,3 +39,4 @@ export * from "./trigger.js";
 export * from "./wire.js";
 export * from "./acts.js";
 export * from "./nodes.js";
+export * from "./ops.js";

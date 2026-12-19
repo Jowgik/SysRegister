@@ -1,0 +1,58 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "front"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autobins = false
+
+# The front's two binaries (ADR 0005 section 5; design.md E5): the process that serves the engine's HTTP door on its two databases, and
+# the sealer's own process with its own key. This package holds both entry points and nothing a client compiles against: the wire
+# contract is `contract` and the server that dispatches it is `serve`. Named apart from the `sealer` crate it depends on.
+
+
+[[bin]]
+name = "sreg-front"
+path = "src/main.rs"
+
+[[bin]]
+name = "sreg-sealer"
+path = "src/bin/sealer.rs"
+
+[dependencies]
+serve = { path = "../serve" }
+# The head store the front's writers resume against.
+engine = { path = "../engine", default-features = false }
+sealer = { path = "../sealer" }
+tokio = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+# The wire contract the front's tests make their requests from, and the server's own doors (Front, listen, Parsed).
+contract = { path = "../contract" }
+# Every crate the front's tests stand on: the engine's kinds and bodies, the record and the store, the state attribute and the one
+# owner of a test's database.
+base ={ path = "../base" }
+store = { path = "../store" }
+action = { path = "../action" }
+node = { path = "../node" }
+record = { path = "../record" }
+unit = { path = "../unit" }
+trigger = { path = "../trigger" }
+transaction = { path = "../transaction" }
+seal = { path = "../seal" }
+operators = { path = "../operators" }
+hyper = { version = "=1.12.0", features = ["server", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["server", "tokio"] }
+base64 = "=0.22.1"
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+zeroize.workspace = true
+test-units = { path = "../../tests/test-units" }
+support = { path = "../../tests/support" }
+# A claim id made at a chosen time, for the 60-second window.
+uuid.workspace = true
+
+[lints]
+workspace = true

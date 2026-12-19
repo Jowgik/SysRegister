@@ -181,12 +181,22 @@ class _Shape:
         return _Shape.of(f"{self.where}.{name}", self.member(name))
 
 
-_CLASSES: dict[str, TextClass] = {"digit": TextClass.DIGIT, "letter": TextClass.LETTER, "space": TextClass.SPACE, "punctuation": TextClass.PUNCTUATION}
+_CLASSES: dict[str, TextClass] = {
+    "digit": TextClass.DIGIT,
+    "letter": TextClass.LETTER,
+    "space": TextClass.SPACE,
+    "punctuation": TextClass.PUNCTUATION,
+    "line_break": TextClass.LINE_BREAK,
+    "tab": TextClass.TAB,
+    "symbol": TextClass.SYMBOL,
+    "mark": TextClass.MARK,
+    "unicode_punctuation": TextClass.UNICODE_PUNCTUATION,
+}
 
 
 def _class_of(where: str, word: Exact) -> TextClass:
     if not isinstance(word, str) or word not in _CLASSES:
-        raise DefinitionsUnreadable(where, "is not digit, letter, space or punctuation")
+        raise DefinitionsUnreadable(where, "is not digit, letter, space, punctuation, line_break, tab, symbol, mark or unicode_punctuation")
     return _CLASSES[word]
 
 

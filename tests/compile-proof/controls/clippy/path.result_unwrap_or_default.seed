@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::result::Result::unwrap_or_default
+pub fn f(x: Result<u8, u8>) -> u8 {
+    x.unwrap_or_default()
+}

@@ -1,0 +1,24 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "base"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The properties every atom stands on (founder-rulings.md#what-jowgik-is, 2026-11-13: one crate per atom, flat under crates/):
+# the id, the time, the leaf formula, white space, the abstract refusal and the tables of codes and numbers. No database
+# library and no statement builder: an atom crate names nothing here but plain values and their checks.
+[dependencies]
+uuid.workspace = true
+sha2.workspace = true
+
+# The test that every refusal has its own code reads the `coded!` table from the source with syn (ban 19: no atom holds a
+# list of its refusals).
+[dev-dependencies]
+# The refusal checks every crate's tests share (tests/support/src/row.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+ban = { path = "../../tests/ban" }
+
+[lints]
+workspace = true

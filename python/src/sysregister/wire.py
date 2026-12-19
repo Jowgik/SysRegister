@@ -1,6 +1,7 @@
 """The wire form of every request this SDK makes (crates/front/src/wire.rs, route.rs): the paths, the hashes a proof signs, and the proof's body.
 
-The routes are listed once, as the front lists them; the client builds every path from that listing.
+The routes are made from docs/contract.json (`routes.py`, sdk/python/scripts/routes.py) and held here under their names; the client
+builds every path from them.
 """
 
 from __future__ import annotations
@@ -15,8 +16,9 @@ from .claim import CustomKey, Received
 from .ids import Id
 from .leaf import Domain, f_bytes, f_id, f_int, f_text, leaf
 from .octets import to_base64
+from .routes import *  # every route, made from docs/contract.json, under the name callers import from here
 
-CONTRACT_VERSION = 13
+CONTRACT_VERSION = 23
 """The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it."""
 
 
@@ -72,37 +74,35 @@ class Asked(IntEnum):
     PLACE = 13
     QUERY = 14
     USAGE = 15
+    ACTS = 16
+    WEBHOOKS = 17
+    READINESS_RUNS = 18
+    EXPORTS = 19
+    VERIFY = 20
+
+
+
+
+OperationsAsked = Literal[Asked.ACTS, Asked.WEBHOOKS, Asked.READINESS_RUNS, Asked.EXPORTS, Asked.VERIFY]
+"""What a wall operation asks in its proof's hash (contract 16)."""
 
 
 @dataclass(frozen=True)
-class Route:
-    method: Literal["GET", "POST"]
-    path: str
-    """The path, each id the route names written `{name}`, as the contract shows it."""
+class WallOperation:
+    """A route of a wall's operations and what it asks in its proof's hash: the one pairing, as the front pairs each route with its
+    `Asked` (crates/serve/src/lib.rs `Parsed::read`, each route's `ops::signed_received`)."""
+
+    route: Route
+    asked: OperationsAsked
 
 
-PLACE = Route("GET", "/v1/keys/{key}/place")
-ACTS = Route("POST", "/v1/walls/{wall}/acts")
-DEPLOY = Route("POST", "/v1/walls/{wall}/deploy")
-NAMED_ACT = Route("POST", "/v1/walls/{wall}/acts/named")
-NAMED_UNIT = Route("POST", "/v1/walls/{wall}/units/{unit}/named")
-UNITS_OF = Route("GET", "/v1/walls/{wall}/units")
-READS = Route("POST", "/v1/walls/{wall}/reads")
-UNIT_VERSIONS = Route("GET", "/v1/walls/{wall}/units/{unit}/versions")
-OUTCOME = Route("GET", "/v1/walls/{wall}/outcomes/{transaction}")
-REPLAY = Route("GET", "/v1/walls/{wall}/replay")
-HEADS = Route("GET", "/v1/walls/{wall}/heads/{number}")
-KINDS = Route("GET", "/v1/walls/{wall}/kinds")
-KIND_DECLARING = Route("GET", "/v1/walls/{wall}/kinds/{kind}/declaring")
-NODE_MEMBERS = Route("GET", "/v1/walls/{wall}/nodes/{node}/members")
-CONTRACT = Route("GET", "/v1/contract")
-WALLS = Route("POST", "/v1/walls")
-PLATFORM = Route("GET", "/v1/platform")
-DEVELOPER = Route("POST", "/v1/platform/developer")
-PRODUCTS = Route("POST", "/v1/platform/products")
-PRODUCTS_OF = Route("GET", "/v1/platform/products")
-PRODUCT_MEMBERS = Route("POST", "/v1/platform/products/{product}/members")
-PRODUCT_LIVE = Route("POST", "/v1/platform/products/{product}/live")
+OP_ACTS_OF = WallOperation(ACTS_OF, Asked.ACTS)
+OP_WEBHOOKS = WallOperation(WEBHOOKS, Asked.WEBHOOKS)
+OP_ADD_WEBHOOK = WallOperation(ADD_WEBHOOK, Asked.WEBHOOKS)
+OP_READINESS_RUNS = WallOperation(READINESS_RUNS, Asked.READINESS_RUNS)
+OP_ADD_READINESS_RUN = WallOperation(ADD_READINESS_RUN, Asked.READINESS_RUNS)
+OP_EXPORTS = WallOperation(EXPORTS, Asked.EXPORTS)
+OP_VERIFY = WallOperation(VERIFY, Asked.VERIFY)
 
 
 def path_of(route: Route, ids: dict[str, str]) -> str:
@@ -146,6 +146,13 @@ def looked_hash(unit: Id, names: list[str]) -> bytes:
 def request_hash(method: str, target: str, body: bytes) -> bytes:
     """The hash the portal signs for a platform request: its method, its path with its query, and its body's bytes (`request_hash`)."""
     return leaf(Domain.COMMAND, [f_text(PLATFORM_TAG), f_text(method), f_text(target), f_bytes(body)])
+
+
+def operation_hash(operation: WallOperation, wall: Id, target: str, body: bytes) -> bytes:
+    """The hash a wall operation's proof signs (`Asked::request`): the read tag, what the route asks, the wall, the route's method, the
+    exact target and the body's exact bytes. The front hashes a GET's path with its query and a POST's path alone
+    (crates/serve/src/lib.rs `Parsed::read`), and a GET's body is empty bytes."""
+    return leaf(Domain.COMMAND, [f_text(READ_TAG), f_int(int(operation.asked)), f_id(wall), f_text(operation.route.method), f_text(target), f_bytes(body)])
 
 
 def query_value(text: str) -> str:

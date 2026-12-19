@@ -1,0 +1,2 @@
+// expect: missing_debug_implementations
+pub struct Amount(pub i64);

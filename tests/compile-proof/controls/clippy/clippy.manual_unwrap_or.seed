@@ -1,0 +1,7 @@
+// expect: clippy::manual_unwrap_or
+pub fn first(x: Option<u8>) -> u8 {
+    match x {
+        Some(v) => v,
+        None => 7,
+    }
+}

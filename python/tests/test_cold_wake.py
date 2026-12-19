@@ -5,7 +5,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from sysregister.client import CONTRACT, PLACE, Front, wake_delay_seconds
+from sysregister.client import Front, wake_delay_seconds
+from sysregister.wire import CONTRACT, PLACE
 from sysregister.errors import SregTransportError
 
 

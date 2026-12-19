@@ -5,7 +5,9 @@
 // and the act is sent as the same text.
 
 import { Operation } from "./command.js";
+import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
+import { attributeOf } from "./names.js";
 import { utf8 } from "./octets.js";
 
 const BODY_TAG = "jowgik.body.hash.1";
@@ -37,7 +39,7 @@ export type BodyLimits =
   | { readonly type: "time"; readonly earliest: number; readonly latest: number }
   | { readonly type: "amount"; readonly least: number; readonly most: number }
   | { readonly type: "yes_no"; readonly low: number; readonly high: number }
-  | { readonly type: "text"; readonly shortest: number; readonly longest: number; readonly format: readonly ("digit" | "letter" | "space" | "punctuation")[]; readonly choices: "any" | { readonly only: readonly string[] } }
+  | { readonly type: "text"; readonly shortest: number; readonly longest: number; readonly format: readonly ("digit" | "letter" | "space" | "punctuation" | "line_break" | "tab" | "symbol" | "mark" | "unicode_punctuation")[]; readonly choices: "any" | { readonly only: readonly string[] } }
   | { readonly type: "bytes"; readonly shortest: number; readonly longest: number }
   | { readonly type: "number"; readonly least: number; readonly most: number }
   | { readonly type: "decimal"; readonly scale: number; readonly least: number; readonly most: number };
@@ -75,6 +77,23 @@ export type BodyCall =
       };
     };
 
+/** An erasure as the body writes it (`ErasureBody`, ADR 0012 step 2): the unit and the attribute ids of the sensitive facts whose values' keys are destroyed. */
+export interface BodyErasure {
+  readonly unit: string;
+  readonly facts: readonly string[];
+}
+
+/** An erasure as a developer asks it: the unit and the names of its sensitive facts, at least one, so an erasure that names none does not compile (the engine's JG1707). */
+export interface Erasing {
+  readonly unit: Id;
+  readonly facts: readonly [string, ...string[]];
+}
+
+/** The body part of `erasures`, each fact name turned into the attribute the project `project` gives it (`attributeOf`). */
+export function erasuresOf(project: Id, erasures: readonly Erasing[]): BodyErasure[] {
+  return erasures.map((each) => ({ unit: each.unit, facts: each.facts.map((name) => attributeOf(project, name)) }));
+}
+
 /** Every part of a body, in the order the engine's parser lists them (`Body`). */
 export interface DeveloperBody {
   readonly declarations: readonly BodyDeclaration[];
@@ -95,6 +114,8 @@ export interface DeveloperBody {
   readonly transaction_facts: readonly BodyActFact[];
   readonly transaction_under: BodyUnder;
   readonly call: BodyCall;
+  /** The erasures the act makes (contract 15, ADR 0012 step 2); a body without the list is contract 14's and is read as it was. */
+  readonly erasures?: readonly BodyErasure[];
 }
 
 /** A body that asks for nothing: its reason and every part present, empty. */
@@ -179,6 +200,9 @@ export function bodyOperation(body: DeveloperBody): Operation {
   }
   if (body.call !== "nothing") {
     named.add(GRANTED[body.call.kind.grant]);
+  }
+  if (body.erasures !== undefined && body.erasures.length > 0) {
+    named.add(Operation.Erase);
   }
   const [only, ...rest] = [...named];
   if (only === undefined || rest.length > 0) {

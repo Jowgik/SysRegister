@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sysregister"
 version = "0.1.1"
-license = "MIT"
+license = "Apache-2.0"
 description = "The Python SDK for SysRegister (ADR 0005): keys read from a secret key text, every request an Ed25519-signed claim, every refusal a typed error."
 requires-python = ">=3.11"
 dependencies = [

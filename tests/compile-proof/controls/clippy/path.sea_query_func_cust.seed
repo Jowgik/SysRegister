@@ -1,0 +1,6 @@
+// expect: clippy::disallowed_methods
+// names: sea_query::Func::cust
+// uses: sea-query
+pub fn raw() -> sea_query::FunctionCall {
+    sea_query::Func::cust("sha256")
+}

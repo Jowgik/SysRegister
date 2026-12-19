@@ -1,0 +1,26 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "transaction"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+autotests = false
+
+# The transaction atom (founder-rulings.md#what-jowgik-is, 2026-11-13: one crate per atom, flat under crates/): what
+# happened, written once: its header, its paths, its facts and its outcome, its refusal cause a type parameter the engine
+# gives. It stands on base, the record, the node and the trigger: it is made under the proven trigger itself, never under a
+# wall and an id a caller names. No statement builder and no database library: every table, column, insert and select is the
+# store's (crates/store).
+[dependencies]
+base = { path = "../base" }
+record = { path = "../record" }
+node = { path = "../node" }
+trigger = { path = "../trigger" }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "transaction_changes"
+path = "tests/changes.rs"

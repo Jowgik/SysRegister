@@ -15,6 +15,11 @@ export enum TextClass {
   Letter = 2,
   Space = 4,
   Punctuation = 8,
+  LineBreak = 16,
+  Tab = 32,
+  Symbol = 64,
+  Mark = 128,
+  UnicodePunctuation = 256,
 }
 
 /** The values a yes or no fact allows: no, yes, or either. */

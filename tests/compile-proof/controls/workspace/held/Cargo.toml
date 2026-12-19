@@ -1,0 +1,10 @@
+# Correct case: a workspace with a member under each checked root and one under an exempt root. The members list is
+# written over many lines, with comments, as a real one is.
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",       # the engine
+    "lanes/*",        # a design lane
+    "prototypes/*",   # a prototype
+    "tests/harness",  # the build's own: never read for types
+]

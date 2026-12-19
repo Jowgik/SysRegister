@@ -16,7 +16,14 @@ import {
   factorHash,
   Fields,
   CreationBody,
+  DeployBody,
+  DeleteBody,
+  EndKeyBody,
   Front,
+  LiveBody,
+  NamedActRequest,
+  NamedReadRequest,
+  NewKeyBody,
   IssueBody,
   idAt,
   issueId,
@@ -77,7 +84,10 @@ function wanted(refusal: SregRefusal, code: string, status: number, came: SregRe
 
 /** The dotted names of every field of a JSON value, a field that is itself an object by the names of its own fields. */
 function paths(json: Json | object, prefix: string): string[] {
-  if (json === null || typeof json !== "object" || Array.isArray(json)) {
+  if (Array.isArray(json)) {
+    return [...new Set(json.flatMap((each) => paths(each, prefix)))];
+  }
+  if (json === null || typeof json !== "object") {
     return [prefix];
   }
   return Object.entries(json).flatMap(([name, inner]) => paths(inner, prefix === "" ? name : `${prefix}.${name}`));
@@ -108,7 +118,7 @@ function schemaPaths(fields: Json, prefix: string): string[] {
     if (shown["of"] !== undefined) {
       const element = objectOf(shown["of"])["fields"];
       if (element === undefined) {
-        throw new Error(`a list of ${here} names no fields`);
+        return [here];
       }
       return schemaPaths(element, here);
     }
@@ -143,25 +153,40 @@ test("the types follow the contract: the front's version, routes, bodies, header
     "the routes, in the front's order",
   );
   // The shape of each body, from the SDK's own typed declaration of it, against the front's declaration it parses by.
-  const proof: ProofBody = { id: "id", origin: "id", agent: "id", action: "id", key: "id", signature: "base64" };
+  const proof: ProofBody = { id: "id", origin: "id", agent: "id", action: "id", key: "id", signature: "base64", custom: "key" };
   const key = { origin: "id", id: "id", agent: "id", public: "base64" };
+  const factor = { at: 0, proof };
   const wall = { wall: "id", command: "base64", key };
   const foundation: IssueBody = { environment: "sandbox" };
-  const founding: CreationBody = { command: "base64", key };
+  const founding: CreationBody = { command: "base64", key, environment: "sandbox" };
   const act: ActBody = { command: "base64" };
-  const factored: FactoredActBody = { ...act, second_factor: { at: 0, proof } };
+  const factored: FactoredActBody = { ...act, second_factor: factor };
   const read: ReadBody = { unit: "id", proof };
-  const start: StartBody = { account: "text", organization: "text" };
-  const product: ProductBody = { developer: "id", organization: "id", name: "text", project: wall, live: wall, sandbox: wall };
+  const start: StartBody = { account: "text", organization: "text", carried: { developer: "id", organization: "id" } };
+  const deploy: DeployBody = { definitions: "definitions", environment: "sandbox", wall: "id", project_proof: proof, wall_proof: proof, acts: [{ wall: "id", command: "base64" }] };
+  const namedAct: NamedActRequest = { project: "id", body: "text", proof };
+  const namedRead: NamedReadRequest = { project: "id", names: ["name"], proof };
+  const product: ProductBody = { developer: "id", organization: "id", name: "text", project: wall, product: "id", live: wall, sandbox: wall, second_factor: factor };
   const member: MemberBody = { developer: "id", sandbox: wall };
+  const live: LiveBody = { developer: "id", live: wall, second_factor: factor };
+  const newKey: NewKeyBody = { developer: "id", environment: "sandbox", second_factor: factor };
+  const endKey: EndKeyBody = { developer: "id" };
+  const deleteProduct: DeleteBody = { developer: "id" };
   const bodies = new Map<string, object>([
     ["/v1/walls", { ...foundation }],
     ["/v1/walls/{wall}/founding", { ...founding }],
     ["/v1/walls/{wall}/acts", { ...factored, body: "text", hash: "base64", proof }],
     ["/v1/walls/{wall}/reads", { ...read }],
+    ["/v1/walls/{wall}/deploy", { ...deploy }],
     ["/v1/platform/developer", { ...start }],
     ["/v1/platform/products", { ...product }],
     ["/v1/platform/products/{product}/members", { ...member }],
+    ["/v1/walls/{wall}/acts/named", { ...namedAct }],
+    ["/v1/walls/{wall}/units/{unit}/named", { ...namedRead }],
+    ["/v1/platform/products/{product}/live", { ...live }],
+    ["/v1/platform/products/{product}/keys", { ...newKey }],
+    ["/v1/platform/products/{product}/keys/{key}/end", { ...endKey }],
+    ["/v1/platform/products/{product}/delete", { ...deleteProduct }],
   ]);
   for (const each of held) {
     const method = each.text("method");
@@ -187,7 +212,7 @@ test("a wall is issued, founded with a key made here and named by its environmen
   const sandbox = await foundWall(front(), "sandbox", "founded-sandbox");
   assert.ok(keyNamed(sandbox.keyName, "sreg_key_test_"), sandbox.keyName);
   const live = await foundWall(front(), "live", "founded-live");
-  assert.ok(keyNamed(live.keyName, "sreg_key_live_"), live.keyName);
+  assert.ok(keyNamed(live.keyName, "sreg_key_prod_"), live.keyName);
 });
 
 test("one call one act: declare, start, read with its facts, and the outcome names the transaction that made it", async () => {
@@ -534,11 +559,42 @@ function sampleField(name: string, shown: { [name: string]: Json }): Json {
     case "integer":
       // A fact's value is stored as bytes (type 5); every other count is one, which is also the number of the asserted stance.
       return name === "value_type" ? 5 : 1;
+    case "number":
+      return 1;
     case "list":
       return [sampleField(name, objectOf(held(shown["of"], `elements of ${name}`)))];
     default:
       throw new Error(`the contract shows a type this test cannot write: ${JSON.stringify(shown)}`);
   }
+}
+
+function readAnswer(fields: Fields, schema: Json): { [name: string]: Json } {
+  const made: { [name: string]: Json } = {};
+  for (const [name, fieldSchema] of Object.entries(objectOf(schema))) {
+    const detail = objectOf(fieldSchema);
+    if (detail["fields"] !== undefined) {
+      made[name] = readAnswer(fields.object(name), objectOf(detail["fields"]) as Json);
+    } else if (detail["type"] === "list") {
+      const element = objectOf(held(detail["of"], `elements of ${name}`));
+      if (element["fields"] !== undefined) {
+        const fieldsSchema = objectOf(element["fields"]);
+        made[name] = fields.list(name).map((each) => readAnswer(each, fieldsSchema)) as Json;
+      } else if (element["type"] === "text" || element["type"] === "id" || element["type"] === "base64") {
+        made[name] = fields.texts(name);
+      } else {
+        throw new Error(`readAnswer cannot read list ${name}`);
+      }
+    } else if (detail["type"] === "flag") {
+      made[name] = fields.boolean(name);
+    } else if (detail["type"] === "text" || detail["type"] === "id" || detail["type"] === "base64") {
+      made[name] = fields.text(name);
+    } else if (detail["type"] === "integer" || detail["type"] === "number") {
+      made[name] = fields.number(name);
+    } else {
+      throw new Error(`readAnswer cannot read ${name}`);
+    }
+  }
+  return made;
 }
 
 /** Fields that note each leaf an answer's reader asks for, by the dotted name the contract's schema gives it. */
@@ -587,25 +643,36 @@ class Watched extends Fields {
 
 test("the answers follow the contract: each read route's answer, written from the front's own schema, is read by the SDK field for field", async () => {
   const contract = await front().contract();
-  const readers = new Map<string, (fields: Fields) => object>([
-    ["/v1/walls/{wall}/nodes/{node}/members", nodeMembersOf],
-    ["/v1/walls/{wall}/units", kindUnitsOf],
-    ["/v1/walls/{wall}/units/{unit}/versions", unitVersionsOf],
-    ["/v1/walls/{wall}/kinds", organizationKindsOf],
-    ["/v1/walls/{wall}/heads/{number}", signedHeadOf],
-    ["/v1/walls/{wall}/kinds/{kind}/declaring", kindDeclaringOf],
+  const readers = new Map<string, (fields: Fields, schema: Json) => object>([
+    ["GET /v1/walls/{wall}/nodes/{node}/members", nodeMembersOf],
+    ["GET /v1/walls/{wall}/units", kindUnitsOf],
+    ["GET /v1/walls/{wall}/units/{unit}/versions", unitVersionsOf],
+    ["GET /v1/walls/{wall}/kinds", organizationKindsOf],
+    ["GET /v1/walls/{wall}/heads/{number}", signedHeadOf],
+    ["GET /v1/walls/{wall}/kinds/{kind}/declaring", kindDeclaringOf],
+    ["POST /v1/walls/{wall}/deploy", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/walls/{wall}/acts/named", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/walls/{wall}/units/{unit}/named", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/keys/{key}/place", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/keys", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/platform/products/{product}/keys", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/keys/{key}/end", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/delete", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/walls/{wall}/usage", (fields, schema) => readAnswer(fields, schema)],
   ]);
   const answering = contract.routes.map((each) => new Fields("a route of the contract", each)).filter((each) => each.has("answer"));
-  assert.deepEqual(sorted(answering.map((each) => each.text("path"))), sorted([...readers.keys()]), "the routes that show an answer are the six the SDK reads");
+  const named = answering.map((each) => `${each.text("method")} ${each.text("path")}`);
+  assert.deepEqual(sorted(named), sorted([...readers.keys()]), "the routes that show an answer are the fifteen the SDK reads");
   for (const each of answering) {
-    const reader = readers.get(each.text("path"));
-    assert.notEqual(reader, undefined, each.text("path"));
+    const key = `${each.text("method")} ${each.text("path")}`;
+    const reader = readers.get(key);
+    assert.notEqual(reader, undefined, key);
     const schema = each.object("answer").toJson();
     const seen = new Set<string>();
     if (reader !== undefined) {
-      reader(new Watched(each.text("path"), sampleOf(schema), seen, ""));
+      reader(new Watched(each.text("path"), sampleOf(schema), seen, ""), schema);
     }
-    assert.deepEqual(sorted([...seen]), sorted(answerPaths(schema, "")), `the fields the SDK reads of ${each.text("path")}`);
+    assert.deepEqual(sorted([...seen]), sorted(answerPaths(schema, "")), `the fields the SDK reads of ${key}`);
   }
 });
 

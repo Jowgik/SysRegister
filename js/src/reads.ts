@@ -73,6 +73,7 @@ export interface KindUnits {
 
 export interface VersionFact {
   readonly attribute: Id;
+  readonly name: string | null;
   readonly value: FactValue;
   readonly stance: Stance;
   readonly line: number;
@@ -92,9 +93,20 @@ export interface UnitVersions {
   readonly versions: readonly UnitVersion[];
 }
 
+export interface FactLimits {
+  readonly allowed: readonly string[];
+  readonly format: readonly string[];
+  readonly high: number;
+  readonly low: number;
+  readonly scale: number | null;
+}
+
 export interface KindFact {
   readonly attribute: Id;
+  readonly name: string | null;
   readonly sensitive: boolean;
+  readonly type: string | null;
+  readonly limits: FactLimits | null;
 }
 
 export interface Transition {
@@ -223,6 +235,7 @@ export function unitVersionsOf(fields: Fields): UnitVersions {
       time: BigInt(each.number("time")),
       facts: each.list("facts").map((fact) => ({
         attribute: parseId(fact.text("attribute")),
+        name: fact.isNull("name") ? null : fact.text("name"),
         value: decodeValue(fact.number("value_type"), fromBase64(fact.text("value"))),
         stance: stanceOf(fact.number("stance")),
         line: fact.number("line"),
@@ -252,7 +265,19 @@ function heldKindOf(fields: Fields): HeldKind {
     version: fields.number("version"),
     transaction: parseId(fields.text("transaction")),
     carried: fields.text("carried"),
-    facts: fields.list("facts").map((fact) => ({ attribute: parseId(fact.text("attribute")), sensitive: fact.boolean("sensitive") })),
+    facts: fields.list("facts").map((fact) => ({
+      attribute: parseId(fact.text("attribute")),
+      name: fact.isNull("name") ? null : fact.text("name"),
+      sensitive: fact.boolean("sensitive"),
+      type: fact.isNull("type") ? null : fact.text("type"),
+      limits: present(fact, "limits", (limits) => ({
+        allowed: limits.texts("allowed"),
+        format: limits.texts("format"),
+        high: limits.number("high"),
+        low: limits.number("low"),
+        scale: limits.has("scale") ? limits.number("scale") : null,
+      })),
+    })),
     record: present(fields, "record", (record) => ({
       access: record.text("access"),
       state: parseId(record.text("state")),

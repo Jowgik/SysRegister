@@ -1,0 +1,2 @@
+# Seeded defect: a check home in a file that does not exist.
+lost | rule 2 | check tests/compile-proof/controls/register/absent.rs path_amount_not_zero

@@ -1,0 +1,6 @@
+// expect: clippy::disallowed_methods
+// names: sqlx::raw_sql
+// uses: sqlx
+pub fn raw() -> sqlx::RawSql<'static> {
+    sqlx::raw_sql("DELETE FROM units")
+}

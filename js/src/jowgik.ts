@@ -14,6 +14,7 @@
 
 import { Applied, Front, Replay, TransactionOutcome } from "./client.js";
 import { Acts, ActHost } from "./acts.js";
+import { emptyBody, Erasing, erasuresOf } from "./body.js";
 import { Agents, CommandHost, Grants } from "./grants.js";
 import { begunNodeId } from "./creation.js";
 import { beginNode, beginNodeBody, currentMembers, joinBody, leaveBody, membersByKind, MembersByKind, writeLink } from "./membership.js";
@@ -283,6 +284,17 @@ export class Sreg implements NodeHost, ActHost {
     const reason = why.reason === undefined ? `calls ${operation}` : why.reason;
     const content = callContent(reason, callOf(defined, held.version, given));
     return this.#front.act(signer.place.organization, signCommand(signer, content, why.idempotencyKey));
+  }
+
+  /**
+   * Erases sensitive facts (ADR 0012, design.md section 10): one act, the operation Erase, naming each unit and the names of its facts
+   * to erase. Once the act is in the record, the keys of the values of those facts stated before it are destroyed and a read of them
+   * answers erased; history and seals stay. The engine refuses the act whole when a fact named is not marked sensitive (JG814).
+   */
+  async erase(erasures: readonly [Erasing, ...Erasing[]], why: Why = {}): Promise<Applied> {
+    const { signer, project } = await this.#signer();
+    const reason = why.reason === undefined ? `erases facts of ${erasures.length} unit${erasures.length === 1 ? "" : "s"}` : why.reason;
+    return this.#front.actBody(signer, { ...emptyBody(reason), erasures: erasuresOf(project, erasures) }, why.idempotencyKey);
   }
 
   /** The unit the transaction `transaction` started in `kind`. */

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_macros
+// names: std::panic
+pub fn f() {
+    std::panic!("stop")
+}

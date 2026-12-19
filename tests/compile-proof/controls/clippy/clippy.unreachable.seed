@@ -1,0 +1,4 @@
+// expect: clippy::unreachable
+pub fn stop() {
+    unreachable!()
+}

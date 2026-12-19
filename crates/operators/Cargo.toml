@@ -1,0 +1,20 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "operators"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The generic comparison operators (founder, 2026-11-17, on rules among values: "we can't keep adding rules. that's the vertical
+# trap we fell with jowgik core and loopency. we must keep the rules generic"): a closed set of operators, each defined per
+# data type the base crate's cells carry. Pure functions of their operands: no store, no clock, no statement builder.
+[dependencies]
+base = { path = "../base" }
+
+[dev-dependencies]
+# The operand of a rule over a unit's decimal fact, which the engine's tests share (tests/fixture/src/shared.rs): a dev-dependency only.
+fixture = { path = "../../tests/fixture" }
+
+[lints]
+workspace = true

@@ -1,14 +1,17 @@
-# SysRegister clients
+# SysRegister
 
-The official client SDKs for SysRegister, the contract this release was built against, and examples.
+The SysRegister client SDKs, contract, examples and the FSL-licensed engine core.
 
-| Folder | Package | Install |
-| --- | --- | --- |
-| `js/` | `@sysregister/sdk` | `npm i @sysregister/sdk` |
-| `python/` | `sysregister` | `pip install sysregister` |
-| `spec/contract.json` | the contract the release was built against | |
-| `examples/` | runnable starters | |
+| Folder | Package | Install | License |
+| --- | --- | --- | --- |
+| `js/` | `@sysregister/sdk` | `npm i @sysregister/sdk` | Apache-2.0 |
+| `python/` | `sysregister` | `pip install sysregister` | Apache-2.0 |
+| `spec/contract.json` | the contract the release was built against | | |
+| `examples/` | runnable starters | | |
+| `crates/` | SysRegister engine core | | FSL-1.1-Apache-2.0 |
 
 Docs: https://docs.sysregister.com/
 
-The MCP package is distributed from the private engine repository (@sysregister/mcp on npm, MIT); its implementation is not in this repository.
+The engine core crates are licensed under the Functional Source License, Version 1.1, Apache 2.0 Future License (`FSL-1.1-Apache-2.0`); each released version converts to Apache 2.0 two years after its release date. See `LICENSE-FSL-1.1-Apache-2.0.md`.
+
+The hosted control plane and console are proprietary and live in the private repository.

@@ -1,0 +1,32 @@
+[package]
+license = "LicenseRef-FSL-1.1-Apache-2.0"
+name = "origin"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The origin proof and the row tags (design.md E1 and E4): the checks, each run through the engine's public typed path against a
+# Postgres that DATABASE_URL names. A test only; no engine code lives here.
+[dependencies]
+store = { path = "../../crates/store" }
+base = { path = "../../crates/base" }
+engine = { path = "../../crates/engine" }
+# The agent kind the founding act of a test wall carries.
+unit = { path = "../../crates/unit" }
+# A transaction's header and atom, named by their own types over the engine's cause.
+transaction = { path = "../../crates/transaction" }
+record = { path = "../../crates/record" }
+trigger = { path = "../../crates/trigger" }
+action = { path = "../../crates/action" }
+# The grant node a join names.
+node = { path = "../../crates/node" }
+sealer = { path = "../../crates/sealer" }
+# The project's sealed declaring act a wall's move carries.
+support = { path = "../support" }
+sea-query.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

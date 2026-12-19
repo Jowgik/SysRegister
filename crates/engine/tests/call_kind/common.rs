@@ -1,0 +1,30 @@
+//! What every engine test shares: a fresh database made through the migrator, the origin's keys and a signed trigger, the
+//! commands the tests send, the image of every table read back through the units' own types, and the checks of an outcome by
+//! its exact variant. Tests use no assert macro (clippy.toml): each returns `Result<(), String>`. The database is the one
+//! `DATABASE_URL` names; each test makes a database of its own on it.
+
+use engine::walls::Walls;
+
+use std::sync::Arc;
+pub(crate) use fixture::outcome::{applied, denied, ok, run, shown};
+pub(crate) use fixture::world::{AGENT};
+pub(crate) use fixture::lane::fresh;
+pub(crate) use support::project::sealer_of;
+pub(crate) use fixture::world::World;
+
+
+/// The engine of the walls of some worlds on one fresh database.
+pub(crate) struct Lane {
+    pub(crate) walls: Arc<Walls>,
+}
+
+pub(crate) async fn lane() -> Result<Lane, String> {
+    lane_of(16).await
+}
+
+/// A lane whose pool holds `connections`.
+pub(crate) async fn lane_of(connections: u32) -> Result<Lane, String> {
+    let (walls, _url, _keys) = fresh(connections).await?;
+    Ok(Lane { walls: Arc::new(walls) })
+}
+
