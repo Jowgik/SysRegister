@@ -19,7 +19,6 @@ import {
   GrantWithoutHolder,
   Grants,
   hash,
-  NoSingleOperation,
   Operation,
   OriginKey,
   parseId,
@@ -63,7 +62,7 @@ test("a grant after founding begins one grant node with the open scope and calls
   const { content, node } = grantContent(WALL, TX_GRANT, "creates a Start grant for Alice and Bob", Operation.Start, [HOLDER1, HOLDER2]);
   assert.equal(node, GRANT_NODE);
   assert.equal(node, begunNodeId(WALL, TX_GRANT, 0));
-  assert.equal(called(content), Operation.Grant);
+  assert.deepEqual(called(content), [Operation.Grant]);
   assert.deepEqual(encoded(content, Operation.Grant), {
     hash: "4862347b9523c23842ad1bae4f22aa1c440c172100726ecda37b0a9d4843149e",
     bytes:
@@ -75,10 +74,10 @@ test("a grant after founding begins one grant node with the open scope and calls
 test("an agent start with its key begin encodes the Agent start and the keying, and the engine allows one operation per act", () => {
   const start = agentStartContent(TX_AGENT, "starts an agent and begins its key", NEW_AGENT);
   const keyed = agentKeyBeginContent(TX_AGENT, "starts an agent and begins its key", { origin: NEW_KEY_ORIGIN, id: NEW_KEY_ID, agent: NEW_AGENT, publicBytes: PUB1 });
-  assert.equal(called(start), Operation.Start);
-  assert.equal(called(keyed), Operation.BeginKey);
+  assert.deepEqual(called(start), [Operation.Start]);
+  assert.deepEqual(called(keyed), [Operation.BeginKey]);
   const combined = { ...start, keyings: keyed.keyings };
-  assert.throws(() => called(combined), NoSingleOperation);
+  assert.deepEqual(called(combined), [Operation.Start, Operation.BeginKey]);
   assert.deepEqual(encoded(combined, Operation.Start), {
     hash: "e432e736643fce65a4485a3fea037b937b993c8b65d9a763af01d7f4262351aa",
     bytes:
@@ -88,7 +87,7 @@ test("an agent start with its key begin encodes the Agent start and the keying, 
 
 test("a grant revoke leaves the agent unit from the grant node as a leave step", () => {
   const content = grantRevokeContent(TX_REVOKE, "revokes the grant", HOLDER1, GRANT_NODE);
-  assert.equal(called(content), Operation.Leave);
+  assert.deepEqual(called(content), [Operation.Leave]);
   assert.deepEqual(encoded(content, Operation.Leave), {
     hash: "5bfa9e745e6ed2c81bd87efeacacfb23956b5767fdeb79839b801269b7d2bc6e",
     bytes:
@@ -99,10 +98,10 @@ test("a grant revoke leaves the agent unit from the grant node as a leave step",
 test("a key rotation encodes end key then begin key, and both keys in one content are two operations", () => {
   const end = agentKeyEndContent(TX_ROTATE, "rotates the agent's key", OLD_KEY);
   const begin = agentKeyBeginContent(TX_ROTATE, "rotates the agent's key", { origin: ROTATE_ORIGIN, id: ROTATE_KEY, agent: NEW_AGENT, publicBytes: PUB2 });
-  assert.equal(called(end), Operation.EndKey);
-  assert.equal(called(begin), Operation.BeginKey);
+  assert.deepEqual(called(end), [Operation.EndKey]);
+  assert.deepEqual(called(begin), [Operation.BeginKey]);
   const combined = { ...end, keyings: [...end.keyings, ...begin.keyings] };
-  assert.throws(() => called(combined), NoSingleOperation);
+  assert.deepEqual(called(combined), [Operation.BeginKey, Operation.EndKey]);
   assert.deepEqual(encoded(combined, Operation.EndKey), {
     hash: "e01d959c98d659ec7c84f93086f223b2e4bdca6108d1d488d5772f42afb19f3e",
     bytes:
@@ -122,23 +121,23 @@ test("the grant and agent builders send signed commands and return the grant nod
   const grants = new Grants(host);
   const made = await grants.create(Operation.State, [HOLDER1]);
   assert.equal(made.node, begunNodeId(WALL, made.transaction, 0));
-  assert.equal(called(sent[0] as Parameters<typeof called>[0]), Operation.Grant);
+  assert.deepEqual(called(sent[0] as Parameters<typeof called>[0]), [Operation.Grant]);
   await grants.revoke(HOLDER1, made.node);
-  assert.equal(called(sent[1] as Parameters<typeof called>[0]), Operation.Leave);
+  assert.deepEqual(called(sent[1] as Parameters<typeof called>[0]), [Operation.Leave]);
 
   const agents = new Agents(host);
   const started = await agents.start();
   assert.equal(started.unit, started.key.agent);
   assert.equal(started.key.secret.length, 32);
   assert.equal(started.key.publicBytes.length, 32);
-  assert.equal(called(sent[2] as Parameters<typeof called>[0]), Operation.Start);
-  assert.equal(called(sent[3] as Parameters<typeof called>[0]), Operation.BeginKey);
+  assert.deepEqual(called(sent[2] as Parameters<typeof called>[0]), [Operation.Start]);
+  assert.deepEqual(called(sent[3] as Parameters<typeof called>[0]), [Operation.BeginKey]);
   assert.equal(started.keyTransaction, sent[3]?.transaction);
 
   const rotated = await agents.rotate(started.unit, started.key.id);
   assert.equal(rotated.ended, started.key.id);
   assert.equal(rotated.key.agent, started.unit);
   assert.equal(rotated.key.id !== started.key.id, true);
-  assert.equal(called(sent[4] as Parameters<typeof called>[0]), Operation.BeginKey);
-  assert.equal(called(sent[5] as Parameters<typeof called>[0]), Operation.EndKey);
+  assert.deepEqual(called(sent[4] as Parameters<typeof called>[0]), [Operation.BeginKey]);
+  assert.deepEqual(called(sent[5] as Parameters<typeof called>[0]), [Operation.EndKey]);
 });

@@ -703,11 +703,16 @@ impl World {
         self.received_with(self.origin_key()?)
     }
 
-    /// `command`, which calls no single operation, as a front delivers it: the origin's own signer signs its hash naming the world's
-    /// action. A signer refuses such a command (JG419, `Command::signed`), having no operation's action to name; a delivered claim
-    /// reaches the writer, which refuses the command for what it calls.
+    /// `command` as a front delivers it: the origin's own signer signs its hash naming the action of the operations it calls, or,
+    /// for a command that calls none (JG419, `Command::signed`), the world's action, which the writer refuses for what it calls.
     pub fn delivered(&self, command: Command) -> Result<Command, String> {
-        let received = self.received()?.sign(command.hash().map_err(shown)?, self.action).map_err(shown)?;
+        let received = match command.signed() {
+            Ok(received) => received,
+            Err(trigger::refusal::Refusal::ActionNotOperation) => {
+                self.received()?.sign(command.hash().map_err(shown)?, self.action).map_err(shown)?
+            }
+            Err(refusal) => return Err(format!("the command's trigger refused it: {refusal:?}")),
+        };
         Ok(command.delivered(received))
     }
 

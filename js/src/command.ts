@@ -39,9 +39,23 @@ export enum Operation {
   Erase = 14,
 }
 
-/** The id of the action that calls the operation, derived from its number alone (`Operation::action`). */
-export function actionOf(operation: Operation): Id {
-  return idAt(0n, concat([i64(BigInt(operation)), new Uint8Array(2)]));
+/** The tag mixed operations hash under for their action id (crates/action/src/operation/called.rs `MANY_TAG`). */
+const MANY_TAG = "act.operations";
+
+/** The id of the action that calls the operation, or the mixed set of operations, derived as the engine derives it (`Operation::action` and `Called::claimed_action`). */
+export function actionOf(operation: Operation | readonly Operation[]): Id {
+  if (typeof operation === "number") {
+    return idAt(0n, concat([i64(BigInt(operation)), new Uint8Array(2)]));
+  }
+  const sorted = [...new Set(operation)].sort((one, other) => one - other);
+  if (sorted.length === 0) {
+    throw new NoSingleOperation([]);
+  }
+  if (sorted.length === 1) {
+    return actionOf(sorted[0] as Operation);
+  }
+  const seed = leaf(Domain.Action, [field.text(MANY_TAG), field.count(sorted.length), ...sorted.map((each) => field.int(BigInt(each)))]);
+  return idAt(0n, seed.subarray(0, 10));
 }
 
 /** Whether a unit may owe (below zero) and whether it may hold (above zero): set once at its start (rule 4). */
@@ -166,10 +180,10 @@ export interface Content {
   readonly grants: readonly GrantNode[];
 }
 
-/** The content does the work of no one operation or of several: an act is one operation (design.md 4.2). */
+/** The content calls no operation: an act calls at least one (design.md 4.2). */
 export class NoSingleOperation extends Error {
   constructor(readonly used: readonly Operation[]) {
-    super(`an act calls exactly one operation; this one uses ${used.length === 0 ? "none" : used.map((each) => Operation[each]).join(", ")}`);
+    super(`an act calls at least one operation; this one uses ${used.length === 0 ? "none" : used.map((each) => Operation[each]).join(", ")}`);
     this.name = "NoSingleOperation";
   }
 }
@@ -212,8 +226,8 @@ export function used(content: Content): Operation[] {
   return [...found].sort((one, other) => one - other);
 }
 
-/** The one operation the content calls (`Content::called`). */
-export function called(content: Content): Operation {
+/** Every operation the content calls (`Content::called`): one, or a mixed set across units, in ascending order. */
+export function called(content: Content): Operation[] {
   if (content.grants.length > 0) {
     // A grant command calls Grant when it does nothing else: its grant nodes and, for each read grant, one record unit (`grant_call`).
     const reads = content.grants.filter((each) => each.operation === Operation.Read).length;
@@ -228,14 +242,13 @@ export function called(content: Content): Operation {
       const operations = [...new Set([...used(content), Operation.Grant])].sort((one, other) => one - other);
       throw new NoSingleOperation(operations);
     }
-    return Operation.Grant;
+    return [Operation.Grant];
   }
   const operations = used(content);
-  const [only, ...rest] = operations;
-  if (only === undefined || rest.length > 0) {
+  if (operations.length === 0) {
     throw new NoSingleOperation(operations);
   }
-  return only;
+  return operations;
 }
 
 function factFields(fact: FactAsk): Field[] {
@@ -528,26 +541,35 @@ export function encode(content: Content, received: Received): Uint8Array {
   return put.done();
 }
 
-/** A command made and signed: its bytes, the transaction it asks for and the operation it calls. */
+/** A command made and signed: its bytes, the transaction it asks for and the operations it calls. */
 export interface SignedCommand {
   readonly bytes: Uint8Array;
   readonly transaction: Id;
-  readonly operation: Operation;
+  readonly operation: Operation | null;
+  readonly operations: readonly Operation[];
 }
 
-/** The command `content` names, signed by `signer` over its hash, naming the action of the one operation it calls. With `idempotencyKey`, the claim carries it as its custom key: a retry with the same key and the same command answers its recorded outcome. */
+/** The one operation a command calls, or null when it calls none or a mixed set. */
+function oneOperation(operations: readonly Operation[]): Operation | null {
+  const only = operations[0];
+  return operations.length === 1 && only !== undefined ? only : null;
+}
+
+/** The command `content` names, signed by `signer` over its hash, naming the action of the operation or mixed set it calls. With `idempotencyKey`, the claim carries it as its custom key: a retry with the same key and the same command answers its recorded outcome. */
 export function signCommand(signer: Signer, content: Content, idempotencyKey?: string): SignedCommand {
   const claim = issueId();
-  const operation = called(content);
-  const received = idempotencyKey === undefined ? signer.proveCommandUnder(claim, hash(content), actionOf(operation)) : signer.proveCommandKeyed(claim, hash(content), actionOf(operation), idempotencyKey);
-  return { bytes: encode(content, received), transaction: content.transaction, operation };
+  const operations = called(content);
+  const action = actionOf(operations);
+  const received = idempotencyKey === undefined ? signer.proveCommandUnder(claim, hash(content), action) : signer.proveCommandKeyed(claim, hash(content), action, idempotencyKey);
+  return { bytes: encode(content, received), transaction: content.transaction, operation: oneOperation(operations), operations };
 }
 
 /** The same command under the claim id `claim`: its id names when the claim was made, and is the claim's custom key. */
 export function signCommandUnder(signer: Signer, content: Content, claim: Id): SignedCommand {
-  const operation = called(content);
-  const received = signer.proveCommandUnder(claim, hash(content), actionOf(operation));
-  return { bytes: encode(content, received), transaction: content.transaction, operation };
+  const operations = called(content);
+  const action = actionOf(operations);
+  const received = signer.proveCommandUnder(claim, hash(content), action);
+  return { bytes: encode(content, received), transaction: content.transaction, operation: oneOperation(operations), operations };
 }
 
 /** A content under the transaction id `transaction`, for `reason`, doing nothing yet. */

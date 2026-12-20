@@ -9,7 +9,7 @@ import { toBase64 } from "./octets.js";
 import { routes } from "./routes.js";
 
 /** The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it. */
-export const CONTRACT_VERSION = 23;
+export const CONTRACT_VERSION = 24;
 
 /** The product's `GET /v1/contract` answers a version other than the one this SDK is written against (`CONTRACT_VERSION`). */
 export class ContractVersionMismatch extends Error {

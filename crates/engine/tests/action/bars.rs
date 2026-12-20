@@ -33,7 +33,7 @@ use trigger::Proven;
 use base::id::{self, Uuid};
 use std::collections::BTreeMap;
 
-use store::stored::Cell;
+use store::stored::{Cell, Kind};
 use action::act::Act;
 use engine::declaration::fact::CheckedFact;
 use transaction::Transaction;
@@ -47,12 +47,15 @@ fn good_tx(got: Result<Transaction<engine::cause::Cause, base::mark::Lent>, Tran
 
 /// How an act of these checks enters: the gate held the grant (the gate's own checks are the grant unit's).
 fn entry(called: Called<engine::cause::Cause>) -> Result<Entry<engine::cause::Cause>, String> {
-    let operation = match called.clone() {
+    let _operation = match called.clone() {
         Called::One(operation) => operation,
+        Called::Many(operations) => match operations.first() {
+            Some(operation) => operation.clone(),
+            None => Operation::Start,
+        },
         Called::NoSingleOne | Called::Unheld(_) => Operation::Start,
     };
-    let _operation = operation;
-    Ok(Entry::new(called.clone(), Level::Unit, Used::Grant(id::issue()), record::start::Under::of("Trigger", 1).map_err(|r| format!("{r:?}"))?, record::start::Under::of("Operation", 1).map_err(|r| format!("{r:?}"))?))
+    Ok(Entry::new(called.clone(), Level::Unit, Used::of(id::issue()), record::start::Under::of("Trigger", 1).map_err(|r| format!("{r:?}"))?, record::start::Under::of("Operation", 1).map_err(|r| format!("{r:?}"))?))
 }
 
 /// The version a transaction makes of a unit it starts: the unit's own change, as the record unit makes it.
@@ -238,7 +241,7 @@ fn correct_an_applied_act_must_hold_the_grant_it_used_and_only_a_refused_act_may
         Refusal::AppliedWithoutGrant,
         "JG1116",
     )?;
-    let _granted = good("an applied act that used a grant", Act::<engine::cause::Cause, CheckedFact>::begin(setup.trigger()?, Vec::new(), setup.applied(3, 20, Vec::new())?, &[], base::fact::Facts::None, Entry::new(called.clone(), Level::Unit, Used::Grant(id::issue()), record::start::Under::of("Trigger", 1).map_err(|r| format!("{r:?}"))?, record::start::Under::of("Operation", 1).map_err(|r| format!("{r:?}"))?)))?;
+    let _granted = good("an applied act that used a grant", Act::<engine::cause::Cause, CheckedFact>::begin(setup.trigger()?, Vec::new(), setup.applied(3, 20, Vec::new())?, &[], base::fact::Facts::None, Entry::new(called.clone(), Level::Unit, Used::of(id::issue()), record::start::Under::of("Trigger", 1).map_err(|r| format!("{r:?}"))?, record::start::Under::of("Operation", 1).map_err(|r| format!("{r:?}"))?)))?;
     let withheld = setup.refused(4, 20, Cause::Transaction(TransactionRefusal::ReasonBlank))?;
     good("a refused act the gate withheld, which used no grant", Act::<engine::cause::Cause, CheckedFact>::begin(setup.trigger()?, Vec::new(), withheld, &[], base::fact::Facts::None, Entry::new(called.clone(), Level::Unit, Used::Nothing, record::start::Under::of("Trigger", 1).map_err(|r| format!("{r:?}"))?, record::start::Under::of("Operation", 1).map_err(|r| format!("{r:?}"))?)))
         .map(|_act| ())
@@ -288,6 +291,25 @@ fn correct_a_stored_action_is_held_to_its_leaf_and_the_act_node_to_its_operation
     let mut two_ways = Row::<Loose>::of(act.record())?;
     two_ways.set(&ActNodeColumn::Unheld, Cell::Int(1))?;
     want_coded("a single operation and an unheld call at once", ActNodeRow::<engine::cause::Cause, base::mark::Read>::read(&two_ways), Refusal::CalledTwoWays, "JG1118")?;
+    let mut single_ops = Vec::new();
+    single_ops.extend_from_slice(&1_i64.to_be_bytes());
+    single_ops.extend_from_slice(&1_usize.to_be_bytes());
+    single_ops.extend_from_slice(&Operation::Move.number().to_be_bytes());
+    let mut one_operation_set = Row::<Loose>::of(act.record())?;
+    one_operation_set.set(&ActNodeColumn::Operation, Cell::Absent(Kind::Int))?;
+    one_operation_set.set(&ActNodeColumn::Grant, Cell::Absent(Kind::Id))?;
+    one_operation_set.set(&ActNodeColumn::UnheldPath, Cell::Bytes(single_ops))?;
+    want_coded("a stored mixed set of one operation", ActNodeRow::<engine::cause::Cause, base::mark::Read>::read(&one_operation_set), Refusal::CalledOperationsMalformed, "JG1119")?;
+    let grant = id::issue();
+    let mut duplicate_grants = Vec::new();
+    duplicate_grants.extend_from_slice(&2_i64.to_be_bytes());
+    duplicate_grants.extend_from_slice(&2_usize.to_be_bytes());
+    duplicate_grants.extend_from_slice(grant.as_bytes());
+    duplicate_grants.extend_from_slice(grant.as_bytes());
+    let mut repeated_grant = Row::<Loose>::of(act.record())?;
+    repeated_grant.set(&ActNodeColumn::Grant, Cell::Absent(Kind::Id))?;
+    repeated_grant.set(&ActNodeColumn::UnheldPath, Cell::Bytes(duplicate_grants))?;
+    want_coded("a stored grant list that repeats a grant", ActNodeRow::<engine::cause::Cause, base::mark::Read>::read(&repeated_grant), Refusal::UsedMalformed, "JG1120")?;
     let table = <action::Row<base::mark::Read> as store::stored::Stored>::table().to_string(PostgresQueryBuilder);
     for need in [Constraint::OncePerNode, Constraint::Trigger, Constraint::Node] {
         let name = sea_query::Iden::to_string(&need);

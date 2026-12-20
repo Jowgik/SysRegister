@@ -3,24 +3,24 @@
 use crate::cause::Cause;
 use crate::grant::decision::Decision;
 use crate::grant::grant_nodes::GrantNodes;
-use crate::grant::held::Held;
 use crate::grant::request::Request;
 use crate::grant::row::Row;
 use action::operation::{Called, Operation};
 use base::id::Uuid;
 use node::refusal::Refusal as NodeRefusal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Decision {
-    /// The gate: who may call an operation. The decision for an act that calls `called`, from the grant nodes the writer holds,
-    /// each keyed by its node: `held`, the grant nodes the agent is a current member of (read in the writer's turn, none of them a
-    /// node the act itself begins); `own`, the grant nodes the act itself begins with the agent as a member; `founded`, whether the wall holds any
-    /// grant node.
+    /// The gate: who may call an operation. The decision for an act that calls `called` (or the extra operations `needed` its
+    /// data step requires), from the grant nodes the writer holds, each keyed by its node: `held`, the grant nodes the agent is a
+    /// current member of (read in the writer's turn, none of them a node the act itself begins); `own`, the grant nodes the act
+    /// itself begins with the agent as a member; `founded`, whether the wall holds any grant node.
     ///
-    /// - An act that calls no single operation is withheld (`OperationNotOne`).
+    /// - An act that calls no operation is withheld (`OperationNotOne`).
     /// - A founding act is withheld on a wall that holds a grant node (`FoundingOnUsedWall`); on a wall that holds none it needs
     ///   the grant for founding among `own`, the grants it begins itself (`NotGranted` otherwise).
-    /// - Every other act needs the grant for its operation among `held` (`NotGranted` otherwise); `own` is not read.
+    /// - Every other act needs the grant for every operation it calls among `held` (`NotGranted` otherwise); `own` is not read.
+    ///   No grant stands in for another: a mixed act needs the grant of each primitive operation it calls.
     /// - An act that joins a member to a grant node gives that node's grant; a grant is not implied by another (docs/design.md
     ///   4.5), so `given`, the grants of the nodes the act joins a member to, each with its scope, must each be within what its
     ///   agent holds (`Created::within`; `GrantGivenNotHeld` otherwise): no act gives a grant its agent does not hold. A key the act
@@ -33,39 +33,51 @@ impl Decision {
     ///   begins with no fact taken back, `FactRetractedAtStart`), need the grant for State among the grants the act is decided
     ///   from (`NotGranted` otherwise), as a change of a node's fact after its start does (`Content::called`).
     #[must_use]
-    pub fn decide<H, O>(called: Called<Cause>, held: &BTreeMap<Uuid, &Row<H>>, own: &BTreeMap<Uuid, Row<O>>, founded: GrantNodes, request: &Request) -> Self {
+    pub fn decide<H, O>(called: Called<Cause>, needed: &BTreeSet<Operation>, held: &BTreeMap<Uuid, &Row<H>>, own: &BTreeMap<Uuid, Row<O>>, founded: GrantNodes, request: &Request) -> Self {
         let Request { given, begun, created, reads } = *request;
-        // What the act may draw on, keyed by operation: its own grants for a founding act, the grants its agent holds otherwise.
-        let (operation, from) = match (called, founded) {
+        // The operations the act calls and the grants they may draw on: its own for a founding act, the grants its agent holds otherwise.
+        let (required, from): (BTreeSet<Operation>, BTreeMap<Operation, Uuid>) = match (called, founded) {
             (Called::NoSingleOne | Called::Unheld(_), GrantNodes::Absent | GrantNodes::Present) => return Self::Withheld(NodeRefusal::OperationNotOne),
             (Called::One(Operation::Found), GrantNodes::Present) => return Self::Withheld(NodeRefusal::FoundingOnUsedWall),
-            (Called::One(Operation::Found), GrantNodes::Absent) => (Operation::Found, Self::by_operation(own.values())),
-            (
-                Called::One(
-                    operation @ (Operation::Start
-                    | Operation::State
-                    | Operation::Retract
-                    | Operation::Join
-                    | Operation::Leave
-                    | Operation::Move
-                    | Operation::Declare
-                    | Operation::End
-                    | Operation::BeginKey
-                    | Operation::EndKey
-                    | Operation::Grant
-                    | Operation::Read
-                    | Operation::Erase),
-                ),
-                GrantNodes::Absent | GrantNodes::Present,
-            ) => (operation, Self::by_operation(held.values().copied())),
+            (Called::One(Operation::Found), GrantNodes::Absent) => (BTreeSet::from([Operation::Found]), Self::by_operation(own.values())),
+            (Called::One(operation), GrantNodes::Absent | GrantNodes::Present) => {
+                let mut required = needed.clone();
+                let _new = required.insert(operation);
+                (required, Self::by_operation(held.values().copied()))
+            }
+            (Called::Many(operations), GrantNodes::Absent | GrantNodes::Present) => {
+                let mut required = operations;
+                required.extend(needed.iter().cloned());
+                (required, Self::by_operation(held.values().copied()))
+            }
         };
-        match from.get(&operation) {
-            Some(_node) if given.iter().any(|giving| !giving.within(reads, held)) => Self::Withheld(NodeRefusal::GrantGivenNotHeld),
-            Some(_node) if created.iter().any(|new| !new.within(reads, held)) => Self::Withheld(NodeRefusal::GrantCreatedNotHeld),
-            Some(_node) if !begun.is_empty() && !from.contains_key(&Operation::State) => Self::Withheld(NodeRefusal::NotGranted),
-            Some(node) => Self::Held(Held { node: *node, operation }),
-            None => Self::Withheld(NodeRefusal::NotGranted),
+        // Every operation the act calls needs its own grant; a missing grant refuses the whole act before any grant given or
+        // created is checked, as one operation's gate did.
+        let mut grants = BTreeMap::new();
+        for operation in &required {
+            match from.get(operation) {
+                Some(node) => {
+                    let _earlier = grants.insert(operation.clone(), *node);
+                }
+                None => return Self::Withheld(NodeRefusal::NotGranted),
+            }
         }
+        // A node's facts are stated by State, so a node the act begins stating facts needs the State grant beside the act's own.
+        if !begun.is_empty() {
+            match from.get(&Operation::State) {
+                Some(node) => {
+                    let _earlier = grants.entry(Operation::State).or_insert(*node);
+                }
+                None => return Self::Withheld(NodeRefusal::NotGranted),
+            }
+        }
+        if given.iter().any(|giving| !giving.within(reads, held)) {
+            return Self::Withheld(NodeRefusal::GrantGivenNotHeld);
+        }
+        if created.iter().any(|new| !new.within(reads, held)) {
+            return Self::Withheld(NodeRefusal::GrantCreatedNotHeld);
+        }
+        Self::Held { grants }
     }
 
     /// The grant nodes `rows` holds, keyed by the operation each grants: of two nodes granting one operation, the first by its id.
@@ -77,5 +89,4 @@ impl Decision {
         }
         granting
     }
-
 }

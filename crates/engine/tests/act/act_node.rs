@@ -1,12 +1,13 @@
 //! The act node (docs/design.md, section 3): written once, holding the operation and level it entered by and the grant used; its
 //! members derived from the act and written as no membership row.
 
-use crate::common::{ActWorld, World, act_node, applied, found, lane, ok, refused, denied, rows, run};
+use crate::common::{ActWorld, World, act_node, applied, found, lane, ok, denied, rows, run};
 use node::change::Change;
 use store::node::change::Column as MembershipColumn;
 use node::member::Member;
 use node::refusal::Refusal as NodeRefusal;
 use action::operation::{Called, Operation};
+use std::collections::BTreeSet;
 use engine::cause::Cause;
 
 const ALL: [Operation; 4] = [Operation::Declare, Operation::Start, Operation::Join, Operation::Leave];
@@ -41,7 +42,7 @@ fn connected_the_members_of_an_act_node_are_derived_and_written_as_no_row() -> R
 }
 
 #[test]
-fn correct_an_act_calls_one_operation_and_two_are_refused_and_recorded_as_calling_none() -> Result<(), String> {
+fn correct_an_act_records_one_operation_or_a_mixed_set_of_them() -> Result<(), String> {
     run(async {
         let world = World::new();
         let lane = lane().await?;
@@ -52,14 +53,14 @@ fn correct_an_act_calls_one_operation_and_two_are_refused_and_recorded_as_callin
         if act_node(&lane.walls, &wall.writer, single.transaction()).await?.called() != Called::One(Operation::Start) {
             return Err(String::from("the act node does not record the operation called"));
         }
-        // Start and join in one act call two operations.
+        // Start and join in one act carry a mixed set of two operations across units.
         let two = wall.world.starting()?;
         let join_node = crate::common::grant_node(&lane.walls, &wall.writer, Operation::Start).await?;
         let command = wall.world.delivered(wall.world.starts(&two)?.joining(&one, &join_node))?;
-        let cause = Cause::of_node(NodeRefusal::OperationNotOne);
-        let refusal = refused(wall.writer.apply(command).await, cause, "two operations in one act")?;
-        if act_node(&lane.walls, &wall.writer, refusal.transaction()).await?.called() != Called::NoSingleOne {
-            return Err(String::from("an act that called none records an operation"));
+        let mixed = applied(wall.writer.apply(command).await, "two operations in one act")?;
+        let wanted = Called::Many(BTreeSet::from([Operation::Start, Operation::Join]));
+        if act_node(&lane.walls, &wall.writer, mixed.transaction()).await?.called() != wanted {
+            return Err(String::from("the act node does not record the mixed operations it called"));
         }
         Ok(())
     })

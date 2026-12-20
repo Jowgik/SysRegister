@@ -145,7 +145,8 @@ impl Applying {
             Ask::Refused(cause) => {
                 let given = Self::given(&self.memory, content, trigger.agent());
                 let reads = if given.is_empty() { Vec::new() } else { self.memory.read_grants_of(trigger.agent()) };
-                let decision = Decision::decide::<Read, Lent>(content.called_under(self.memory.kinds()), &self.memory.held_by(trigger.agent()), &BTreeMap::new(), self.memory.founded(), &Request::of(&given, &content.links().begun_facts(), &[], &reads));
+                let needed = content.data_step();
+                let decision = Decision::decide::<Read, Lent>(content.called_under(self.memory.kinds()), &needed, &self.memory.held_by(trigger.agent()), &BTreeMap::new(), self.memory.founded(), &Request::of(&given, &content.links().begun_facts(), &[], &reads));
                 Decided::Refused(Self::refusal(&trigger, content, time, cause)?, decision)
             }
         };

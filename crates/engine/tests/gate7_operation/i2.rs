@@ -285,9 +285,10 @@ fn enforced_i2_every_shape_of_command_that_moves_value_meets_the_one_judge_the_p
     run(async {
         let (scene, buyer, drawer) = paying().await?;
         let other = scene.opened(&scene.buyer_one(Sensitivity::NotSensitive)?)?;
-        // A start and a path are two primitives: one command of both is refused unless it calls an operation kind that expands to both.
-        let plain = scene.world.command("starts a buyer and pays", vec![path(scene.gold(), 5, buyer.unit(), other.unit())?])?.starting(other);
-        denied(scene.writer.apply(scene.world.delivered(plain)?).await, Cause::of_node(node::refusal::Refusal::OperationNotOne), "a start and a path in one command that calls no operation kind")?;
+        // A start and a path in one command that calls no kind are a mixed act, applied whole (design.md 4.2).
+        let fresh = other.unit();
+        let plain = scene.world.command("starts a buyer and pays", vec![path(scene.gold(), 5, fresh, drawer.unit())?])?.starting(other);
+        let _mixed = applied(scene.writer.apply(scene.world.delivered(plain)?).await, "a start and a path in one command that calls no operation kind")?;
         let done = applied(scene.writer.apply(scene.settles(SETTLE, 5, buyer.unit())?).await, "the operation `settle` starts a buyer and moves gold to it, balanced")?;
         let started = scene.started_by(done.transaction(), BUYER).await?;
         let (gained, lost) = (scene.balance(started, scene.gold()).await?, scene.balance(buyer.unit(), scene.gold()).await?);
@@ -298,7 +299,7 @@ fn enforced_i2_every_shape_of_command_that_moves_value_meets_the_one_judge_the_p
         denied(scene.writer.apply(scene.settles(SETTLE_SILVER, 5, buyer.unit())?).await, not_its_measure(), "the operation `settle` moves silver to the drawer it starts, a measure the drawer's kind lacks")?;
         denied(scene.writer.apply(scene.settles(SETTLE_BRONZE, 5, buyer.unit())?).await, not_its_measure(), "the operation `settle`, bronze, a measure no kind declares")?;
         let with_fact = scene.world.command("pays and states", vec![path(scene.names.silver, 5, buyer.unit(), drawer.unit())?])?.changing(engine::command::Changing::new(drawer.unit()).stating(crate::scene::text(scene.names.label, "x")?));
-        denied(scene.writer.apply(scene.world.delivered(with_fact)?).await, Cause::of_node(node::refusal::Refusal::OperationNotOne), "a path and a fact change in one command that calls no operation kind")
+        denied(scene.writer.apply(scene.world.delivered(with_fact)?).await, not_its_measure(), "a path in a measure the drawer lacks and a fact change in one command that calls no operation kind")
     })?;
     if per_kind == [0, 0, 0] && legs_calls == 1 { Ok(()) } else { Err(format!("per-kind sums {per_kind:?}, calls of the judge's legs {legs_calls}")) }
 }

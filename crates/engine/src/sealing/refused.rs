@@ -77,7 +77,9 @@ impl Recomputed {
                 | ActionRefusal::VersionOfAnotherWall
                 | ActionRefusal::VersionOfAnotherTransaction
                 | ActionRefusal::FactAttributeRepeated
-                | ActionRefusal::CalledTwoWays,
+                | ActionRefusal::CalledTwoWays
+                | ActionRefusal::CalledOperationsMalformed
+                | ActionRefusal::UsedMalformed,
             )
             | Refusal::Node(
                 NodeRefusal::Unit(..)

@@ -37,8 +37,13 @@ pub enum Refusal {
     VersionOfAnotherTransaction,
     /// An action states two facts of one attribute: an action holds one value per attribute.
     FactAttributeRepeated,
-    /// A stored act node names both an operation it called and a refused call of a kind: an act calls one or the other.
+    /// A stored act node names both an operation it called and a refused call of a kind, or both one operation and a mixed list:
+    /// an act calls one way or the other.
     CalledTwoWays,
+    /// A stored act node's operation list is not two or more known operations in ascending order.
+    CalledOperationsMalformed,
+    /// A stored act node's grant list is empty, repeats a grant, or stands beside a single grant.
+    UsedMalformed,
 }
 
 // JG1107, JG1108 and JG1109 were the refusals of an action's later versions, which have no case (an action is written once),
@@ -56,6 +61,8 @@ base::coded! {
     VersionOfAnotherTransaction = "JG1112",
     // JG1113, the act's transaction naming another trigger, is retired: the transaction unit's TriggerDisagrees is that refusal.
     CalledTwoWays = "JG1118",
+    CalledOperationsMalformed = "JG1119",
+    UsedMalformed = "JG1120",
 }
 
 impl Refusal {
@@ -72,7 +79,9 @@ impl Refusal {
             Self::FactAttributeRepeated => Said::Own(Words::new("An action states two facts of one attribute.", "State one value per attribute in an action.")),
             Self::VersionOfAnotherWall => Said::Own(Words::new("A version handed to the act belongs to another organization.", "Send the version of the act's own organization.")),
             Self::VersionOfAnotherTransaction => Said::Own(Words::new("A version handed to the act was made by another transaction.", "Send the version made by this act's own transaction.")),
-            Self::CalledTwoWays => Said::Own(Words::new("A stored act names both an operation it called and a refused call of a kind; an act calls one or the other.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::CalledTwoWays => Said::Own(Words::new("A stored act names both an operation it called and a refused call of a kind, or both one operation and a mixed list; an act calls one way or the other.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::CalledOperationsMalformed => Said::Own(Words::new("A stored act's operation list is not two or more operations in ascending order.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::UsedMalformed => Said::Own(Words::new("A stored act's grant list is empty, repeats a grant, or stands beside a single grant.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
         }
     }
 }

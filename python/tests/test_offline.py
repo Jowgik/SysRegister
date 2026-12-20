@@ -171,7 +171,7 @@ def test_a_proof_is_the_signature_over_the_leaf_of_the_claim_and_the_key_that_si
     assert one.proof_of_claim(claim_id, action, bytes(32)) == one.proof_of_claim(claim_id, action, bytes(32))
 
 
-def test_a_command_calls_exactly_one_operation_none_and_several_are_refused_by_name() -> None:
+def test_a_command_calls_one_operation_or_a_mixed_set_and_an_empty_command_is_refused_by_name() -> None:
     nothing = empty_content("nothing")
     assert used(nothing) == []
     with pytest.raises(NoSingleOperation):
@@ -183,8 +183,7 @@ def test_a_command_calls_exactly_one_operation_none_and_several_are_refused_by_n
         changes=(Change(issue_id(), (FactAsk(attribute, TextValue("a"), "assert"), FactAsk(attribute, TextValue("a"), "retract"))),),
     )
     assert used(both) == [Operation.STATE, Operation.RETRACT]
-    with pytest.raises(NoSingleOperation):
-        called(both)
+    assert called(both) == [Operation.STATE, Operation.RETRACT]
 
 
 def test_a_commands_hash_covers_every_field_so_a_change_of_any_one_is_a_change_of_the_hash() -> None:
@@ -235,7 +234,7 @@ def test_the_facts_an_act_carries_a_version_by_are_the_six_the_engine_states_in_
     assert moved[6] == ActFactAsk(DECLARING, BytesValue(b"\x09\x09"))
     content = Content(transaction=issue_id(), reason="declares", action_facts=tuple(declared))
     assert used(content) == [Operation.DECLARE]
-    assert called(content) == Operation.DECLARE
+    assert called(content) == [Operation.DECLARE]
     assert command_hash(content) != command_hash(empty_content("declares"))
 
 

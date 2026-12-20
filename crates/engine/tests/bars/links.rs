@@ -287,18 +287,18 @@ fn correct_a_node_that_is_none_a_member_that_is_none_and_an_acts_node_are_refuse
         // The good case beside each refusal: the same unit joins the node begun.
         let b = unit(&world, &writer, 2).await?;
         ok(writer.apply(linking(&world, "b joins")?.joining(&b, &node)).await, "a join beside the refusals")?;
-        // A unit started joins in an act of its own: a start and a join are two operations, and an act calls one (design.md 4.2).
+        // A unit started and a unit joined in one act are a mixed set of primitives, applied whole (design.md 4.2).
         let c = unit(&world, &writer, 3).await?;
         ok(writer.apply(linking(&world, "c joins")?.joining(&c, &node)).await, "a unit started, then joined")?;
         let d = world.valued_starting(World::sides(true, true))?;
-        denied(
+        ok(
             writer.apply(world.delivered(linking(&world, "d is started and joins")?.starting(d.clone()).joining(&d, &node))?).await,
-            node_cause(NodeRefusal::OperationNotOne),
             "a start and a join in one act",
         )?;
-        denied(
-            writer.apply(world.delivered(world.change(base::id::issue(), 1)?.joining(&b, &node))?).await,
-            node_cause(NodeRefusal::OperationNotOne),
+        // A path and a join in one act apply whole as a mixed act.
+        let e = unit(&world, &writer, 4).await?;
+        ok(
+            writer.apply(world.delivered(world.change(d.unit(), 1)?.joining(&e, &node))?).await,
             "a request beside a path in one act",
         )?;
         Ok(())

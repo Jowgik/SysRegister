@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 impl Content {
     /// What an act that begins grant nodes calls: `Operation::Grant` when it does nothing else (its grant nodes alone: a read grant's
-    /// reach is its scope, stored on its grant node), and no single operation otherwise.
+    /// reach is its scope, stored on its grant node), and no operation otherwise.
     fn grant_call(&self) -> Called<Cause> {
         let alone = self.changes.is_empty()
             && self.moves.is_empty()
@@ -93,9 +93,10 @@ impl Content {
         used
     }
 
-    /// What the caller's trigger claims the act calls: the one unit primitive its content uses, or, when it names an operation kind
-    /// (`Command::calling`), the grant it names. A claim, signed by an origin that holds no wall's kinds; the writer decides what
-    /// the act calls from its own (`called_under`) and holds the trigger's action to it.
+    /// What the caller's trigger claims the act calls: the one unit primitive its content uses, or the mixed set of the primitives
+    /// it uses, or, when it names an operation kind (`Command::calling`), the grant it names. A claim, signed by an origin that
+    /// holds no wall's kinds; the writer decides what the act calls from its own (`called_under`) and holds the trigger's action
+    /// to it.
     pub(crate) fn called(&self) -> Called<Cause> {
         match self.founds {
             Founds::Wall | Founds::Automated(_) => return Called::One(Operation::Found),
@@ -110,11 +111,12 @@ impl Content {
         }
     }
 
-    /// What the act calls (docs/design.md, section 4.2: "One operation at any level is one act"), decided by the wall writer: the
-    /// one unit primitive its content uses, so the operation recorded is the operation done. A content that uses none, or more than
-    /// one, calls none, unless it names an operation kind: then it calls the grant of the kind the wall holds, when it uses that
-    /// kind's steps exactly; when the wall cannot call the kind as named, `Called::Unheld` with the kind rule's refusal, whole
-    /// (`OperationNotHeld`, `OperationVersionNotInForce`, or the kind's own refusal of the arguments), the cause `expanded` records.
+    /// What the act calls (docs/design.md, section 4.2: "One act may carry one operation or a mixed set of unit primitives across
+    /// units"), decided by the wall writer: the unit primitive its content uses, or the mixed set it uses, so the operations
+    /// recorded are the operations done. A content that uses none calls none, unless it names an operation kind: then it calls the
+    /// grant of the kind the wall holds, when it uses that kind's steps exactly; when the wall cannot call the kind as named,
+    /// `Called::Unheld` with the kind rule's refusal, whole (`OperationNotHeld`, `OperationVersionNotInForce`, or the kind's own
+    /// refusal of the arguments), the cause `expanded` records.
     pub(crate) fn called_under(&self, kinds: &WallKinds) -> Called<Cause> {
         match self.founds {
             Founds::Wall | Founds::Automated(_) => return Called::One(Operation::Found),
@@ -135,13 +137,19 @@ impl Content {
 
     /// What the act calls from the primitives its content uses and the kind it calls, if any: the one method both kinds of call are
     /// decided by, so a primitive call and a kind's call take the one gate (`Decision::decide`). A call of no kind is the one
-    /// primitive used, and none when the content uses none or more than one.
+    /// primitive used, a mixed set when it uses more than one, and none when it uses none.
     fn called_by(&self, calling: Realized<&grant::Calling>) -> Called<Cause> {
         let used = self.used();
         match calling {
             Realized::Kind(kind) => kind.called(&used),
             Realized::Generic => {
-                if let (Some(only), 1) = (used.first(), used.len()) { Called::One(only.clone()) } else { Called::NoSingleOne }
+                if used.is_empty() {
+                    Called::NoSingleOne
+                } else if let Some(only) = used.first() && used.len() == 1 {
+                    Called::One(only.clone())
+                } else {
+                    Called::Many(used)
+                }
             }
         }
     }

@@ -4,6 +4,7 @@
 use crate::common::{OperationsWorld, Founded, Lane, World, act_node, applied, grant_node, lane, not_granted, ok, denied, run, shown};
 use action::node::Used;
 use action::operation::{Called, Operation};
+use std::collections::BTreeSet;
 use base::fact::{FactType, FactValue};
 use base::id::Uuid;
 use base::text;
@@ -100,7 +101,7 @@ fn correct_an_operation_kind_expanding_into_start_and_join_applies_as_one_act_wi
         let done = applied(wall.writer.apply(command).await, "the act that calls the kind")?;
         let node = act_node(&lane.walls, &wall.writer, done.transaction()).await?;
         let wanted = grant_node(&lane.walls, &wall.writer, Operation::Start).await?;
-        if node.called() != Called::One(Operation::Start) || node.used() != Used::Grant(wanted.id()) {
+        if node.called() != Called::One(Operation::Start) || node.used() != Used::of(wanted.id()) {
             return Err(format!("the act node records {node:?}, want one operation, Start, with the grant node {:?}", wanted.id()));
         }
         let started: Vec<record::start::Start<base::mark::Read>> =
@@ -158,7 +159,7 @@ fn enforced_a_call_whose_content_is_not_the_kinds_expansion_is_refused() -> Resu
 }
 
 #[test]
-fn compatible_a_primitive_call_is_decided_as_before_and_start_with_join_without_a_kind_is_still_refused() -> Result<(), String> {
+fn compatible_a_primitive_call_records_its_operation_and_a_start_with_a_node_begun_without_a_kind_applies_as_a_mixed_act() -> Result<(), String> {
     run(async {
         let lane = lane().await?;
         let (wall, project) = founded(&lane).await?;
@@ -173,7 +174,12 @@ fn compatible_a_primitive_call_is_decided_as_before_and_start_with_join_without_
         let starting = wall.world.starting()?;
         let command = wall.world.command("starts and places with no kind", Vec::new())?;
         let node = begun(&wall.world, &command, &starting)?;
-        denied(wall.writer.apply(wall.world.delivered(command.starting(starting).beginning(node))?).await, Cause::of_node(NodeRefusal::OperationNotOne), "no kind, two primitives")?;
+        let mixed = applied(wall.writer.apply(wall.world.delivered(command.starting(starting).beginning(node))?).await, "no kind, start and node begun in one act")?;
+        let recorded = act_node(&lane.walls, &wall.writer, mixed.transaction()).await?;
+        let want = Called::Many(BTreeSet::from([Operation::Start, Operation::Join]));
+        if recorded.called() != want {
+            return Err(format!("a mixed act records {:?}, want {want:?}", recorded.called()));
+        }
         Ok(())
     })
 }

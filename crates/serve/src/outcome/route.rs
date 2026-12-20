@@ -4,8 +4,6 @@ use super::answers::OutcomeAnswer;
 use crate::came::Came;
 use crate::grants::GrantAnswer;
 use crate::{Front, Opened, Reply};
-use action::node::Used;
-use action::operation::Called;
 use base::id::Uuid;
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
@@ -13,7 +11,7 @@ use contract::whole::{ActFactAnswer, CallAnswer, ChangedAnswer, JoinedAnswer, Mo
 use contract::wire::{Read as SignedRead, base64};
 use engine::read::{ActNode, ActWhole, Read, Recorded};
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use store::stored::Cell;
 use transaction::outcome::Outcome;
 
@@ -44,18 +42,23 @@ impl Front {
             Outcome::Applied => (Came::Applied, None),
             Outcome::Refused(cause) => (Came::Refused, Some(String::from(cause.code()))),
         };
-        let (operation, level) = match whole.node() {
+        let (operations, operation, level) = match whole.node() {
             ActNode::Written(node) => {
-                let operation = match node.called() {
-                    Called::One(called) => Some(String::from(operation_word(&called))),
-                    Called::NoSingleOne | Called::Unheld(_) => None,
-                };
-                (operation, Some(String::from(level_word(&node.level()))))
+                let operations: Vec<String> = node.called().operations().iter().map(|called| String::from(operation_word(called))).collect();
+                let operation = if operations.len() == 1 { operations.first().cloned() } else { None };
+                (operations, operation, Some(String::from(level_word(&node.level()))))
             }
-            ActNode::Unwritten => (None, None),
+            ActNode::Unwritten => (Vec::new(), None, None),
         };
         let narrowed = !scope.reaches_wall();
-        let (call, grant) = if narrowed { (None, None) } else { (Some(self.call_shown(&opened, header.id()).await?), self.grant_used(&opened, whole.node()).await?) };
+        let (call, grants, grant) = if narrowed {
+            (None, Vec::new(), None)
+        } else {
+            let rows = self.grants_used(&opened, whole.node()).await?;
+            let grant = if rows.len() == 1 { rows.first().map(GrantAnswer::of) } else { None };
+            let grants = rows.iter().map(GrantAnswer::of).collect();
+            (Some(self.call_shown(&opened, header.id()).await?), grants, grant)
+        };
         let mut changed = Vec::new();
         for made in whole.changed().iter().filter(|made| scope.reaches(made.version().unit())) {
             changed.push(ChangedAnswer::of(made)?);
@@ -72,6 +75,7 @@ impl Front {
             kind: String::from(header.under().name()),
             kind_version: header.under().version(),
             operation,
+            operations,
             level,
             leaf: base64(&header.leaf()),
             block: sealing_block(whole.sealing()),
@@ -82,6 +86,7 @@ impl Front {
             narrowed,
             call,
             grant,
+            grants,
         })))
     }
 
@@ -92,20 +97,20 @@ impl Front {
         Ok(CallAnswer::of(calls.get(&transaction)))
     }
 
-    /// The grant the act node `node` records the act used, with its scope; none for an act that used none.
-    async fn grant_used(&self, opened: &Opened, node: &ActNode) -> Result<Option<GrantAnswer>, Refusal> {
+    /// The grant rows the act node `node` records the act used, in ascending node order; empty for an act that used none.
+    async fn grants_used(&self, opened: &Opened, node: &ActNode) -> Result<Vec<engine::grant::Row<Marked>>, Refusal> {
         let used = match node {
             ActNode::Written(row) => row.used(),
-            ActNode::Unwritten => return Ok(None),
+            ActNode::Unwritten => return Ok(Vec::new()),
         };
-        let grant = match used {
-            Used::Grant(grant) => grant,
-            Used::Nothing => return Ok(None),
-        };
-        let named = Read::<engine::grant::Row<Marked>>::of()?.equals(store::grant::Column::Node, Cell::Id(grant));
+        let nodes = used.nodes();
+        if nodes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let named = Read::<engine::grant::Row<Marked>>::of()?.among(store::grant::Column::Node, nodes.iter().map(|node| Cell::Id(*node)).collect());
         let rows: Vec<engine::grant::Row<Marked>> = self.walls(&opened.environment).select(&opened.writer, &named).await?;
-        // The grant an act node names is a node of the same wall: none is a record that does not hold together.
-        rows.first().map(|row| Some(GrantAnswer::of(row))).ok_or(Refusal::NodeUnknown)
+        let mut by_node: BTreeMap<Uuid, engine::grant::Row<Marked>> = rows.into_iter().map(|row| (row.node(), row)).collect();
+        nodes.iter().map(|node| by_node.remove(node).ok_or(Refusal::NodeUnknown)).collect()
     }
 }
 

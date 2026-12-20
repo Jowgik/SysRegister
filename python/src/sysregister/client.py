@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -312,8 +313,8 @@ class Front:
             environment_wall=environment_wall,
         )
 
-    def act_text(self, signer: Signer, text: str, operation: Operation, idempotency_key: str | None = None) -> Applied:
-        """`POST /v1/walls/{wall}/acts` for a body whose exact text is given: its hash signed by `signer` under the action of `operation`. With `idempotency_key`, the claim carries it as its custom key."""
+    def act_text(self, signer: Signer, text: str, operation: Operation | Sequence[Operation], idempotency_key: str | None = None) -> Applied:
+        """`POST /v1/walls/{wall}/acts` for a body whose exact text is given: its hash signed by `signer` under the action of `operation`, the operation or mixed operations the body calls. With `idempotency_key`, the claim carries it as its custom key."""
         digest = body_hash(text)
         place: Place = signer.place
         custom = NoCustomKey() if idempotency_key is None else CustomKey(idempotency_key)

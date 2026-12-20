@@ -44,7 +44,7 @@ impl Front {
         let _started = Refusal::applied(&opened.writer.apply(platform.command("starts a developer")?.starting(developer.clone())).await?)?;
         let owner = Changing::new(developer.unit()).stating(State::Owner.stated()?);
         let _owner = Refusal::applied(&opened.writer.apply(platform.command("the developer owns their organization")?.changing(owner)).await?)?;
-        // One act holds one operation (design.md 4.2, OperationNotOne): the membership's beginning is its own act, made first so the
+        // The membership's beginning is its own act, made first so the
         // organization's start can name its node.
         let beginning = platform.command("begins the organization's membership")?;
         let node = Beginning::by(platform.wall(), beginning.transaction(), 0, &developer, Under::of(kinds.membership.name(), kinds.membership.version())?)?

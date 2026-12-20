@@ -20,6 +20,7 @@ wire_types! {
         kind: String => Kind::Text("the name of the kind the transaction is realized under"),
         kind_version as "kindVersion": i64 => Kind::Integer("the version of that kind the act ran under"),
         operation: Option<String> => Kind::OptionalText("the operation the act called, such as start, state, join or move; null when its content was not one operation"),
+        operations: Vec<String> => Kind::TextList("every unit operation the act called, in ascending order; empty when it called none"),
         level: Option<String> => Kind::OptionalText("the level the act entered by; null when it wrote no act node"),
         leaf: String => Kind::Base64("the transaction's leaf, 32 bytes"),
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -28,10 +29,11 @@ wire_types! {
         facts: Vec<ActFactAnswer> => Kind::List(ActFactAnswer::schema),
         memberships: Vec<JoinedAnswer> => Kind::List(JoinedAnswer::schema),
         moved: Vec<MovedAnswer> => Kind::List(MovedAnswer::schema),
-        narrowed: bool => Kind::Flag("true when the reader's read grant does not reach the whole wall: call and grant are left out, and changed, facts, memberships and moved hold only what the grant reaches"),
+        narrowed: bool => Kind::Flag("true when the reader's read grant does not reach the whole wall: call and grants are left out, and changed, facts, memberships and moved hold only what the grant reaches"),
         #[serde(skip_serializing_if = "Option::is_none")]
         call: Option<CallAnswer> => Kind::Optional(CallAnswer::schema),
         #[serde(skip_serializing_if = "Option::is_none")]
         grant: Option<GrantAnswer> => Kind::Optional(GrantAnswer::schema),
+        grants: Vec<GrantAnswer> => Kind::List(GrantAnswer::schema),
     }
 }

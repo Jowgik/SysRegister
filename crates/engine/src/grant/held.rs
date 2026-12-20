@@ -1,26 +1,15 @@
-//! The grant the gate found an agent to hold.
+//! The grants the gate found an agent to hold.
 
-use action::operation::Operation;
-use base::id::Uuid;
+use crate::grant::decision::Decision;
+use action::node::Used;
 
-/// The grant the gate found an agent to hold for an act's operation: the grant node and the operation it grants. Made only by
-/// `decide`, so no act can claim a grant the gate did not find.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Held {
-    pub(super) node: Uuid,
-    pub(super) operation: Operation,
-}
-
-impl Held {
-    /// The grant node the agent holds the grant at.
+impl Decision {
+    /// The grants the act used, as its act node records them.
     #[must_use]
-    pub const fn node(&self) -> Uuid {
-        self.node
-    }
-
-    /// The operation the grant is for.
-    #[must_use]
-    pub fn operation(&self) -> Operation {
-        self.operation.clone()
+    pub fn used(&self) -> Used {
+        match self {
+            Self::Held { grants } => Used::Grants(grants.values().copied().collect()),
+            Self::Withheld(_refusal) => Used::Nothing,
+        }
     }
 }

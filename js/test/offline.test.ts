@@ -178,7 +178,7 @@ test("a key file is the jowgik command's form, written with mode 0600, and a new
   assert.ok(existsSync(path));
 });
 
-test("a command calls exactly one operation: none and several are refused by name", () => {
+test("a command calls one operation or a mixed set of operations; an empty command calls none and is refused by name", () => {
   const empty = emptyContent("nothing");
   assert.throws(() => called(empty), (failure: Error) => failure instanceof NoSingleOperation && failure.used.length === 0);
   const measure = issueId();
@@ -189,12 +189,12 @@ test("a command calls exactly one operation: none and several are refused by nam
     transfers: [{ measure, amount: 1n, from: unit, to: issueId() }],
   };
   assert.deepEqual(used(both), [Operation.Transfer, Operation.Declare]);
-  assert.throws(() => called(both), NoSingleOperation);
-  assert.equal(called({ ...empty, declarations: [{ case: "measure" as const, measure }] }), Operation.Declare);
+  assert.deepEqual(called(both), [Operation.Transfer, Operation.Declare]);
+  assert.deepEqual(called({ ...empty, declarations: [{ case: "measure" as const, measure }] }), [Operation.Declare]);
   const stated = { attribute: issueId(), value: value.text("x"), stance: "assert" as const };
-  assert.equal(called({ ...empty, changes: [{ unit, facts: [stated] }] }), Operation.State);
-  assert.equal(called({ ...empty, changes: [{ unit, facts: [{ ...stated, stance: "retract" as const }] }] }), Operation.Retract);
-  assert.throws(() => called({ ...empty, changes: [{ unit, facts: [stated, { ...stated, stance: "retract" as const }] }] }), NoSingleOperation);
+  assert.deepEqual(called({ ...empty, changes: [{ unit, facts: [stated] }] }), [Operation.State]);
+  assert.deepEqual(called({ ...empty, changes: [{ unit, facts: [{ ...stated, stance: "retract" as const }] }] }), [Operation.Retract]);
+  assert.deepEqual(called({ ...empty, changes: [{ unit, facts: [stated, { ...stated, stance: "retract" as const }] }] }), [Operation.State, Operation.Retract]);
 });
 
 test("a command's hash covers every field: a change of any one is a change of the hash", () => {
@@ -232,8 +232,8 @@ test("the SDK's only runtime dependencies are the two audited Ed25519 and sha256
   assert.ok(existsSync(join(import.meta.dirname, "..", "..", "package-lock.json")));
 });
 
-test("contract version 23: the number of the version, and the numbers the heads and declaring reads ask by", () => {
-  assert.equal(CONTRACT_VERSION, 23);
+test("contract version 24: the number of the version, and the numbers the heads and declaring reads ask by", () => {
+  assert.equal(CONTRACT_VERSION, 24);
   assert.equal(Asked.Heads, 8);
   assert.equal(Asked.Declaring, 9);
   assert.deepEqual(

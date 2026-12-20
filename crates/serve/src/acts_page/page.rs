@@ -79,7 +79,7 @@ impl Front {
                     more = true;
                     break 'pages;
                 }
-                let row = ActRowAnswer { id: header.id().to_string(), at: contract::answer::utc_text(header.time())?, agent: agent.to_string(), outcome, code, words, next, operation: None, called: None };
+                let row = ActRowAnswer { id: header.id().to_string(), at: contract::answer::utc_text(header.time())?, agent: agent.to_string(), outcome, code, words, next, operation: None, operations: Vec::new(), called: None };
                 acts.push((*sequence, *transaction, row));
             }
             match blocks.last() {
@@ -97,7 +97,7 @@ impl Front {
         let mut rows = Vec::with_capacity(acts.len());
         for (_sequence, transaction, mut row) in acts {
             if let Some(named) = called.remove(&transaction) {
-                (row.operation, row.called) = (named.operation, named.kind);
+                (row.operation, row.operations, row.called) = (named.operation, named.operations, named.kind);
             }
             rows.push(row);
         }

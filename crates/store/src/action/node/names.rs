@@ -14,17 +14,20 @@ pub enum Column {
     Node,
     /// The act's transaction.
     Transaction,
-    /// The operation the act called, by its number: absent when its content was not one operation.
+    /// The operation the act called, by its number: absent for a mixed set, which the bytes column holds, and for an act that
+    /// called none.
     Operation,
     /// The level the act entered by, by its number.
     Level,
-    /// The grant node the act used, absent for an act the gate withheld.
+    /// The grant node the act used when it used one, absent for an act the gate withheld and for one that used several, which
+    /// its bytes column holds.
     Grant,
     /// The number of the refusal a call of a kind the wall cannot call as named was refused with (`Called::Unheld`): absent
     /// for every other act.
     Unheld,
-    /// That refusal's pass path (`base::Passed::passage_bytes`), which names the table that owns the number: present exactly
-    /// when `Unheld` is.
+    /// The bytes column: a refused call of a kind's pass path (`base::Passed::passage_bytes`), present exactly when `Unheld`
+    /// is, or a mixed act's operations and grants (or a single operation's several grants), when `Unheld` and `Operation` are
+    /// absent or the act calls one operation with several grants.
     UnheldPath,
 }
 

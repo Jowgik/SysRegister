@@ -8,6 +8,7 @@ claim signs the leaf of the body's exact bytes (`Written::hash_of`), and the act
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TypedDict
 
@@ -77,10 +78,10 @@ def print_body(body: dict[str, object]) -> str:
 
 
 class Written:
-    """The text a body is written as, and the one operation it calls: what the proof of the act names."""
+    """The text a body is written as, and the operation or mixed operations it calls: what the proof of the act names."""
 
     __slots__ = ("text", "operation")
 
-    def __init__(self, text: str, operation: Operation) -> None:
+    def __init__(self, text: str, operation: Operation | Sequence[Operation]) -> None:
         self.text = text
         self.operation = operation

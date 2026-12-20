@@ -18,7 +18,7 @@ from .leaf import Domain, f_bytes, f_id, f_int, f_text, leaf
 from .octets import to_base64
 from .routes import *  # every route, made from docs/contract.json, under the name callers import from here
 
-CONTRACT_VERSION = 23
+CONTRACT_VERSION = 24
 """The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it."""
 
 

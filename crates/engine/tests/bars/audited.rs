@@ -93,6 +93,7 @@ fn audited_every_change_and_every_refusal_shows_trigger_agent_action_and_reason(
             let act = act_nodes.iter().find(|row| row.transaction() == header.id()).ok_or_else(|| String::from("a transaction has no act node"))?;
             let expected = match act.called() {
                 action::operation::Called::One(operation) => operation.action().map_err(shown)?,
+                action::operation::Called::Many(operations) => action::operation::Called::<engine::cause::Cause>::Many(operations).claimed_action().map_err(shown)?,
                 action::operation::Called::NoSingleOne | action::operation::Called::Unheld(_) => world.action,
             };
             if trigger.agent() != world.agent || trigger.action() != expected {

@@ -59,8 +59,8 @@ pub enum Refusal {
     WalkTooDeep,
     /// A count does not fit 64 bits.
     CountOverflow,
-    /// The act's content is empty or names more than one unit primitive: an act calls exactly one operation (docs/design.md,
-    /// section 4.2).
+    /// The act's content is empty, or a kind's call carries a change set of its own: an act calls at least one unit operation
+    /// (docs/design.md, section 4.2).
     OperationNotOne,
     /// The act's agent holds no grant for the operation the act calls (docs/design.md, 4.5).
     NotGranted,
@@ -171,7 +171,7 @@ impl Refusal {
             Self::MembershipsOutOfStep => Said::Own(Words::new("The stored changes of one membership are not a join, a leave, a join and on.", "Report the organization and its act to the operator; the stored changes were changed outside the engine.")),
             Self::WalkTooDeep => Said::Own(Words::new("Walking the node graph would pass the depth limit.", "Ask for a smaller part of the graph, or check for a loop.")),
             Self::CountOverflow => Said::Own(Words::new("A count does not fit 64 bits.", "Use fewer members.")),
-            Self::OperationNotOne => Said::Own(Words::new("The act calls no unit operation or more than one.", "Send an act that calls exactly one operation.")),
+            Self::OperationNotOne => Said::Own(Words::new("The act calls no unit operation, or a kind's call carries a change set of its own.", "Send an act that calls at least one unit operation; a kind's call carries its arguments only.")),
             Self::NotGranted => Said::Own(Words::new("The agent holds no grant for this operation.", "Ask an agent that holds the grant to perform the operation, or add the grant.")),
             Self::FoundingOnUsedWall => Said::Own(Words::new("The organization already holds grants, so it cannot be founded again.", "Use the existing organization, or create a new one.")),
             Self::NodeLoop => Said::Own(Words::new("The join would make a node a member of itself or close a loop of nodes.", "Join the node to a node that is not inside it.")),

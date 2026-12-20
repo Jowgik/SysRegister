@@ -55,14 +55,14 @@ async fn acted() -> Result<(World, Acts, BTreeMap<Uuid, String>), String> {
 fn shown_by<'held>(world: &World, held: &'held Acts, reasons: &BTreeMap<Uuid, String>, node: Uuid) -> Result<&'held Header<engine::cause::Cause, base::mark::Read>, String> {
     // The members of an act node are derived from its transaction's rows, and its own row names that transaction.
     let tx = held.act_nodes.iter().find(|row| row.node() == node).map(action::node::Row::transaction).ok_or_else(|| String::from("a node is no act's node"))?;
-    let operation = held.act_nodes.iter().find(|row| row.node() == node).and_then(|row| match row.called() { action::operation::Called::One(operation) => Some(operation), action::operation::Called::NoSingleOne | action::operation::Called::Unheld(_) => None });
     let header = held.headers.iter().find(|header| header.id() == tx).ok_or_else(|| String::from("a member transaction is not held"))?;
     let trigger = held.triggers.iter().find(|trigger| trigger.id() == header.trigger()).ok_or_else(|| String::from("a transaction's trigger is not held"))?;
-    // The claim names the action of the operation the act called (design.md E1); an act that called no single operation is
+    // The claim names the action of the operation or mixed set the act called (design.md E1); an act that called no operation is
     // the signer's own action.
-    let expected = match operation {
-        Some(operation) => operation.action().map_err(shown)?,
-        None => world.action,
+    let expected = match held.act_nodes.iter().find(|row| row.node() == node).map(action::node::Row::called) {
+        Some(action::operation::Called::One(operation)) => operation.action().map_err(shown)?,
+        Some(action::operation::Called::Many(operations)) => action::operation::Called::<engine::cause::Cause>::Many(operations).claimed_action().map_err(shown)?,
+        Some(action::operation::Called::NoSingleOne | action::operation::Called::Unheld(_)) | None => world.action,
     };
     if trigger.agent() != world.agent || trigger.action() != expected {
         return Err(String::from("an act shows another agent than its trigger's, or another action than its operation's"));

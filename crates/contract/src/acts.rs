@@ -15,6 +15,7 @@ wire_types! {
         words: String => Kind::Text("what the refusal says, empty for an accepted act"),
         next: String => Kind::Text("the next step of the refusal, empty for an accepted act"),
         operation: Option<String> => Kind::OptionalText("the operation the act called, such as start, state, join or move; null when its content was not one operation"),
+        operations: Vec<String> => Kind::TextList("every unit operation the act called, in ascending order; empty when it called none"),
         called: Option<String> => Kind::OptionalText("the name of the operation kind the act called; null when it called none or its stored command does not read back, which the act's outcome tells apart"),
     }
 

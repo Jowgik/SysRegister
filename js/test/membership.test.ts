@@ -34,8 +34,8 @@ test("a node begun, a join and a leave are each one act of one operation", () =>
     },
   ]);
   assert.equal(begun.joins.length + begun.leaves.length + begun.starts.length, 0, "a node begun names no other part");
-  assert.equal(bodyOperation(joinBody("joins", { unit: vehicle }, node)), Operation.Join);
-  assert.equal(bodyOperation(leaveBody("leaves", { unit: vehicle }, node)), Operation.Leave);
+  assert.deepEqual(bodyOperation(joinBody("joins", { unit: vehicle }, node)), [Operation.Join]);
+  assert.deepEqual(bodyOperation(leaveBody("leaves", { unit: vehicle }, node)), [Operation.Leave]);
   assert.deepEqual(joinBody("joins", { unit: vehicle }, node).joins, [{ member: { unit: vehicle }, node }]);
 });
 

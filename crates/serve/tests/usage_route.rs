@@ -252,11 +252,11 @@ fn unknown_meter(body: &Value, name: &str, unit: &str, source: &str, measured_at
 }
 
 #[test]
-fn compatible_the_contract_reports_version_23_and_lists_the_usage_route() -> Result<(), String> {
+fn compatible_the_contract_reports_version_24_and_lists_the_usage_route() -> Result<(), String> {
     let server = Server::start()?;
     let contract = server.send("GET", "/v1/contract", None, None)?;
-    if contract.status != 200 || contract.body.get("version").and_then(Value::as_i64) != Some(23) || contract::CONTRACT_VERSION != 23 {
-        return Err(format!("the contract: want version 23, got {contract:?}"));
+    if contract.status != 200 || contract.body.get("version").and_then(Value::as_i64) != Some(24) || contract::CONTRACT_VERSION != 24 {
+        return Err(format!("the contract: want version 24, got {contract:?}"));
     }
     let routes = contract.body.get("routes").and_then(Value::as_array).ok_or_else(|| String::from("no routes"))?;
     let named: Vec<&Value> = routes.iter().filter(|route| route.get("path").and_then(Value::as_str) == Some("/v1/walls/{wall}/usage")).collect();

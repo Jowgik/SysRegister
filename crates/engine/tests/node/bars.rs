@@ -84,12 +84,15 @@ fn begun_by(trigger: &common::Signed, first: Uuid, facts: Vec<CheckedFact>) -> R
 
 /// How an act of these checks enters: the gate held the grant (the gate's own checks are the grant unit's).
 fn entry(called: Called<engine::cause::Cause>) -> Result<Entry<engine::cause::Cause>, record::refusal::Refusal> {
-    let operation = match called.clone() {
+    let _operation = match called.clone() {
         Called::One(operation) => operation,
+        Called::Many(operations) => match operations.first() {
+            Some(operation) => operation.clone(),
+            None => Operation::Start,
+        },
         Called::NoSingleOne | Called::Unheld(_) => Operation::Start,
     };
-    let _operation = operation;
-    Ok(Entry::new(called, Level::Unit, Used::Grant(id::issue()), record::start::Under::of("Trigger", 1)?, record::start::Under::of("Operation", 1)?))
+    Ok(Entry::new(called, Level::Unit, Used::of(id::issue()), record::start::Under::of("Trigger", 1)?, record::start::Under::of("Operation", 1)?))
 }
 
 /// The trigger `signed` proves, again for each act begun from it: a proven claim has one owner.

@@ -178,7 +178,7 @@ test("the facts an act carries a version by are the six the engine states, in it
 test("an act that states the act number declares a version: one operation, Declare, and no other part is needed", () => {
   const content = { ...emptyContent("declares Note version 3"), actionFacts: carriedFacts({ case: "declared" }, { project: PROJECT, kind: "Note", version: 3n, class: 1n, body: BODY }) };
   assert.deepEqual(used(content), [Operation.Declare]);
-  assert.equal(called(content), Operation.Declare);
+  assert.deepEqual(called(content), [Operation.Declare]);
   assert.deepEqual(used(emptyContent("nothing")), []);
 });
 

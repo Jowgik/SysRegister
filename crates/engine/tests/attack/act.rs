@@ -85,7 +85,10 @@ fn immutable_an_act_nodes_grant_moved_to_another_grant_node_around_the_engine_is
         let acts: Vec<ActNodeRow<engine::cause::Cause, base::mark::Read>> = rows(&lane.walls, &writer, ActNodeColumn::Table).await?;
         let act = acts.iter().find(|row| row.transaction() == done.transaction()).ok_or_else(|| String::from("no act node"))?;
         let used = match act.used() {
-            Used::Grant(used) => used,
+            Used::Grants(grants) => match grants.first() {
+                Some(used) => *used,
+                None => return Err(String::from("an applied start used no grant")),
+            },
             Used::Nothing => return Err(String::from("an applied start used no grant")),
         };
         let grants: Vec<GrantRow<base::mark::Read>> = rows(&lane.walls, &writer, store::grant::Column::Table).await?;

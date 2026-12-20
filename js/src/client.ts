@@ -312,13 +312,13 @@ export class Front {
     return applied(await this.#answered(routes.acts, pathOf(routes.acts, { wall: organization }), {}, JSON.stringify(body)));
   }
 
-  /** `POST /v1/walls/{wall}/acts` in the developer's own form: the body as JSON text, its hash signed by `signer` under the action of the one operation it does, under the caller's idempotency key when given. */
+  /** `POST /v1/walls/{wall}/acts` in the developer's own form: the body as JSON text, its hash signed by `signer` under the action of the operations it does, under the caller's idempotency key when given. */
   async actBody(signer: Signer, body: DeveloperBody, idempotencyKey?: string): Promise<Applied> {
     return this.actText(signer, JSON.stringify(body), bodyOperation(body), idempotencyKey);
   }
 
-  /** `POST /v1/walls/{wall}/acts` for a body whose exact text is given: its hash signed by `signer` under the action of `operation`, the one operation the body calls. With `idempotencyKey`, the claim carries it as its custom key. */
-  async actText(signer: Signer, text: string, operation: Operation, idempotencyKey?: string): Promise<Applied> {
+  /** `POST /v1/walls/{wall}/acts` for a body whose exact text is given: its hash signed by `signer` under the action of `operation`, the operation or mixed operations the body calls. With `idempotencyKey`, the claim carries it as its custom key. */
+  async actText(signer: Signer, text: string, operation: Operation | readonly Operation[], idempotencyKey?: string): Promise<Applied> {
     const hash = bodyHash(text);
     const place = signer.place;
     const custom: Custom = idempotencyKey === undefined ? { case: "absent" } : { case: "key", text: idempotencyKey };

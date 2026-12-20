@@ -10,6 +10,7 @@ engine's command is written empty: a list that is empty is the same bytes the en
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Literal
@@ -26,6 +27,7 @@ from .octets import i64
 from .put import Put
 
 COMMAND_TAG = "jowgik.command.hash.1"
+MANY_TAG = "act.operations"
 
 
 class Operation(IntEnum):
@@ -47,9 +49,18 @@ class Operation(IntEnum):
     ERASE = 14
 
 
-def action_of(operation: Operation) -> Id:
-    """The id of the action that calls the operation, derived from its number alone (`Operation::action`)."""
-    return id_at(0, i64(int(operation)) + bytes(2))
+def action_of(operation: Operation | Sequence[Operation]) -> Id:
+    """The id of the action that calls the operation, or the mixed set of operations, derived as the engine derives it (`Operation::action` and `Called::claimed_action`)."""
+    if isinstance(operation, Operation):
+        return id_at(0, i64(int(operation)) + bytes(2))
+    sorted_operations = sorted(set(operation))
+    if not sorted_operations:
+        raise NoSingleOperation([])
+    if len(sorted_operations) == 1:
+        return action_of(sorted_operations[0])
+    fields: list[Field] = [f_text(MANY_TAG), f_count(len(sorted_operations)), *(f_int(int(each)) for each in sorted_operations)]
+    seed = leaf(Domain.ACTION, fields)
+    return id_at(0, seed[:10])
 
 
 @dataclass(frozen=True)
@@ -252,11 +263,11 @@ class Content:
 
 
 class NoSingleOperation(SregError):
-    """The content does the work of no one operation or of several: an act is one operation."""
+    """The content calls no operation: an act calls at least one."""
 
     def __init__(self, used_operations: list[Operation]) -> None:
         names = ", ".join(each.name for each in used_operations) if used_operations else "none"
-        super().__init__(f"an act calls exactly one operation; this one uses {names}")
+        super().__init__(f"an act calls at least one operation; this one uses {names}")
         self.used = used_operations
 
 
@@ -291,8 +302,8 @@ def used(content: Content) -> list[Operation]:
     return sorted(found)
 
 
-def called(content: Content) -> Operation:
-    """The one operation the content calls (`Content::called`)."""
+def called(content: Content) -> list[Operation]:
+    """Every operation the content calls (`Content::called`): one, or a mixed set across units, in ascending order."""
     if content.grants:
         # A grant command calls Grant when it does nothing else: its grant nodes and, for each read grant, one record unit (`grant_call`).
         reads = sum(1 for grant in content.grants if grant.operation == Operation.READ)
@@ -306,11 +317,11 @@ def called(content: Content) -> Operation:
         )
         if not alone:
             raise NoSingleOperation(sorted(set(used(content)) | {Operation.GRANT}))
-        return Operation.GRANT
+        return [Operation.GRANT]
     operations = used(content)
-    if len(operations) != 1:
+    if not operations:
         raise NoSingleOperation(operations)
-    return operations[0]
+    return operations
 
 
 def _fact_fields(fact: FactAsk) -> list[Field]:
@@ -556,26 +567,33 @@ def encode(content: Content, received: Received) -> bytes:
 
 @dataclass(frozen=True)
 class SignedCommand:
-    """A command made and signed: its bytes, the transaction it asks for and the operation it calls."""
+    """A command made and signed: its bytes, the transaction it asks for and the operations it calls."""
 
     data: bytes
     transaction: Id
-    operation: Operation
+    operation: Operation | None
+    operations: tuple[Operation, ...]
+
+    def __post_init__(self) -> None:
+        if not self.operations:
+            raise NoSingleOperation([])
 
 
 def sign_command(signer: Signer, content: Content, idempotency_key: str | None = None) -> SignedCommand:
-    """The command `content` names, signed by `signer` over its hash, naming the action of the one operation it calls. With `idempotency_key`, the claim carries it as its custom key: a retry with the same key and the same command answers its recorded outcome."""
+    """The command `content` names, signed by `signer` over its hash, naming the action of the operation or mixed set it calls. With `idempotency_key`, the claim carries it as its custom key: a retry with the same key and the same command answers its recorded outcome."""
     claim = issue_id()
-    operation = called(content)
-    received = signer.prove_command_under(claim, command_hash(content), action_of(operation)) if idempotency_key is None else signer.prove_command_keyed(claim, command_hash(content), action_of(operation), idempotency_key)
-    return SignedCommand(encode(content, received), content.transaction, operation)
+    operations = called(content)
+    action = action_of(operations)
+    received = signer.prove_command_under(claim, command_hash(content), action) if idempotency_key is None else signer.prove_command_keyed(claim, command_hash(content), action, idempotency_key)
+    return SignedCommand(encode(content, received), content.transaction, operations[0] if len(operations) == 1 else None, tuple(operations))
 
 
 def sign_command_under(signer: Signer, content: Content, claim: Id) -> SignedCommand:
     """The same command under the claim id `claim`: its id names when the claim was made, and is the claim's custom key."""
-    operation = called(content)
-    received = signer.prove_command_under(claim, command_hash(content), action_of(operation))
-    return SignedCommand(encode(content, received), content.transaction, operation)
+    operations = called(content)
+    action = action_of(operations)
+    received = signer.prove_command_under(claim, command_hash(content), action)
+    return SignedCommand(encode(content, received), content.transaction, operations[0] if len(operations) == 1 else None, tuple(operations))
 
 
 def empty_content_at(transaction: Id, reason: str) -> Content:

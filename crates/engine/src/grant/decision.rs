@@ -1,25 +1,16 @@
 //! The gate's decision for one act.
 
-use crate::grant::held::Held;
-use action::node::Used;
+use action::operation::Operation;
+use base::id::Uuid;
 use node::refusal::Refusal as NodeRefusal;
+use std::collections::BTreeMap;
 
-/// The gate's decision for one act. Its grant is made only by `decide`.
+/// The gate's decision for one act. Its grants are made only by `decide`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// The agent holds the grant for the operation.
-    Held(Held),
-    /// The agent holds no grant for the operation, or the act calls none, or it founds a wall that is founded: the refusal.
+    /// The agent holds the grant for every operation the act calls, keyed by the operation it grants.
+    Held { grants: BTreeMap<Operation, Uuid> },
+    /// The agent holds no grant for an operation the act calls, or the act calls none, or it founds a wall that is founded: the
+    /// refusal.
     Withheld(NodeRefusal),
-}
-
-impl Decision {
-    /// The grant the act used, as its act node records it.
-    #[must_use]
-    pub const fn used(&self) -> Used {
-        match self {
-            Self::Held(held) => Used::Grant(held.node),
-            Self::Withheld(_refusal) => Used::Nothing,
-        }
-    }
 }

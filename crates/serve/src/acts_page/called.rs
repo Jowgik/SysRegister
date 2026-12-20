@@ -1,7 +1,6 @@
 //! What each act of a page called.
 
 use crate::{Front, Opened};
-use action::operation::Called;
 use base::id::Uuid;
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
@@ -11,11 +10,14 @@ use engine::read::{Call, Read};
 use std::collections::BTreeMap;
 use store::stored::Cell;
 
-/// What one act called: the operation its act node records, and the operation kind its stored command names.
+/// What one act called: the operations its act node records, the one operation when its content was one, and the operation kind
+/// its stored command names.
 #[derive(Debug)]
 pub struct ActCalled {
     /// The operation, when the act's content was one.
     pub(super) operation: Option<String>,
+    /// Every operation the act called, in ascending order.
+    pub(super) operations: Vec<String>,
     /// The operation kind, when the act called one and its stored command reads back.
     pub(super) kind: Option<String>,
 }
@@ -33,13 +35,11 @@ impl Front {
         let walls = self.walls(&opened.environment);
         let named = Read::<action::node::Row<Cause, Marked>>::of()?.among(store::action::node::Column::Transaction, transactions.iter().map(|transaction| Cell::Id(*transaction)).collect());
         let nodes: Vec<action::node::Row<Cause, Marked>> = walls.select(&opened.writer, &named).await?;
-        let mut operations: BTreeMap<Uuid, String> = BTreeMap::new();
+        let mut operations: BTreeMap<Uuid, Vec<String>> = BTreeMap::new();
         for node in &nodes {
-            match node.called() {
-                Called::One(operation) => {
-                    let _one_an_act = operations.insert(node.transaction(), String::from(operation_word(&operation)));
-                }
-                Called::NoSingleOne | Called::Unheld(_) => {}
+            let called: Vec<String> = node.called().operations().iter().map(|operation| String::from(operation_word(operation))).collect();
+            if !called.is_empty() {
+                let _one_an_act = operations.insert(node.transaction(), called);
             }
         }
         let calls = walls.calls_of(&opened.writer, transactions, &opened.writer.kinds().await?).await?;
@@ -49,7 +49,12 @@ impl Front {
                 Some(Call::Kind(made)) => Some(String::from(made.name())),
                 Some(Call::Generic | Call::Unread(_)) | None => None,
             };
-            let _one_an_act = called.insert(*transaction, ActCalled { operation: operations.remove(transaction), kind });
+            let mut held = Vec::new();
+            if let Some(found) = operations.remove(transaction) {
+                held = found;
+            }
+            let operation = if held.len() == 1 { held.first().cloned() } else { None };
+            let _one_an_act = called.insert(*transaction, ActCalled { operation, operations: held, kind });
         }
         Ok(called)
     }

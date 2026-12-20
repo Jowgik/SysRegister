@@ -52,7 +52,6 @@ pub use created::Created;
 pub use decision::Decision;
 pub use grant_nodes::GrantNodes;
 pub use grantable::operations;
-pub use held::Held;
 pub use naming::Naming;
 pub use opens::Opens;
 pub use personal::Personal;

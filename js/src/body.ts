@@ -4,6 +4,7 @@
 // engine's parser, and the SDK writes no binary form of them. The claim signs the leaf of the body's exact bytes (`Written::hash_of`),
 // and the act is sent as the same text.
 
+import { CARRIED } from "./carried.js";
 import { Operation } from "./command.js";
 import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
@@ -147,10 +148,10 @@ export function bodyHash(text: string): Uint8Array {
   return leaf(Domain.Command, [field.text(BODY_TAG), field.bytes(utf8(text))]);
 }
 
-/** The body's operation cannot be told from its parts: it names none, or several (an act is one operation, design.md 4.2). */
+/** The body calls no operation: an act calls at least one (design.md 4.2). */
 export class BodyOperationNotOne extends Error {
   constructor(readonly named: readonly string[]) {
-    super(`a body calls exactly one operation; this one names ${named.length === 0 ? "none" : named.join(", ")}`);
+    super(`a body calls at least one operation; this one names ${named.length === 0 ? "none" : named.join(", ")}`);
     this.name = "BodyOperationNotOne";
   }
 }
@@ -169,15 +170,18 @@ const GRANTED: { readonly [grant in BodyGrant]: Operation } = {
   end_key: Operation.EndKey,
 };
 
-/** The one operation the body's parts do: the action its claim names. */
-export function bodyOperation(body: DeveloperBody): Operation {
+/** Every operation the body's parts do (`Content::used`): one, or a mixed set across units, in ascending order. */
+export function bodyOperation(body: DeveloperBody): Operation[] {
   const named = new Set<Operation>();
+  const carriesKind = body.action_facts.some((each) => each.attribute === CARRIED.act);
   if (body.starts.length > 0) {
     named.add(Operation.Start);
   }
-  for (const change of body.changes) {
-    for (const fact of change.facts) {
-      named.add(fact.stance === "assert" ? Operation.State : Operation.Retract);
+  if (!carriesKind) {
+    for (const change of body.changes) {
+      for (const fact of change.facts) {
+        named.add(fact.stance === "assert" ? Operation.State : Operation.Retract);
+      }
     }
   }
   if (body.transfers.length > 0) {
@@ -186,7 +190,10 @@ export function bodyOperation(body: DeveloperBody): Operation {
   if (body.declarations.length > 0 || body.kinds_declared.length > 0) {
     named.add(Operation.Declare);
   }
-  if (body.joins.length > 0) {
+  if (carriesKind) {
+    named.add(Operation.Declare);
+  }
+  if (body.joins.length > 0 || body.nodes_begun.length > 0) {
     named.add(Operation.Join);
   }
   if (body.leaves.length > 0) {
@@ -204,9 +211,9 @@ export function bodyOperation(body: DeveloperBody): Operation {
   if (body.erasures !== undefined && body.erasures.length > 0) {
     named.add(Operation.Erase);
   }
-  const [only, ...rest] = [...named];
-  if (only === undefined || rest.length > 0) {
-    throw new BodyOperationNotOne([...named].map((each) => Operation[each]));
+  const operations = [...named].sort((one, other) => one - other);
+  if (operations.length === 0) {
+    throw new BodyOperationNotOne([]);
   }
-  return only;
+  return operations;
 }

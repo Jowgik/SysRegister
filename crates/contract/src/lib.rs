@@ -117,4 +117,6 @@ pub mod wire;
 /// Version 23 reads a unit's statement, its state at a system time and its state at a business date (customer-reads; all additions):
 /// `GET /v1/walls/{wall}/units/{unit}/statement` under `Asked` 27, `GET /v1/walls/{wall}/units/{unit}/as-of` under 28 and
 /// `GET /v1/walls/{wall}/units/{unit}/dated` under 29.
-pub const CONTRACT_VERSION: i64 = 23;
+/// Version 24 adds `operations` and `grants` to an act's outcome and `operations` to a row of the acts list, each an addition
+/// that leaves the earlier fields in place.
+pub const CONTRACT_VERSION: i64 = 24;

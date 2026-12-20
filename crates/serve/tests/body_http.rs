@@ -369,8 +369,8 @@ fn types_equal_contract<T: serde::de::DeserializeOwned>(schema: &Value, name: &s
 fn compatible_the_contract_read_back_equals_the_wire_types() -> Result<(), String> {
     let server = Server::start()?;
     let contract = server.send("GET", "/v1/contract", None, None)?;
-    if contract.body.get("version").and_then(Value::as_i64) != Some(23) || contract::CONTRACT_VERSION != 23 {
-        return Err(format!("the contract: want version 23, got {contract:?}"));
+    if contract.body.get("version").and_then(Value::as_i64) != Some(24) || contract::CONTRACT_VERSION != 24 {
+        return Err(format!("the contract: want version 24, got {contract:?}"));
     }
     let routes = contract.body.get("routes").and_then(Value::as_array).ok_or_else(|| String::from("no routes"))?;
     let body_of = |path: &str| -> Result<Value, String> {

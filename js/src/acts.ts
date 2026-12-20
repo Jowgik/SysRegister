@@ -7,10 +7,10 @@
 //   await db.acts().leaving().add(vehicle, node).send();
 //   await db.acts().transferring().add({ currency: "KRW", amount: 1000n, from: source, to: alice }).send();
 //
-// Every part of one builder is one operation, so the whole is one act, applied whole or refused whole with the engine's code. The engine's
-// one-operation rule stays: a body that starts and changes, or joins and transfers, uses two operations and is refused OperationNotOne, so the
-// builders are one type each and none has a method of another's part: mixing two is a type error, not a refusal at run time. The client states
-// no rule the engine decides: a part that breaks a rule is the engine's refusal of the act, with every part unwritten.
+// Every part of one builder is one operation, so the whole is one act, applied whole or refused whole with the engine's code. The engine
+// also allows one act of a mixed set of unit primitives across units, where the grant gate needs the grant of every operation called; a
+// body may name several operations and the SDK signs the action of that set. The client states no rule the engine decides: a part that
+// breaks a rule is the engine's refusal of the act, with every part unwritten.
 
 import { Applied } from "./client.js";
 import { Defined } from "./definitions.js";

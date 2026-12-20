@@ -46,7 +46,7 @@ fn correct_the_grant_used_is_recorded_in_the_act_node_and_is_the_grant_for_the_o
         let done = applied(wall.writer.apply(wall.world.bootstrap()?).await, "declare")?;
         let node = act_node(&lane.walls, &wall.writer, done.transaction()).await?;
         let wanted = grant_node(&lane.walls, &wall.writer, Operation::Declare).await?;
-        if node.used() != Used::Grant(wanted.id()) || node.called() != Called::One(Operation::Declare) {
+        if node.used() != Used::of(wanted.id()) || node.called() != Called::One(Operation::Declare) {
             return Err(format!("the act node records {node:?}, want the grant node {:?} for Declare", wanted.id()));
         }
         Ok(())

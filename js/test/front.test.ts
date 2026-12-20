@@ -386,7 +386,7 @@ test("a developer's JSON body is an act: a fact declared, a unit started, a fact
   wanted(refused, "JG1205", 409, "refused");
   assert.equal((await wall.current(mine.unit, note)), null, "a refused fact is read nowhere");
   assert.equal((await f.unitVersions(signer, mine.unit)).versions.length, 1, "the refused act made no version");
-  await assert.rejects(() => f.actBody(signer, { ...emptyBody("two operations"), starts: [{ kind: "Agent", version: 1, facts: [] }], keys_ended: [issueId()] }), BodyOperationNotOne);
+  await assert.rejects(() => f.actBody(signer, emptyBody("no operation")), BodyOperationNotOne);
 });
 
 test("a read signed for one kind's name is no read of another", async () => {

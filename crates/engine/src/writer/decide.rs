@@ -30,6 +30,9 @@ impl Applying {
         let held = &memory.held_by(trigger.agent());
         let founded = memory.founded();
         let called = content.called_under(memory.kinds());
+        // The data step of a move is held to the grant of each primitive its changes use, beside the move's own: those grants are
+        // needed by the same gate and recorded with the act's other grants.
+        let needed = content.data_step();
         let given = Self::given(memory, content, trigger.agent());
         let given = given.as_slice();
         // A node's facts need the State grant when a primitive act states them. A call is decided by the grant its kind names alone:
@@ -47,20 +50,12 @@ impl Applying {
         let reads = reads.as_slice();
         // The gate comes first for every act that is not a founding act: who may act is decided before anything the act states
         // is looked at. A founding act reads the grants it begins itself, so it is decided once its request is admitted.
-        let first = Decision::decide::<Read, Lent>(called.clone(), held, &BTreeMap::new(), founded.clone(), &Request::of(given, begun, &created, reads));
+        let first = Decision::decide::<Read, Lent>(called.clone(), &needed, held, &BTreeMap::new(), founded.clone(), &Request::of(given, begun, &created, reads));
         let refuse = |cause: Cause, decision: Decision| Ok(Decided::Refused(Self::refusal(trigger, content, time, cause)?, decision));
         if (founded == GrantNodes::Present || !matches!(called, Called::One(Operation::Found)))
             && let Decision::Withheld(withheld) = &first
         {
             return refuse(Cause::of_node(withheld.clone()), first);
-        }
-        // The data step of a move is held to the grant of each primitive its changes use, beside the move's own: the agent that may
-        // declare a version may not thereby change a unit's facts.
-        for operation in content.data_step() {
-            let step = Decision::decide::<Read, Lent>(Called::One(operation), held, &BTreeMap::new(), founded.clone(), &Request::of(given, begun, &[], reads));
-            if let Decision::Withheld(withheld) = &step {
-                return refuse(Cause::of_node(withheld.clone()), step);
-            }
         }
         // The ceilings of one act (Decided 2026-11-15d, 1) are held before anything it states is checked: an act over one is
         // refused with its code and writes nothing but its refusal, and no plan of it is built (`Bounded` is what a plan takes).
@@ -171,16 +166,20 @@ impl Applying {
                     }
                 }
                 let own = content.granted_to(trigger.wall(), trigger.agent());
-                let decision = Decision::decide(called, held, &own, founded, &Request::of(given, begun, &created, reads));
-                let found = match &decision {
-                    Decision::Held(found) => found.clone(),
+                let decision = Decision::decide(called, &needed, held, &own, founded, &Request::of(given, begun, &created, reads));
+                // The grants the act is decided under limit it to their scopes (docs/design.md 4.3, 4.5): an act beyond any clause is
+                // refused here, after the kinds have judged it, by the one owner of the scope check, `Clauses::judge`.
+                let scopes = match &decision {
+                    Decision::Held { grants } => match Decision::scopes(grants, held, &own) {
+                        Ok(scopes) => scopes,
+                        Err(withheld) => return refuse(Cause::of_node(withheld), decision),
+                    },
                     Decision::Withheld(withheld) => return refuse(Cause::of_node(withheld.clone()), decision),
                 };
-                // The grant the act is decided under limits it to its scope (docs/design.md 4.3, 4.5): an act beyond a clause is refused here,
-                // after the kinds have judged it, by the one owner of the scope check, `Scope::judge`.
-                let judged = found.scope(held, &own).map_err(Cause::of_node).and_then(|scope| scope.judge(content, &act, &erased));
-                if let Err(beyond) = judged {
-                    return refuse(beyond, decision);
+                for scope in scopes {
+                    if let Err(beyond) = scope.judge(content, &act, &erased) {
+                        return refuse(beyond, decision);
+                    }
                 }
                 Ok(Decided::Applied(Box::new(plan), action_facts, stated, decision, carried, after, erasing))
             }

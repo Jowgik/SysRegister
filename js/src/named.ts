@@ -142,7 +142,7 @@ export type NamedBody = Omit<DeveloperBody, "starts" | "changes"> & {
 /** The text a body is written as, and the one operation it calls: what the proof of the act names. */
 export interface WrittenBody {
   readonly text: string;
-  readonly operation: Operation;
+  readonly operation: Operation | readonly Operation[];
 }
 
 function factsOf(facts: { readonly [name: string]: FactInput }, defined: Defined | null, stance: "assert" | "retract"): NamedFact[] {

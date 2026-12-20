@@ -81,7 +81,7 @@ def test_an_entry_is_one_content_of_transfers_each_currency_its_measure_and_call
     content = entry_content("pays", VECTOR_PROJECT, [Move("KRW", 1000, source, alice), Move("USD", 2**62, source, alice)])
     assert content.reason == "pays"
     assert content.transfers == (Transfer(VECTOR_KRW, 1000, source, alice), Transfer(VECTOR_USD, 2**62, source, alice))
-    assert called(content) == Operation.TRANSFER
+    assert called(content) == [Operation.TRANSFER]
 
 
 def test_an_entry_with_no_move_a_malformed_currency_and_an_unwritable_amount_are_refused_before_anything_is_sent() -> None:

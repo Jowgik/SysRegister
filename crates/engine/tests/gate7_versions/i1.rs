@@ -267,7 +267,7 @@ fn atomic_i1_a_move_is_six_facts_written_together_or_none_and_an_act_that_moves_
         denied(scene.writer.apply(partial).await, cause(Rule::BodyMalformed), "three of the six facts")?;
         let ghost = crate::scene::started(nth(&versions_of(&scene, "ghost", &[staged(&scene.names, &["open", "closed"])?])?, 1)?)?;
         let command = scene.world.delivered(carry(&scene.world, &scene.carried_moved(scene.pwriter.wall(), first)?)?.starting(ghost))?;
-        denied(scene.writer.apply(command).await, Cause::Node(node::refusal::Refusal::OperationNotOne), "a move and a start in one act")?;
+        denied(scene.writer.apply(command).await, cause(Rule::UnitOfNoKindInForce), "a move and a start of a unit whose kind is not held in one act is refused whole")?;
         let after = (scene.fact_rows(&scene.writer).await?, scene.held_starts().await?);
         let still = crate::scene::started(first)?.stating(crate::scene::text(scene.names.state, "open")?);
         denied(scene.writer.apply(scene.starts(&still)?).await, cause(Rule::UnitOfNoKindInForce), "the version the refused act carried is not in force")?;

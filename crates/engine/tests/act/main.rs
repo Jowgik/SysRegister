@@ -8,6 +8,7 @@ mod common;
 mod grants;
 mod job;
 mod memberships;
+mod mixed;
 mod node_facts;
 mod reads;
 mod split;
