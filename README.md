@@ -5,7 +5,7 @@
 ![TypeScript SDK 0.1.1](https://img.shields.io/badge/TypeScript%20SDK-0.1.1-3178C6)
 ![Python SDK 0.1.1](https://img.shields.io/badge/Python%20SDK-0.1.1-3776AB)
 ![Contract v24](https://img.shields.io/badge/contract-v24-green)
-![GitHub stars](https://img.shields.io/github/stars/Jowgik/sysregister-clients?style=social)
+![GitHub stars](https://img.shields.io/github/stars/Jowgik/sysregister?style=social)
 
 **The enforced system of record.**
 
