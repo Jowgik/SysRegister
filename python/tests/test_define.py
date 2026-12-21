@@ -19,17 +19,57 @@ import pytest
 from sysregister.client import Applied
 from sysregister.define import (
     Amount,
+    AnyCount,
+    AtLeastCount,
+    AtMostCount,
+    BetweenCount,
+    Bind,
+    BoundsOperand,
+    BuiltKind,
     Bytes,
+    CheckOperand,
     DefinitionNotWritable,
     Decimal,
+    FactDue,
+    FactOperand,
+    JoinNamedStep,
+    JoinStep,
     KindNotDefined,
+    KindValue,
+    LeaveStep,
+    Membership,
+    MembershipCount,
     Number,
+    OperationAttribute,
+    OperationParameter,
+    PeriodDue,
+    PresentOperand,
+    ReactingOrigin,
+    RetractStep,
+    Rule,
+    RuleValue,
+    ScheduledOrigin,
+    SignedOrigin,
+    SpanOperand,
+    StartStep,
+    StateStep,
     StateText,
+    StatedOperand,
     Text,
     Time,
+    TransferStep,
+    TriggerCall,
+    TriggerFact,
+    TriggerSource,
+    UnitParameter,
+    ValueOperand,
     YesNo,
     definitions,
     kind,
+    membership_kind,
+    operation_kind,
+    transaction_kind,
+    trigger_kind,
 )
 from sysregister.definitions import compile_definitions
 from sysregister.developer import ListedUnit, StartedUnit
@@ -250,3 +290,109 @@ def test_a_wrong_fact_name_a_wrong_value_type_and_a_missing_required_fact_are_re
             wrong.append(f"{name} must fail with [{code}]; mypy said {mine}")
     assert wrong == []
     assert checked.returncode != 0
+
+
+MODELS_FIXTURE = (PACKAGE.parent / "typescript" / "test" / "fixtures" / "lang-models.json").read_text(encoding="utf-8")
+
+
+@kind(
+    atom="entity",
+    access="open",
+    value=KindValue(owe=True, hold=False, measures=("BDT",)),
+    rules=(
+        Rule(left=FactOperand(fact="total"), operator="greater_than_or_equal", right=ValueOperand(value=RuleValue(type="amount", value=0))),
+        Rule(left=FactOperand(fact="code"), operator="not_equal", right=ValueOperand(value=RuleValue(type="text", value=""))),
+        Rule(
+            left=SpanOperand(start="when", end="when"),
+            operator="overlaps",
+            right=BoundsOperand(low=RuleValue(type="time", value=0), high=RuleValue(type="time", value=4_102_444_800_000_000)),
+        ),
+        Rule(
+            left=CheckOperand(check=Rule(left=PresentOperand(present="note"), operator="implies", right=StatedOperand(stated="note"))),
+            operator="equal",
+            right=ValueOperand(value=RuleValue(type="yes_no", value=True)),
+        ),
+    ),
+)
+class Ledger:
+    status: Annotated[Literal["open", "closed"], StateText(shortest=1, longest=8, format=("letter",), first="open", steps=(("open", "closed"),))]
+    code: Annotated[str, Text(shortest=1, longest=40, unique="exact")]
+    note: Annotated[str | None, Text(shortest=0, longest=40, sensitive=True, unique="ignoring_case")] = None
+    total: Annotated[int | None, Amount(least=0, most=1_000_000)] = None
+    when: Annotated[int | None, Time(earliest=0, latest=4_102_444_800_000_000)] = None
+    ratio: Annotated[str | None, Decimal(scale=2, least=0, most=1000)] = None
+    ok: Annotated[bool | None, YesNo(allowed="either")] = None
+    seq: Annotated[int | None, Number(least=0, most=1_000_000)] = None
+    raw: Annotated[bytes | None, Bytes(longest=64)] = None
+
+
+@membership_kind(
+    access="open",
+    membership=Membership(
+        node_states=("open",),
+        member_states=("open", "closed"),
+        member_kinds=("Ledger", "Audit"),
+        counts=(
+            MembershipCount(node_state="open", member_state="open", per_node=BetweenCount(low=2, high=2), per_member=AnyCount()),
+            MembershipCount(node_state="open", member_state="closed", per_node=AtMostCount(n=3), per_member=AtLeastCount(n=1)),
+        ),
+        pairs="once",
+        duplicates="refused",
+        direction="flat",
+    ),
+)
+class Line:
+    line_status: Annotated[Literal["open"], StateText(shortest=1, longest=4, format=("letter",), first="open", steps=())]
+    line_no: Annotated[int | None, Number(least=0, most=1_000_000)] = None
+
+
+SETTLE_CALL = TriggerCall(operation="Settle", target="total", stated="amount", sources=(TriggerSource(parameter="amount", fact="total"),))
+
+
+@transaction_kind(access="open", effects=("fact", "membership"))
+class Audit:
+    mode: Annotated[Literal["open", "closed"], StateText(shortest=1, longest=8, format=("letter",), first="open", steps=(("open", "closed"),))]
+    note: Annotated[str | None, Text(shortest=0, longest=40)] = None
+
+
+def model_kinds() -> tuple[type[object] | BuiltKind, ...]:
+    settle = operation_kind(
+        "Settle",
+        access="open",
+        grant="leave",
+        parameters=(
+            OperationParameter(name="unitA", type=UnitParameter(unit="Ledger")),
+            OperationParameter(name="unitB", type=UnitParameter(unit="Ledger")),
+            OperationParameter(name="amount", type="amount"),
+            OperationParameter(name="note", type="text"),
+            OperationParameter(name="seq", type="number"),
+            OperationParameter(name="lot", type="text"),
+        ),
+        steps=(
+            StartStep(unit="row", kind="Line", facts=(Bind(fact="line_no", parameter="seq"),)),
+            JoinStep(kind="Line", first="unitA", others=("unitB",)),
+            JoinNamedStep(node="seat", kind="Line", first="unitA", others=("row",)),
+            StateStep(unit="unitA", facts=(Bind(fact="total", parameter="amount"), Bind(fact="note", parameter="note"))),
+            RetractStep(unit="unitA", facts=(Bind(fact="code", parameter="lot"),)),
+            LeaveStep(unit="unitB", node="seat"),
+            TransferStep(from_parameter="unitA", to_parameter="unitB", currency="BDT", amount="amount"),
+        ),
+        attributes=(
+            OperationAttribute(name="line_no", sensitive=False),
+            OperationAttribute(name="total", sensitive=False),
+            OperationAttribute(name="note", sensitive=True),
+            OperationAttribute(name="code", sensitive=False),
+        ),
+    )
+    signed = trigger_kind("Signed", origin=SignedOrigin(), facts=(TriggerFact(name="code", sensitive=False),))
+    late = trigger_kind("Late", origin=ScheduledOrigin(follows="Ledger", due=FactDue(name="when"), calls=SETTLE_CALL))
+    tick = trigger_kind(
+        "Tick",
+        origin=ScheduledOrigin(follows="Ledger", due=PeriodDue(first=4_102_444_800_000_000, period=1_000_000), calls=SETTLE_CALL),
+    )
+    react = trigger_kind("React", origin=ReactingOrigin(follows="Ledger", calls=SETTLE_CALL))
+    return (Ledger, Line, settle, signed, late, tick, react, Audit)
+
+
+def test_membership_operation_trigger_and_transaction_kinds_make_the_models_fixtures_text_byte_for_byte() -> None:
+    assert definitions(*model_kinds()).encode("utf-8") == MODELS_FIXTURE.encode("utf-8")

@@ -27,6 +27,7 @@ import {
   time,
   typed,
 } from "../src/index.js";
+import { membershipKind, operationKind, transactionKind, triggerKind } from "../src/index.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const FIXTURE = readFileSync(join(ROOT, "test", "fixtures", "lang-defs.json"), "utf8");
@@ -269,4 +270,107 @@ test("a wrong fact name, a wrong value type and a missing required fact do not c
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+const MODELS_FIXTURE = readFileSync(join(ROOT, "test", "fixtures", "lang-models.json"), "utf8");
+
+/** The kinds of the fixture of membership, operation, trigger and transaction, with an entity kind carrying unique, value and rules. */
+function modelKinds() {
+  const Ledger = kind("Ledger", {
+    atom: "entity",
+    access: "open",
+    state: { fact: "status", first: "open", steps: [["open", "closed"]] },
+    facts: {
+      status: fact.text({ required: true, shortest: 1, longest: 8, format: ["letter"], only: ["open", "closed"] }),
+      code: fact.text({ required: true, shortest: 1, longest: 40, unique: "exact" }),
+      note: fact.text({ required: false, sensitive: true, shortest: 0, longest: 40, unique: "ignoring_case" }),
+      total: fact.amount({ least: 0, most: 1000000 }),
+      when: fact.time({ earliest: 0, latest: 4102444800000000n }),
+      ratio: fact.decimal({ scale: 2, least: 0, most: 1000 }),
+      ok: fact.yesNo({ allowed: "either" }),
+      seq: fact.number({ least: 0, most: 1000000 }),
+      raw: fact.bytes({ longest: 64 }),
+    },
+    value: { owe: true, hold: false, measures: ["BDT"] },
+    rules: [
+      { left: { fact: "total" }, operator: "greater_than_or_equal", right: { value: { type: "amount", value: 0 } } },
+      { left: { fact: "code" }, operator: "not_equal", right: { value: { type: "text", value: "" } } },
+      { left: { span: { start: "when", end: "when" } }, operator: "overlaps", right: { bounds: { low: { type: "time", value: 0 }, high: { type: "time", value: 4102444800000000 } } } },
+      { left: { check: { left: { present: "note" }, operator: "implies", right: { stated: "note" } } }, operator: "equal", right: { value: { type: "yes_no", value: true } } },
+    ],
+  });
+  const Line = membershipKind("Line", {
+    access: "open",
+    state: { fact: "line_status", first: "open", steps: [] },
+    facts: {
+      line_status: fact.text({ required: true, shortest: 1, longest: 4, format: ["letter"], only: ["open"] }),
+      line_no: fact.number({ least: 0, most: 1000000 }),
+    },
+    membership: {
+      node_states: ["open"],
+      member_states: ["open", "closed"],
+      member_kinds: ["Ledger", "Audit"],
+      counts: [
+        { node_state: "open", member_state: "open", per_node: { type: "between", low: 2, high: 2 }, per_member: { type: "any" } },
+        { node_state: "open", member_state: "closed", per_node: { type: "at_most", n: 3 }, per_member: { type: "at_least", n: 1 } },
+      ],
+      pairs: "once",
+      duplicates: "refused",
+      direction: "flat",
+    },
+  });
+  const Settle = operationKind("Settle", {
+    access: "open",
+    grant: "leave",
+    parameters: [
+      { name: "unitA", type: { unit: "Ledger" } },
+      { name: "unitB", type: { unit: "Ledger" } },
+      { name: "amount", type: "amount" },
+      { name: "note", type: "text" },
+      { name: "seq", type: "number" },
+      { name: "lot", type: "text" },
+    ],
+    steps: [
+      { start: { unit: "row", kind: "Line", facts: [{ fact: "line_no", parameter: "seq" }] } },
+      { join: { kind: "Line", first: "unitA", others: ["unitB"], facts: [] } },
+      { join_named: { node: "seat", kind: "Line", first: "unitA", others: ["row"], facts: [] } },
+      { state: { unit: "unitA", facts: [{ fact: "total", parameter: "amount" }, { fact: "note", parameter: "note" }] } },
+      { retract: { unit: "unitA", facts: [{ fact: "code", parameter: "lot" }] } },
+      { leave: { unit: "unitB", node: "seat" } },
+      { transfer: { from: "unitA", to: "unitB", currency: "BDT", amount: "amount" } },
+    ],
+    attributes: [
+      { name: "line_no", sensitive: false },
+      { name: "total", sensitive: false },
+      { name: "note", sensitive: true },
+      { name: "code", sensitive: false },
+    ],
+  });
+  const call = { operation: "Settle", target: "total", stated: "amount", sources: [{ parameter: "amount", fact: "total" }] };
+  const Signed = triggerKind("Signed", { origin: { type: "signed" }, facts: [{ name: "code", sensitive: false }] });
+  const Late = triggerKind("Late", { origin: { type: "scheduled", follows: "Ledger", due: { type: "fact", name: "when" }, calls: call }, facts: [] });
+  const Tick = triggerKind("Tick", { origin: { type: "scheduled", follows: "Ledger", due: { type: "period", first: 4102444800000000n, period: 1000000n }, calls: call }, facts: [] });
+  const React = triggerKind("React", { origin: { type: "reacting", follows: "Ledger", calls: call }, facts: [] });
+  const Audit = transactionKind("Audit", {
+    access: "open",
+    state: { fact: "mode", first: "open", steps: [["open", "closed"]] },
+    facts: {
+      mode: fact.text({ required: true, shortest: 1, longest: 8, format: ["letter"], only: ["open", "closed"] }),
+      note: fact.text({ required: false, sensitive: false, shortest: 0, longest: 40 }),
+    },
+    effects: ["fact", "membership"],
+  });
+  return [Ledger, Line, Settle, Signed, Late, Tick, React, Audit];
+}
+
+test("membership, operation, trigger and transaction kinds make the models fixture's text byte for byte", () => {
+  assert.equal(defineKinds(modelKinds()).text, MODELS_FIXTURE);
+});
+
+test("the SDK's own reader reads the models text: the entity's unique fact and the operation's parameters and grant", () => {
+  const defined = compileDefinitions(issueId(), defineKinds(modelKinds()).text);
+  assert.deepEqual(defined.kinds.map((each) => each.name), ["Ledger", "Line", "Settle", "Signed", "Late", "Tick", "React", "Audit"]);
+  assert.deepEqual(defined.kinds[0]?.unique, ["code", "note"]);
+  assert.deepEqual(defined.kinds[1]?.memberKinds, ["Ledger", "Audit"]);
+  assert.deepEqual(defined.operations.map((each) => [each.name, each.grant, each.parameters.length]), [["Settle", "leave", 6]]);
 });

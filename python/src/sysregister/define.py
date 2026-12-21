@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import types
 from collections.abc import Callable, Sequence
-from dataclasses import MISSING, dataclass, fields, is_dataclass
+from dataclasses import MISSING, dataclass, fields, is_dataclass, replace
 from typing import Annotated, Literal, TypeVar, assert_never, dataclass_transform, get_args, get_origin, get_type_hints
 
 from .base import SregError
@@ -57,6 +57,7 @@ class Time:
     earliest: int
     latest: int
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -66,6 +67,7 @@ class Amount:
     least: int
     most: int
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -74,6 +76,7 @@ class YesNo:
 
     allowed: Literal["yes", "no", "either"] = "either"
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,6 +87,7 @@ class Text:
     shortest: int = 0
     format: Sequence[TextWord] = DEFAULT_FORMAT
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -96,6 +100,7 @@ class StateText:
     shortest: int = 0
     format: Sequence[TextWord] = DEFAULT_FORMAT
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +110,7 @@ class Bytes:
     longest: int
     shortest: int = 0
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -114,6 +120,7 @@ class Number:
     least: int
     most: int
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -124,6 +131,7 @@ class Decimal:
     least: int
     most: int
     sensitive: bool = False
+    unique: Literal["exact", "ignoring_case"] | None = None
 
 
 Mark = Time | Amount | YesNo | Text | StateText | Bytes | Number | Decimal
@@ -189,7 +197,509 @@ class FactMade:
         """The fact as the file writes it."""
         sensitive = "true" if self.mark.sensitive else "false"
         required = "true" if self.required else "false"
-        return f'{{"name":{_quoted(self.name)},"sensitive":{sensitive},"required":{required},"limits":{_limits(self.name, self.mark, self.only)}}}'
+        unique = "" if self.mark.unique is None else f',"unique":{_quoted(self.mark.unique)}'
+        return f'{{"name":{_quoted(self.name)},"sensitive":{sensitive},"required":{required},"limits":{_limits(self.name, self.mark, self.only)}{unique}}}'
+
+
+# ---- Rules and value of an entity or agent kind.
+
+OperatorWord = Literal[
+    "equal",
+    "not_equal",
+    "less_than",
+    "less_than_or_equal",
+    "greater_than",
+    "greater_than_or_equal",
+    "between",
+    "overlaps",
+    "disjoint",
+    "contains",
+    "adjacent",
+    "implies",
+]
+RuleValueType = Literal["time", "amount", "yes_no", "text", "number", "decimal"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class RuleValue:
+    """A stated value of a rule, as the file writes it."""
+
+    type: RuleValueType
+    value: int | bool | str
+
+
+@dataclass(frozen=True, kw_only=True)
+class FactOperand:
+    fact: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class PresentOperand:
+    present: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class StatedOperand:
+    stated: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class AgentOfEarlierOperand:
+    agent_of_earlier: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class SpanOperand:
+    start: str
+    end: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class HoldingOperand:
+    holding: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class IdentityOperand:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class ActTimeOperand:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class ActAgentOperand:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class ValueOperand:
+    value: RuleValue
+
+
+@dataclass(frozen=True, kw_only=True)
+class BoundsOperand:
+    low: RuleValue
+    high: RuleValue
+
+
+@dataclass(frozen=True, kw_only=True)
+class CheckOperand:
+    check: "Rule"
+
+
+RuleOperand = (
+    FactOperand
+    | PresentOperand
+    | StatedOperand
+    | AgentOfEarlierOperand
+    | SpanOperand
+    | HoldingOperand
+    | IdentityOperand
+    | ActTimeOperand
+    | ActAgentOperand
+    | ValueOperand
+    | BoundsOperand
+    | CheckOperand
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Rule:
+    """One rule of an entity or agent kind: its left operand, its operator and its right operand."""
+
+    left: RuleOperand
+    operator: OperatorWord
+    right: RuleOperand
+
+
+@dataclass(frozen=True, kw_only=True)
+class KindValue:
+    """What an entity kind's units hold: their sides and measures."""
+
+    owe: bool
+    hold: bool
+    measures: Sequence[str]
+
+
+def _rule_operand_value(operand: RuleOperand) -> object:
+    match operand:
+        case FactOperand():
+            return {"fact": operand.fact}
+        case PresentOperand():
+            return {"present": operand.present}
+        case StatedOperand():
+            return {"stated": operand.stated}
+        case AgentOfEarlierOperand():
+            return {"agent_of_earlier": operand.agent_of_earlier}
+        case SpanOperand():
+            return {"span": {"start": operand.start, "end": operand.end}}
+        case HoldingOperand():
+            return {"holding": operand.holding}
+        case IdentityOperand():
+            return "identity"
+        case ActTimeOperand():
+            return "act_time"
+        case ActAgentOperand():
+            return "act_agent"
+        case ValueOperand():
+            return {"value": {"type": operand.value.type, "value": operand.value.value}}
+        case BoundsOperand():
+            return {"bounds": {"low": {"type": operand.low.type, "value": operand.low.value}, "high": {"type": operand.high.type, "value": operand.high.value}}}
+        case CheckOperand():
+            return {"check": _rule_dict(operand.check)}
+        case _:
+            assert_never(operand)
+
+
+def _rule_dict(rule: Rule) -> dict[str, object]:
+    return {"left": _rule_operand_value(rule.left), "operator": rule.operator, "right": _rule_operand_value(rule.right)}
+
+
+# ---- Membership kinds.
+
+@dataclass(frozen=True, kw_only=True)
+class AnyCount:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class AtLeastCount:
+    n: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class AtMostCount:
+    n: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class BetweenCount:
+    low: int
+    high: int
+
+
+Count = AnyCount | AtLeastCount | AtMostCount | BetweenCount
+
+
+def _count_dict(count: Count) -> dict[str, object]:
+    match count:
+        case AnyCount():
+            return {"type": "any"}
+        case AtLeastCount():
+            return {"type": "at_least", "n": count.n}
+        case AtMostCount():
+            return {"type": "at_most", "n": count.n}
+        case BetweenCount():
+            return {"type": "between", "low": count.low, "high": count.high}
+        case _:
+            assert_never(count)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MembershipCount:
+    """The rule for one pair of a node state and a member state."""
+
+    node_state: str
+    member_state: str
+    per_node: Count
+    per_member: Count
+
+
+@dataclass(frozen=True, kw_only=True)
+class Membership:
+    """What a membership kind's file part declares: its states, member kinds, count rules per pair and pair rules."""
+
+    node_states: Sequence[str]
+    member_states: Sequence[str]
+    member_kinds: Sequence[str]
+    counts: Sequence[MembershipCount]
+    pairs: Literal["any", "once"]
+    duplicates: Literal["allowed", "refused"]
+    direction: Literal["flat", "nested"]
+
+
+def _membership_dict(part: Membership) -> dict[str, object]:
+    counts = [{"node_state": c.node_state, "member_state": c.member_state, "per_node": _count_dict(c.per_node), "per_member": _count_dict(c.per_member)} for c in part.counts]
+    return {
+        "node_states": list(part.node_states),
+        "member_states": list(part.member_states),
+        "member_kinds": list(part.member_kinds),
+        "counts": counts,
+        "pairs": part.pairs,
+        "duplicates": part.duplicates,
+        "direction": part.direction,
+    }
+
+
+# ---- Operation kinds.
+
+FactTypeWord = Literal["time", "amount", "yes_no", "text", "bytes", "number", "decimal"]
+OperationGrant = Literal["start", "state", "retract", "join", "leave"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnitParameter:
+    unit: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class OperationParameter:
+    name: str
+    type: FactTypeWord | UnitParameter
+
+
+@dataclass(frozen=True, kw_only=True)
+class Bind:
+    fact: str
+    parameter: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class StartStep:
+    unit: str
+    kind: str
+    facts: Sequence[Bind] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class JoinStep:
+    kind: str
+    first: str
+    others: Sequence[str]
+    facts: Sequence[Bind] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class JoinNamedStep:
+    node: str
+    kind: str
+    first: str
+    others: Sequence[str]
+    facts: Sequence[Bind] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class StateStep:
+    unit: str
+    facts: Sequence[Bind] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class RetractStep:
+    unit: str
+    facts: Sequence[Bind] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class LeaveStep:
+    unit: str
+    node: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TransferStep:
+    from_parameter: str
+    to_parameter: str
+    currency: str
+    amount: str
+
+
+OperationStep = StartStep | JoinStep | JoinNamedStep | StateStep | RetractStep | LeaveStep | TransferStep
+
+
+@dataclass(frozen=True, kw_only=True)
+class OperationAttribute:
+    name: str
+    sensitive: bool
+
+
+@dataclass(frozen=True)
+class BuiltKind:
+    """A kind of any other atom, its JSON text already formed."""
+
+    text: str
+
+    def json(self) -> str:
+        return self.text
+
+
+def _binds_dict(binds: Sequence[Bind]) -> list[dict[str, str]]:
+    return [{"fact": b.fact, "parameter": b.parameter} for b in binds]
+
+
+def _parameter_dict(parameter: OperationParameter) -> dict[str, object]:
+    if isinstance(parameter.type, UnitParameter):
+        return {"name": parameter.name, "type": {"unit": parameter.type.unit}}
+    return {"name": parameter.name, "type": parameter.type}
+
+
+def _step_dict(step: OperationStep) -> dict[str, object]:
+    match step:
+        case StartStep():
+            return {"start": {"unit": step.unit, "kind": step.kind, "facts": _binds_dict(step.facts)}}
+        case JoinStep():
+            return {"join": {"kind": step.kind, "first": step.first, "others": list(step.others), "facts": _binds_dict(step.facts)}}
+        case JoinNamedStep():
+            return {"join_named": {"node": step.node, "kind": step.kind, "first": step.first, "others": list(step.others), "facts": _binds_dict(step.facts)}}
+        case StateStep():
+            return {"state": {"unit": step.unit, "facts": _binds_dict(step.facts)}}
+        case RetractStep():
+            return {"retract": {"unit": step.unit, "facts": _binds_dict(step.facts)}}
+        case LeaveStep():
+            return {"leave": {"unit": step.unit, "node": step.node}}
+        case TransferStep():
+            return {"transfer": {"from": step.from_parameter, "to": step.to_parameter, "currency": step.currency, "amount": step.amount}}
+        case _:
+            assert_never(step)
+
+
+def _json_any(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def operation_kind(
+    name: str,
+    *,
+    access: Access,
+    grant: OperationGrant,
+    parameters: Sequence[OperationParameter],
+    steps: Sequence[OperationStep],
+    attributes: Sequence[OperationAttribute],
+) -> BuiltKind:
+    """An operation kind named `name` with its access, grant, parameters, steps and attributes."""
+    operation: dict[str, object] = {
+        "name": name,
+        "grant": grant,
+        "parameters": [_parameter_dict(each) for each in parameters],
+        "steps": [_step_dict(each) for each in steps],
+        "attributes": [{"name": a.name, "sensitive": a.sensitive} for a in attributes],
+    }
+    top: dict[str, object] = {
+        "name": name,
+        "atom": "operation",
+        "access": access,
+        "state": "",
+        "first": "",
+        "steps": [],
+        "facts": [],
+        "operation": operation,
+    }
+    return BuiltKind(_json_any(top))
+
+
+# ---- Trigger kinds.
+
+TriggerOriginType = Literal["signed", "scheduled", "reacting"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PeriodDue:
+    first: int
+    period: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class FactDue:
+    name: str
+
+
+TriggerDue = PeriodDue | FactDue
+
+
+@dataclass(frozen=True, kw_only=True)
+class TriggerSource:
+    parameter: str
+    fact: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TriggerCall:
+    operation: str
+    target: str
+    stated: str
+    sources: Sequence[TriggerSource] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class SignedOrigin:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScheduledOrigin:
+    follows: str
+    due: TriggerDue
+    calls: TriggerCall
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReactingOrigin:
+    follows: str
+    calls: TriggerCall
+
+
+TriggerOrigin = SignedOrigin | ScheduledOrigin | ReactingOrigin
+
+
+@dataclass(frozen=True, kw_only=True)
+class TriggerFact:
+    name: str
+    sensitive: bool
+
+
+def _due_dict(due: TriggerDue) -> dict[str, object]:
+    match due:
+        case PeriodDue():
+            return {"type": "period", "first": due.first, "period": due.period}
+        case FactDue():
+            return {"type": "fact", "name": due.name}
+        case _:
+            assert_never(due)
+
+
+def _call_dict(call: TriggerCall) -> dict[str, object]:
+    return {
+        "operation": call.operation,
+        "target": call.target,
+        "stated": call.stated,
+        "sources": [{"parameter": s.parameter, "fact": s.fact} for s in call.sources],
+    }
+
+
+def _origin_dict(origin: TriggerOrigin) -> dict[str, object]:
+    match origin:
+        case SignedOrigin():
+            return {"type": "signed"}
+        case ScheduledOrigin():
+            return {"type": "scheduled", "follows": origin.follows, "due": _due_dict(origin.due), "calls": _call_dict(origin.calls)}
+        case ReactingOrigin():
+            return {"type": "reacting", "follows": origin.follows, "calls": _call_dict(origin.calls)}
+        case _:
+            assert_never(origin)
+
+
+def trigger_kind(name: str, *, origin: TriggerOrigin, facts: Sequence[TriggerFact] = ()) -> BuiltKind:
+    """A trigger kind named `name` with the origin and facts it states."""
+    trigger: dict[str, object] = {"name": name, "origin": _origin_dict(origin), "facts": [{"name": f.name, "sensitive": f.sensitive} for f in facts]}
+    top: dict[str, object] = {
+        "name": name,
+        "atom": "trigger",
+        "access": "closed",
+        "state": "",
+        "first": "",
+        "steps": [],
+        "facts": [],
+        "trigger": trigger,
+    }
+    return BuiltKind(_json_any(top))
+
+
+# ---- The kind record.
+
+EffectWord = Literal["value", "fact", "membership"]
 
 
 @dataclass(frozen=True)
@@ -197,20 +707,33 @@ class KindMade:
     """A kind as the classes make it: its name, atom, access, state and facts."""
 
     name: str
-    atom: Atom
+    atom: str
     access: Access
     state_fact: str
     first: str
     steps: tuple[tuple[str, str], ...]
     facts: tuple[FactMade, ...]
+    value: KindValue | None = None
+    rules: tuple[Rule, ...] = ()
+    membership: Membership | None = None
+    effects: tuple[EffectWord, ...] | None = None
 
     def json(self) -> str:
         """The kind as the file writes it, in the file's order of parts."""
         steps = ",".join(f'{{"from":{_quoted(origin)},"to":{_quoted(target)}}}' for origin, target in self.steps)
         facts = ",".join(each.json() for each in self.facts)
+        extra = ""
+        if self.value is not None:
+            extra += ',"value":' + _json_any({"owe": self.value.owe, "hold": self.value.hold, "measures": list(self.value.measures)})
+        if self.rules:
+            extra += ',"rules":[' + ",".join(_json_any(_rule_dict(rule)) for rule in self.rules) + "]"
+        if self.membership is not None:
+            extra += ',"membership":' + _json_any(_membership_dict(self.membership))
+        if self.effects is not None:
+            extra += ',"effects":' + _json_any(list(self.effects))
         return (
             f'{{"name":{_quoted(self.name)},"atom":"{self.atom}","access":"{self.access}","state":{_quoted(self.state_fact)},'
-            f'"first":{_quoted(self.first)},"steps":[{steps}],"facts":[{facts}]}}'
+            f'"first":{_quoted(self.first)},"steps":[{steps}],"facts":[{facts}]{extra}}}'
         )
 
 
@@ -246,7 +769,7 @@ def _literal_values(given: object) -> tuple[str, ...] | None:
     return None
 
 
-def _read(cls: type[object], atom: Atom, access: Access) -> KindMade:
+def _read(cls: type[object], atom: str, access: Access) -> KindMade:
     if not is_dataclass(cls):
         raise KindNotDefined(cls.__name__)
     hints = get_type_hints(cls, include_extras=True)
@@ -276,17 +799,48 @@ def _read(cls: type[object], atom: Atom, access: Access) -> KindMade:
 
 
 @dataclass_transform(kw_only_default=True, frozen_default=True)
-def kind(*, atom: Atom, access: Access) -> Callable[[type[T]], type[T]]:
+def kind(
+    *,
+    atom: Atom,
+    access: Access,
+    value: KindValue | None = None,
+    rules: Sequence[Rule] = (),
+) -> Callable[[type[T]], type[T]]:
     """Makes the class a kind named as the class is: a frozen keyword-only dataclass whose fields are its facts."""
 
     def decorate(cls: type[T]) -> type[T]:
         record = dataclass(frozen=True, kw_only=True)(cls)
-        _MADE[record] = _read(record, atom, access)
+        _MADE[record] = replace(_read(record, atom, access), value=value, rules=tuple(rules))
         return record
 
     return decorate
 
 
-def definitions(*kinds: type[object]) -> str:
+@dataclass_transform(kw_only_default=True, frozen_default=True)
+def membership_kind(*, access: Access, membership: Membership) -> Callable[[type[T]], type[T]]:
+    """Makes the class a membership kind: its fields are its node's facts, one StateText its state."""
+
+    def decorate(cls: type[T]) -> type[T]:
+        record = dataclass(frozen=True, kw_only=True)(cls)
+        _MADE[record] = replace(_read(record, "membership", access), membership=membership)
+        return record
+
+    return decorate
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True)
+def transaction_kind(*, access: Access, effects: Sequence[EffectWord]) -> Callable[[type[T]], type[T]]:
+    """Makes the class a transaction kind: its fields are its facts, one StateText its state."""
+
+    def decorate(cls: type[T]) -> type[T]:
+        record = dataclass(frozen=True, kw_only=True)(cls)
+        _MADE[record] = replace(_read(record, "transaction", access), effects=tuple(effects))
+        return record
+
+    return decorate
+
+
+def definitions(*kinds: type[object] | BuiltKind) -> str:
     """The definitions file's text of the kinds, in the order given: the same kinds always make the same bytes."""
-    return '{"kinds":[' + ",".join(made(each).json() for each in kinds) + "]}"
+    parts = [each.json() if isinstance(each, BuiltKind) else made(each).json() for each in kinds]
+    return '{"kinds":[' + ",".join(parts) + "]}"
