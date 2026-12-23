@@ -1,10 +1,19 @@
 # SysRegister
 
 ![License: FSL-1.1-Apache-2.0](https://img.shields.io/badge/license-FSL--1.1--Apache--2.0-blue)
+![SDK License: Apache-2.0](https://img.shields.io/badge/SDK%20license-Apache--2.0-green)
 ![Rust 1.99.1](https://img.shields.io/badge/Rust-1.99.1-orange)
 ![TypeScript SDK 0.1.1](https://img.shields.io/badge/TypeScript%20SDK-0.1.1-3178C6)
+![npm @sysregister/sdk](https://img.shields.io/npm/v/@sysregister/sdk?label=%40sysregister%2Fsdk)
 ![Python SDK 0.1.1](https://img.shields.io/badge/Python%20SDK-0.1.1-3776AB)
+![PyPI sysregister](https://img.shields.io/pypi/v/sysregister?label=sysregister)
+![MCP 0.1.1](https://img.shields.io/badge/MCP-0.1.1-purple)
+![npm @sysregister/mcp](https://img.shields.io/npm/v/@sysregister/mcp?label=%40sysregister%2Fmcp)
 ![Contract v24](https://img.shields.io/badge/contract-v24-green)
+![CI](https://github.com/Jowgik/SysRegister/actions/workflows/codeql.yml/badge.svg)
+![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Jowgik/SysRegister/badge)
+![Security Policy](https://img.shields.io/badge/security-policy-green)
+![Docs](https://img.shields.io/badge/docs-docs.sysregister.com-blue)
 ![GitHub stars](https://img.shields.io/github/stars/Jowgik/sysregister?style=social)
 
 **The enforced system of record.**
@@ -114,6 +123,10 @@ The SDK packages are in this repository under `js/` and `python/`; they are not 
 - [Changelog](https://docs.sysregister.com/pages/changelog.html): SDK, client and contract changes.
 - [Console](https://console.sysregister.com): create a product, take a sandbox key and read the record.
 - [SysRegister site](https://sysregister.com): product overview and pricing.
+- [Connect](CONNECT.md): install SDKs or local MCP and make the first request.
+- [Integration guides](docs/integrate/getting-started.md): getting started, controls, frameworks and MCP.
+- [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Support](SUPPORT.md) and [Governance](GOVERNANCE.md).
+- [Security and OpenSSF alignment](docs/security.md) and [Release process](docs/releases.md).
 
 ## Build and test
 

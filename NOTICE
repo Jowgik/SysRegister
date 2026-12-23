@@ -1,0 +1,9 @@
+SysRegister
+Copyright 2026 Jowgik, Inc.
+
+This repository contains parts under different licenses. See LICENSING.md for the path-by-path map.
+
+- Engine core and engine documentation: Functional Source License, Version 1.1, Apache 2.0 Future License.
+- TypeScript SDK, Python SDK, MCP package, contract and examples: Apache License, Version 2.0.
+
+SysRegister and Jowgik are trademarks of Jowgik, Inc. See TRADEMARK.md.

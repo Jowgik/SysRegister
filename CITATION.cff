@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use SysRegister in research or products, cite this repository."
+title: "SysRegister"
+type: software
+authors:
+  - name: "Jowgik, Inc."
+version: "0.1.1"
+license: "LicenseRef-FSL-1.1-Apache-2.0"
+repository-code: "https://github.com/Jowgik/SysRegister"
+url: "https://sysregister.com"
