@@ -1,25 +1,27 @@
 # Governance
 
-Date: written 2026-12-24, last changed 2026-12-24.
-Summary: Decision ownership, maintainers, branch promotion and security releases.
-Why it exists: One decision process for the public SysRegister repository.
+SysRegister is maintained by Jowgik, Inc. The project is developed in public for the engine core and client libraries, while the hosted control plane, console and billing system remain proprietary.
 
-## Decision owner
+## Roles
 
-Jowgik, Inc. maintains SysRegister and makes final product, security and release decisions. Maintainers manage issues, pull requests, branches and releases.
+Jowgik, Inc. owns product direction, security response and release decisions. Maintainers are contributors trusted with issue triage, pull request review, branch management and release publication. Contributors propose changes through issues and pull requests. Everyone participating follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Design decisions
+## Decisions
 
-Architecture and compatibility decisions are recorded in the engine's ADR set and reflected in the public contract and release notes. Contract changes preserve compatibility rules described in the API reference.
+Architecture and compatibility decisions are recorded in the engine's design and ADR notes and reflected in the contract and changelog. Small changes can be agreed in an issue or pull request. Changes to storage, signatures, grants, the writer or public contract deserve an issue first, with the compatibility impact written down.
 
-## Change flow
+Security decisions are coordinated privately when a report is involved, then published through GitHub Security Advisories. Release decisions follow the process in [docs/releases.md](docs/releases.md).
 
-Feature changes flow from `feature/<name>` into `development`, then `qa`, `stable-release` and `main`. Security fixes may branch from the affected release line and are merged back to `development` and `main`.
+## Branches and releases
 
-## Releases
+Feature work branches from `development` and is reviewed before merging. Release candidates move from `development` to `qa`, then `stable-release` and `main`. Security fixes may branch from the affected release line and are merged back into `development` and `main` once tested.
 
-Release artifacts are built from a clean commit, carry an SBOM, are signed with Cosign, and follow the release checklist in [docs/releases.md](docs/releases.md).
+Published SDK and MCP versions are built from a clean commit, tested, billed with a CycloneDX SBOM and signed with Cosign. The changelog records every public release.
 
-## Maintaining trust
+## Maintainer expectations
 
-Maintainers keep review independent of commercial pressure, publish security advisories through GitHub, and remove credentials or private data immediately if found in the repository.
+Maintainers keep review independent of commercial pressure, respond to security reports in private advisories, remove secrets or private data immediately if they are committed, and explain release or compatibility decisions in the repository when they affect users.
+
+## Changes to governance
+
+This document can change as the project grows. Significant changes are proposed in an issue or pull request and recorded in the changelog.

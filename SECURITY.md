@@ -1,40 +1,56 @@
 # Security Policy
 
-Date: written 2026-12-24, last changed 2026-12-24.
-Summary: Supported versions, private vulnerability reporting, scope and security controls for SysRegister.
-Why it exists: One coordinated vulnerability disclosure path for the public repository.
+SysRegister is a system of record. Its guarantees depend on signed writes, sealed history and careful key handling, so we take security reports seriously and appreciate responsible disclosure.
 
 ## Supported versions
 
-| Version | Supported |
+| Version | Security support |
 | --- | --- |
-| 0.1.x | Yes |
+| `main` branch | Yes |
+| 0.1.x releases | Yes, as patch releases |
 | Older versions | No |
+
+Security fixes are made on the current release line and backported when a supported version is affected. The SDKs, local MCP package, contract snapshots and engine crates in this repository are covered by this policy.
 
 ## Reporting a vulnerability
 
-Do not open a public issue. Report vulnerabilities privately through GitHub Security Advisories:
+Please do not open a public GitHub issue for a security problem. Report it privately through GitHub Security Advisories:
 
 https://github.com/Jowgik/SysRegister/security/advisories/new
 
-Include the affected path or package, version, reproduction, impact and any suggested fix. Maintainers review the report in the private advisory, coordinate a fix and publish an advisory when the fix is available.
+A useful report includes the affected component (engine crate, front server, SDK, MCP package or example), the version or commit, reproduction steps or a proof of concept, and the impact you expect. If you have a suggested fix, include it or describe the direction. We will acknowledge the report in the private advisory, coordinate a fix, and publish an advisory once a fix is available. Credit is offered unless you ask to stay anonymous.
 
 ## Scope
 
-In scope: the engine crates, store, writer, sealer, front server, CLI, TypeScript SDK, Python SDK, local MCP package, contract files and examples in this repository.
+Reports in scope include:
 
-Out of scope: account compromise through a leaked developer key, third-party services, and reports requiring a compromised local machine.
+- A way to bypass command signatures, grant checks, kind rules, state transitions or limits.
+- A way to alter stored rows or history without detection by the seal.
+- Cross-wall or cross-product data access.
+- Key leakage, weak key storage or predictable key generation.
+- Vulnerabilities in the SDKs, MCP server or examples that expose keys or bypass validation.
+- Supply-chain issues in this repository's workflows or release process.
 
-## Security controls
+Out of scope include account compromise caused by a leaked developer key, vulnerabilities in third-party services, missing hardening without a demonstrated impact, and reports that require a compromised local machine.
 
-- Commits and tags are signed with gitsign X.509 keyless signing.
-- Release artifacts use Cosign with SHA-512 and a public transparency log.
-- Release artifacts carry a CycloneDX SBOM.
-- Dependencies use lockfiles and exact version pins for critical crates and packages.
-- Sensitive facts are encrypted under per-value keys; erasure destroys the key.
-- TLS 1.2 or later is required for network connections.
-- Security review follows the OpenSSF guides and OSPS Baseline controls documented in [docs/security.md](docs/security.md).
+## Safe harbor
+
+We will not pursue legal action against researchers who make a good-faith effort to avoid privacy violations and service disruption, do not access another user's data, report findings promptly, and give us reasonable time to fix before public disclosure.
+
+## Security controls in this repository
+
+| Control | How it works |
+| --- | --- |
+| Signed writes | Commands are signed by the product key and checked by the front and writer. |
+| Grants and rules | Every operation is checked against the grant and the kind's declarations before anything is stored. |
+| Append-only record | Rows carry wall-key tags, version chains and sealed wall heads. |
+| Sensitive facts | Sensitive values are stored as ciphertext under per-value keys and erased by key destruction. |
+| Signing | Commits and tags use gitsign keyless X.509 signing; release artifacts use Cosign with SHA-512 and the public transparency log. |
+| Bills of materials | Release artifacts include CycloneDX SBOMs. |
+| Static and supply-chain checks | CodeQL, dependency review and OpenSSF Scorecard workflows run in GitHub Actions. |
+
+The fuller mapping to OpenSSF guidance, OSPS Baseline and planned improvements is in [docs/security.md](docs/security.md).
 
 ## Disclosure
 
-Maintainers coordinate disclosure through GitHub Security Advisories. Credit is offered unless the reporter requests anonymity.
+Maintainers coordinate disclosure through GitHub Security Advisories and publish a changelog entry when a fix is released. Please do not disclose details publicly before a fix and advisory are available.

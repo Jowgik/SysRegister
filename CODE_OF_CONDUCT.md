@@ -1,25 +1,30 @@
 # Code of Conduct
 
-Date: written 2026-12-24, last changed 2026-12-24.
-Summary: Expected behavior and private reporting for the SysRegister community.
-Why it exists: One community standard for contributors and maintainers.
+SysRegister is built by people with different backgrounds and levels of experience. We want the project to be a place where people can ask questions, disagree about design and contribute without harassment.
 
 ## Our standard
 
-We use the Contributor Covenant, version 2.1:
+We follow the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). In short:
 
-https://www.contributor-covenant.org/version/2/1/code_of_conduct/
-
-Contributors and maintainers treat each other with respect, welcome different experience levels, accept constructive feedback and avoid harassment, discriminatory language, personal attacks and publishing private information.
-
-## Enforcement
-
-Report conduct incidents privately through the repository maintainers using GitHub Security Advisories:
-
-https://github.com/Jowgik/SysRegister/security/advisories/new
-
-Maintainers review reports confidentially and may correct behavior, remove content, restrict participation or close contributions. Retaliation against a reporter is prohibited.
+- Treat other people with respect and assume good faith.
+- Welcome questions and different levels of experience.
+- Give and accept constructive feedback about code and ideas.
+- Do not harass, threaten, insult or discriminate against others.
+- Do not publish another person's private information without permission.
+- Do not use project spaces for spam, advertising or off-topic promotion.
 
 ## Scope
 
-This policy applies in repository issues, pull requests, discussions, reviews and other project spaces, and when an individual represents the project in public spaces.
+This policy applies in repository issues, pull requests, discussions, code reviews and other project spaces, and when someone represents the project in public.
+
+## Reporting and enforcement
+
+Report conduct problems privately to the maintainers through GitHub Security Advisories:
+
+https://github.com/Jowgik/SysRegister/security/advisories/new
+
+Please include what happened and where, with links or screenshots if they help. Reports are reviewed confidentially. Maintainers may correct behavior, remove content, restrict participation or close contributions when needed. Retaliation against someone who reports a problem is not allowed.
+
+## Attribution
+
+This code of conduct is adapted from the Contributor Covenant, version 2.1, available at https://www.contributor-covenant.org/version/2/1/code_of_conduct/.

@@ -1,71 +1,119 @@
 # Contributing to SysRegister
 
-Date: written 2026-12-24, last changed 2026-12-24.
-Summary: How to propose changes, sign commits, run checks, follow the branch model and license terms.
-Why it exists: One contributor guide for the public SysRegister repository.
+Thanks for your interest in SysRegister. Contributions of every size are welcome: bug reports, documentation fixes, SDK improvements, examples and carefully scoped engine changes.
 
-## Before you start
+SysRegister is a transactional record engine with a strict write path, so some changes need more care than others. Changes to schemas, grants, the writer, storage or the seal affect every product running on the engine. This guide explains how we work and what reviewers look for.
 
-Open an issue for a bug or design proposal before a large change. Security reports go through [SECURITY.md](SECURITY.md), never a public issue.
+## Quick links
 
-## Branch model
+| Resource | Where |
+| --- | --- |
+| Repository | https://github.com/Jowgik/SysRegister |
+| Documentation | https://docs.sysregister.com/ |
+| Connection guide | [CONNECT.md](CONNECT.md) |
+| Integration notes | [docs/integrate/getting-started.md](docs/integrate/getting-started.md) |
+| Security policy | [SECURITY.md](SECURITY.md) |
+| Support | [SUPPORT.md](SUPPORT.md) |
+| Governance | [GOVERNANCE.md](GOVERNANCE.md) |
+| Code of Conduct | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
+| Issues | https://github.com/Jowgik/SysRegister/issues |
 
-- `main` is the production and release history.
-- `development` is the integration branch for accepted changes.
-- `qa` is the release-candidate testing branch.
-- `stable-release` is the stable release line.
-- `nightly-release` is the nightly build line.
-- Feature branches use `feature/<name>` and branch from `development`.
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
-Open pull requests against `development`. Release promotion follows `development` to `qa`, `stable-release`, then `main`.
+## Ways to help
 
-## Commits and sign-off
+You do not need to write engine code to make a useful contribution.
 
-Every commit must be signed. Configure Git with the repository signing method:
+| Contribution | Examples |
+| --- | --- |
+| Report a bug | A failed build, a test that reproduces a refusal, or an incorrect answer from an SDK call. Include steps, versions and the exact output. |
+| Improve documentation | Correct an example, clarify a refusal code, or add a missing SDK or MCP walkthrough. |
+| Improve SDKs and MCP | TypeScript or Python client fixes, MCP tool descriptions, error decoding, examples. |
+| Add examples | Small applications that show a real use of kinds, rules, grants or history. |
+| Review changes | Reproduce bugs, read pull requests and comment on edge cases. |
+| Improve the engine | Changes under `crates/` and `tests/` that keep the write path typed, deterministic and sealed. |
+
+For larger engine changes or new features, open an issue first so the API and storage impact can be discussed before code is written. Security reports should follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
+
+## License and sign-off
+
+SysRegister uses a split license as described in [LICENSING.md](LICENSING.md). Engine code, tests and engine documentation under `crates/`, `tests/`, `docs/` and `engine/` use FSL-1.1-Apache-2.0. The SDKs, contract snapshots, examples and public integration notes use Apache-2.0. By contributing, you agree that your changes are provided under the license covering the files you modify.
+
+We require a Developer Certificate of Origin sign-off on every commit. Signing off means you wrote the change or have the right to submit it under the project license. Add it with `git commit -s`:
 
 ```sh
-git config --global gpg.x509.program gitsign
-git config --global gpg.format x509
-git config --global commit.gpgsign true
-git config --global tag.gpgsign true
+git commit -s -m "scope: short summary"
 ```
 
-Add the Developer Certificate of Origin sign-off to every commit:
+The sign-off uses your Git author name and email. Signed-off commits are checked on pull requests.
+
+## Development setup
+
+The engine is a Rust workspace. The repository pins the Rust toolchain in `rust-toolchain.toml`; PostgreSQL 17.11 is required for the full test suite and integration harnesses.
 
 ```sh
-git commit -s -m "scope: concise change"
-```
-
-The sign-off certifies the Developer Certificate of Origin 1.1: https://developercertificate.org/
-
-## Checks
-
-Run the checks for the area you change:
-
-```sh
+git clone https://github.com/Jowgik/SysRegister.git
+cd SysRegister
 cargo build --locked
+```
+
+For focused work, run the package or test binary you are changing rather than the whole workspace. Before opening a pull request, run the checks that cover your change:
+
+```sh
 cargo test --locked --workspace
 ```
 
-For TypeScript SDK changes:
+TypeScript SDK changes:
 
 ```sh
-npm ci
+cd js
+npm ci --engine-strict
 npm test
 ```
 
-For Python SDK changes:
+Python SDK changes:
 
 ```sh
+cd python
 python -m pytest
 ```
 
-For MCP changes run the MCP package test command in the source package. New behavior needs a test. Do not remove existing checks.
+MCP changes live in the engine release tree; run that package's test command before changing tool behavior.
 
-## Licensing
+Some tests need PostgreSQL, MinIO and the signed front stack. Those are started by the repository's test harness on a build machine. If you are changing a test that needs that stack, describe the environment in the pull request and include the output of the relevant check.
 
-By contributing, you agree that your contribution is licensed under the license that covers the path you changed, as mapped in [LICENSING.md](LICENSING.md). The engine core uses FSL-1.1-Apache-2.0. The SDKs, contract and examples use Apache-2.0.
+## Branches and pull requests
+
+The branch model separates integration, testing and release lines:
+
+| Branch | Purpose |
+| --- | --- |
+| `main` | Current production and public release history |
+| `development` | Integration line for accepted changes |
+| `qa` | Release-candidate verification |
+| `stable-release` | Stable release maintenance |
+| `nightly-release` | Nightly build line |
+| `feature/<name>` | Focused work branched from `development` |
+
+Open normal pull requests against `development`. Release promotion moves changes from `development` to `qa`, then `stable-release` and `main`. Security fixes can branch from the affected release line and are merged back into `development` and `main` after review.
+
+A useful pull request explains the problem, the shape of the change and the checks that ran. Keep unrelated refactors out of the same change. If compatibility or stored format changes, say so explicitly and link the design or migration notes.
+
+## Code expectations
+
+The engine favors explicit, typed Rust over convenience shortcuts. Reviewers look for:
+
+- Results and typed failures instead of panics or silent defaults.
+- One owner for each value or rule rather than repeated constants and duplicate code paths.
+- Exhaustive matches on closed sets of cases.
+- Tests for new behavior and regression tests for bugs.
+- Append-only records and migrations that keep earlier data readable.
+- No credentials, customer data or private keys in commits or test fixtures.
+
+For SDKs and documentation, the same ideas apply in smaller form: typed errors, clear examples and no hidden fallbacks.
 
 ## Review
 
-Maintainers review correctness, compatibility, tests, security implications and license headers. A change lands only after required checks respond and the branch protection requirements are met.
+Maintainers review correctness, compatibility, tests, security and license implications. A pull request lands after required checks pass and review comments are resolved. For engine changes we may ask for a narrower change or an additional test before merging.
+
+Thank you for helping make SysRegister safer and easier to use.

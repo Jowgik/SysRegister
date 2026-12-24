@@ -1,16 +1,19 @@
 # Connect an application or agent to SysRegister
 
-Date: written 2026-12-24, last changed 2026-12-24.
-Summary: Install the TypeScript SDK, Python SDK or local MCP server and make the first signed request.
-Why it exists: One connection guide adapted from common agent-database onboarding patterns.
+This guide installs the TypeScript SDK, the Python SDK or the local MCP server and makes a first signed request. All three clients talk to the same front server and use a product URL with a secret key.
 
-## Prerequisites
+## Before you start
 
-- A SysRegister product ID and secret key from https://console.sysregister.com
-- A hosted product URL, or a local engine deployment for development
-- Node 22.22.0 and npm 10.9.4 for TypeScript and MCP
-- Python 3.11 or later for the Python SDK
-- Published package versions: `@sysregister/sdk` 0.1.2, `@sysregister/mcp` 0.1.2 and `sysregister` 0.1.2
+You need:
+
+- A product ID and secret key from [console.sysregister.com](https://console.sysregister.com).
+- The hosted URL for that product, or a local engine deployment while developing.
+- Node 22.22.0 and npm 10.9.4 for the TypeScript SDK and MCP package.
+- Python 3.11 or newer for the Python SDK.
+
+Published versions on 2026-12-24 are `@sysregister/sdk` 0.1.2, `@sysregister/mcp` 0.1.2 and `sysregister` 0.1.2.
+
+Keep the secret key in the environment. Do not put it in a browser, mobile app, client bundle or commit.
 
 ## TypeScript SDK
 
@@ -19,6 +22,7 @@ npm install @sysregister/sdk
 ```
 
 ```ts
+import { readFileSync } from "node:fs";
 import { sreg } from "@sysregister/sdk";
 
 const db = sreg({
@@ -26,10 +30,12 @@ const db = sreg({
   secretKey: process.env.SREG_SECRET_KEY!,
 });
 
-await db.kind("Note").start({ status: "draft" });
+await db.deploy(readFileSync("definitions.json", "utf8"), "sandbox");
+const note = await db.kind("Note").start({ status: "draft" });
+console.log(note);
 ```
 
-The SDK creates keys locally, signs each request as an Ed25519 claim and returns typed refusal errors.
+The client holds the key locally, signs each request as an Ed25519 claim and returns typed refusal errors. Full API coverage is documented at [docs.sysregister.com/pages/sdk-typescript.html](https://docs.sysregister.com/pages/sdk-typescript.html).
 
 ## Python SDK
 
@@ -46,28 +52,48 @@ db = sysregister.sreg(
     secret_key=os.environ["SREG_SECRET_KEY"],
 )
 
-db.kind("Note").start({"status": "draft"})
+db.deploy(open("definitions.json", encoding="utf-8").read(), "sandbox")
+note = db.kind("Note").start({"status": "draft"})
+print(note)
 ```
+
+See [docs.sysregister.com/pages/sdk-python.html](https://docs.sysregister.com/pages/sdk-python.html) for the Python calls and errors.
 
 ## Local MCP server
 
-The local MCP package runs over stdio and exposes the same tool names and inputs as the future hosted MCP endpoint. It uses the TypeScript SDK and the developer's key.
+`@sysregister/mcp` runs a local MCP server over stdio and exposes SysRegister tools to an AI coding agent. It uses the TypeScript SDK and your developer key.
 
 ```sh
 npm install -g @sysregister/mcp
 sreg-mcp
 ```
 
-Configure your MCP client to run `sreg-mcp` with the product URL and secret key in the environment. Supported tools cover contract reading, definitions, deploys, acts, reads and refusals.
+A typical MCP client configuration:
+
+```json
+{
+  "mcpServers": {
+    "sysregister": {
+      "command": "sreg-mcp",
+      "env": {
+        "SREG_URL": "https://<product-id>.sysregister.com",
+        "SREG_SECRET_KEY": "sreg_secret_..."
+      }
+    }
+  }
+}
+```
+
+The server reads both settings once at start. Supported tools cover contract reading, definitions, deploys, acts, reads and refusals. See [docs/integrate/mcp.md](docs/integrate/mcp.md) for details.
 
 ## Hosted MCP
 
-`https://mcp.sysregister.com/mcp` is the planned streamable HTTP MCP endpoint with OAuth 2.1 authorization, server-held developer key, audit logging and rate limits. Hosted implementation stays private; local stdio is available now.
+`https://mcp.sysregister.com/mcp` is the planned hosted streamable HTTP endpoint with OAuth 2.1 authorization, a server-held developer key, audit logging and rate limits. The hosted implementation stays private. Local stdio MCP is available now.
 
 ## Contract and routes
 
-The wire contract in this repository is `spec/contract.json`. The live product contract is `GET /v1/contract`. Every SDK call maps to a front route and keeps grant and rule checks in the engine.
+The contract snapshot in this repository is `spec/contract.json`. A live product serves its contract at `GET /v1/contract`. Every SDK call maps to a front route, and grants, rules and limits stay enforced inside the engine.
 
-## Response conventions
+## Responses and refusals
 
-An applied act returns its outcome and stored ids. A refused act returns a refusal code with a transaction and agent context; the act moves nothing and is recorded as a refusal. Sensitive facts are encrypted and omitted from logs.
+An applied act returns its outcome and stored identifiers. A refused act returns a refusal code with transaction and agent context; it moves no state and is recorded as a refusal. Sensitive fact values are encrypted and omitted from logs.
