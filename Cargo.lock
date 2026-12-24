@@ -500,7 +500,7 @@ name = "base"
 version = "0.0.0"
 dependencies = [
  "ban",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "support",
  "uuid",
 ]
@@ -944,7 +944,7 @@ dependencies = [
  "sealer",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "sqlx",
  "store",
  "support",
@@ -2265,7 +2265,7 @@ dependencies = [
  "sealer",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "sqlx",
  "store",
  "support",
@@ -2590,7 +2590,7 @@ dependencies = [
  "node",
  "record",
  "sea-query",
- "sha2 0.10.9",
+ "sha2 0.11.1",
  "sqlx",
  "support",
  "transaction",
