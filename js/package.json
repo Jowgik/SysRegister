@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "22.10.2",
-    "typescript": "5.7.2"
+    "typescript": "7.1.2"
   },
   "dependencies": {
     "@noble/curves": "1.9.7",
