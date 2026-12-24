@@ -19,7 +19,7 @@ sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-toki
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 sha2 = "=0.10.9"
 hmac = "=0.12.1"
-ed25519-dalek = "=2.1.1"
+ed25519-dalek = "=3.0.0"
 zeroize = "=1.9.1"
 aws-sdk-s3 = { version = "=1.159.0", default-features = false, features = ["behavior-version-latest", "http-1x", "rt-tokio"] }
 aws-sdk-ec2 = { version = "=1.281.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
