@@ -6,7 +6,7 @@ Why it exists: One MCP guide for the public repository.
 
 ## Local stdio server
 
-Package: `@sysregister/mcp` 0.1.1. Entry point: `sreg-mcp`. Transport: stdio. Configuration: product URL and secret key through environment variables. The server depends on `@sysregister/sdk` 0.1.1 and uses the same front routes as the SDK.
+Package: `@sysregister/mcp` 0.1.2. Entry point: `sreg-mcp`. Transport: stdio. Configuration: product URL and secret key through environment variables. The server depends on `@sysregister/sdk` 0.1.2 and uses the same front routes as the SDK.
 
 ## Hosted streamable HTTP server
 

@@ -10,6 +10,7 @@ Why it exists: One connection guide adapted from common agent-database onboardin
 - A hosted product URL, or a local engine deployment for development
 - Node 22.22.0 and npm 10.9.4 for TypeScript and MCP
 - Python 3.11 or later for the Python SDK
+- Published package versions: `@sysregister/sdk` 0.1.2, `@sysregister/mcp` 0.1.2 and `sysregister` 0.1.2
 
 ## TypeScript SDK
 

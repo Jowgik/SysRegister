@@ -6,8 +6,6 @@ The Python client for SysRegister, the enforced system of record. Python 3.11 or
 pip install sysregister
 ```
 
-The package is not published yet; the command above is the one it will take.
-
 ```python
 import os
 import sysregister

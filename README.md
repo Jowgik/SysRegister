@@ -3,18 +3,18 @@
 ![License: FSL-1.1-Apache-2.0](https://img.shields.io/badge/license-FSL--1.1--Apache--2.0-blue)
 ![SDK License: Apache-2.0](https://img.shields.io/badge/SDK%20license-Apache--2.0-green)
 ![Rust 1.99.1](https://img.shields.io/badge/Rust-1.99.1-orange)
-![TypeScript SDK 0.1.1](https://img.shields.io/badge/TypeScript%20SDK-0.1.1-3178C6)
+![TypeScript SDK 0.1.2](https://img.shields.io/badge/TypeScript%20SDK-0.1.2-3178C6)
 ![npm @sysregister/sdk](https://img.shields.io/npm/v/@sysregister/sdk?label=%40sysregister%2Fsdk)
-![Python SDK 0.1.1](https://img.shields.io/badge/Python%20SDK-0.1.1-3776AB)
+![Python SDK 0.1.2](https://img.shields.io/badge/Python%20SDK-0.1.2-3776AB)
 ![PyPI sysregister](https://img.shields.io/pypi/v/sysregister?label=sysregister)
-![MCP 0.1.1](https://img.shields.io/badge/MCP-0.1.1-purple)
+![MCP 0.1.2](https://img.shields.io/badge/MCP-0.1.2-purple)
 ![npm @sysregister/mcp](https://img.shields.io/npm/v/@sysregister/mcp?label=%40sysregister%2Fmcp)
 ![Contract v24](https://img.shields.io/badge/contract-v24-green)
 ![CI](https://github.com/Jowgik/SysRegister/actions/workflows/codeql.yml/badge.svg)
 ![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Jowgik/SysRegister/badge)
 ![Security Policy](https://img.shields.io/badge/security-policy-green)
 ![Docs](https://img.shields.io/badge/docs-docs.sysregister.com-blue)
-![GitHub stars](https://img.shields.io/github/stars/Jowgik/sysregister?style=social)
+![GitHub stars](https://img.shields.io/github/stars/Jowgik/SysRegister?style=social)
 
 **The enforced system of record.**
 
@@ -97,7 +97,7 @@ db.kind("Note").start({"status": "draft"})      # applied
 db.kind("Note").start({"status": "not-a-draft"}) # refused with a code
 ```
 
-The SDK packages are in this repository under `js/` and `python/`; they are not yet published to npm or PyPI.
+The SDK packages are published at version 0.1.2: `@sysregister/sdk` and `@sysregister/mcp` on npm, and `sysregister` on PyPI. This repository also carries their source snapshots under `js/` and `python/`.
 
 ## What is in this repository
 

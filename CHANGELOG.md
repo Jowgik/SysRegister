@@ -9,6 +9,11 @@ Why it exists: One human-readable history for versions and compatibility.
 - Repository documentation expansion: contributor, security, conduct, support, governance, licensing, connection, integration and release guides.
 - OpenSSF-aligned security and supply-chain workflows.
 
+## 0.1.2
+
+- Published TypeScript SDK `@sysregister/sdk` 0.1.2 on npm, Python SDK `sysregister` 0.1.2 on PyPI and local MCP server `@sysregister/mcp` 0.1.2 on npm.
+- Package descriptions use product copy; the Python wheel includes the README long description.
+
 ## 0.1.1
 
 - TypeScript SDK `@sysregister/sdk` 0.1.1.

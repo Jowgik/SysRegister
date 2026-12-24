@@ -6,8 +6,6 @@ The TypeScript client for SysRegister, the enforced system of record.
 npm install @sysregister/sdk
 ```
 
-The package is not published yet; the command above is the one it will take.
-
 ```ts
 import { sreg } from "@sysregister/sdk";
 

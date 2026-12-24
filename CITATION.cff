@@ -4,7 +4,7 @@ title: "SysRegister"
 type: software
 authors:
   - name: "Jowgik, Inc."
-version: "0.1.1"
+version: "0.1.2"
 license: "LicenseRef-FSL-1.1-Apache-2.0"
 repository-code: "https://github.com/Jowgik/SysRegister"
 url: "https://sysregister.com"
