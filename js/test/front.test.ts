@@ -30,11 +30,9 @@ import {
   BodyOperationNotOne,
   emptyBody,
   Json,
-  KIND,
   SregRefusal,
   SregTransportError,
   MemberBody,
-  ORGANIZATION,
   OriginKey,
   parseJson,
   PROOF_HEADER,
@@ -172,21 +170,114 @@ test("the types follow the contract: the front's version, routes, bodies, header
   const newKey: NewKeyBody = { developer: "id", environment: "sandbox", second_factor: factor };
   const endKey: EndKeyBody = { developer: "id" };
   const deleteProduct: DeleteBody = { developer: "id" };
-  const bodies = new Map<string, object>([
+  const bodies = new Map<string, object | string>([
     ["/v1/walls", { ...foundation }],
     ["/v1/walls/{wall}/founding", { ...founding }],
-    ["/v1/walls/{wall}/acts", { ...factored, body: "text", hash: "base64", proof }],
-    ["/v1/walls/{wall}/reads", { ...read }],
-    ["/v1/walls/{wall}/deploy", { ...deploy }],
+    ["/v1/products/{product}/walls/{wall}/acts", { ...factored, body: "text", hash: "base64", proof }],
+    ["/v1/products/{product}/walls/{wall}/reads", { ...read }],
+    ["/v1/products/{product}/walls/{wall}/deploy", { ...deploy }],
     ["/v1/platform/developer", { ...start }],
     ["/v1/platform/products", { ...product }],
     ["/v1/platform/products/{product}/members", { ...member }],
-    ["/v1/walls/{wall}/acts/named", { ...namedAct }],
-    ["/v1/walls/{wall}/units/{unit}/named", { ...namedRead }],
+    ["/v1/products/{product}/walls/{wall}/acts/named", { ...namedAct }],
+    ["/v1/products/{product}/walls/{wall}/units/{unit}/named", { ...namedRead }],
     ["/v1/platform/products/{product}/live", { ...live }],
     ["/v1/platform/products/{product}/keys", { ...newKey }],
     ["/v1/platform/products/{product}/keys/{key}/end", { ...endKey }],
     ["/v1/platform/products/{product}/delete", { ...deleteProduct }],
+    ["/v1/products/{product}/walls/{wall}/webhooks", {"url": "value"}],
+    ["/v1/products/{product}/walls/{wall}/webhooks/{endpoint}/enable", {}],
+    ["/v1/products/{product}/walls/{wall}/readiness-runs", {"suiteExit": "value", "version": "value"}],
+    ["/v1/products/{product}/walls/{wall}/exports", {}],
+    ["/v1/products/{product}/walls/{wall}/verify", {"id": "value", "kind": "value"}],
+    ["/v1/platform/organizations/{organization}/developers", {"account": "value", "developer": "value"}],
+    ["/v1/platform/products/{product}/rename", {"developer": "value", "name": "value"}],
+    ["/v1/platform/products/{product}/stop", {"developer": "value"}],
+    ["/v1/platform/products/{product}/restore", {"developer": "value"}],
+    ["/v1/platform/products/{product}/admin/stop", {"reason": "value"}],
+    ["/v1/platform/products/{product}/admin/restore", {"reason": "value"}],
+    ["/v1/platform/products/{product}/members/{member}/remove", {"developer": "value"}],
+    ["/v1/products/{product}/walls/{wall}/token-keys", {"issuerFact": "value", "issuers": [{"audience": "value", "discovery": "value", "issuer": "value"}], "kind": "value", "moreRoles": ["value"], "origins": ["value"], "role": "value", "subjectFact": "value", "tokenFact": "value"}],
+    ["/v1/products/{product}/walls/{wall}/token-keys/{publishable}/settings", {"issuerFact": "value", "issuers": [{"audience": "value", "discovery": "value", "issuer": "value"}], "kind": "value", "moreRoles": ["value"], "origins": ["value"], "role": "value", "subjectFact": "value", "tokenFact": "value"}],
+    ["/v1/products/{product}/walls/{wall}/sign-in", {"public": "value", "publishable": "value", "token": "value"}],
+    ["/v1/products/{product}/walls/{wall}/graph", "value"],
+  ]);
+  const headers = new Map<string, string[]>([
+    ["POST /v1/walls", ["jowgik-proof"]],
+    ["POST /v1/walls/{wall}/founding", ["jowgik-proof"]],
+    ["POST /v1/products/{product}/walls/{wall}/acts", ["x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/reads", ["x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/outcomes/{transaction}", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/replay", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/deploy", ["x-sreg-product"]],
+    ["POST /v1/platform/developer", ["jowgik-proof"]],
+    ["POST /v1/platform/products", ["jowgik-proof"]],
+    ["GET /v1/platform/products", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/members", ["jowgik-proof"]],
+    ["POST /v1/products/{product}/walls/{wall}/acts/named", ["x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/units/{unit}/named", ["x-sreg-product"]],
+    ["POST /v1/platform/products/{product}/live", ["jowgik-proof"]],
+    ["GET /v1/products/{product}/walls/{wall}/nodes/{node}/members", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/count", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/versions", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/kinds", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/heads/{number}", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/kinds/{kind}/declaring", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/keys/{key}/place", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/keys", ["jowgik-proof"]],
+    ["GET /v1/platform/products/{product}/keys", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/keys/{key}/end", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/delete", ["jowgik-proof"]],
+    ["GET /v1/products/{product}/walls/{wall}/usage", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/acts", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/acts/count", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/webhooks", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/webhooks", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/webhooks/{endpoint}/enable", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/readiness-runs", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/readiness-runs", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/exports", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/exports/{through}", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/verify", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/deploys", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/telemetry", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/platform/telemetry", ["jowgik-proof"]],
+    ["POST /v1/platform/organizations/{organization}/developers", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/rename", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/stop", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/restore", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/admin/stop", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/admin/restore", ["jowgik-proof"]],
+    ["POST /v1/platform/products/{product}/members/{member}/remove", ["jowgik-proof"]],
+    ["GET /v1/products/{product}/walls/{wall}/agents/{agent}/keys", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/nodes", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/grants", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/kinds/{kind}/versions", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/platform/operations", ["jowgik-proof"]],
+    ["POST /v1/products/{product}/walls/{wall}/token-keys", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/token-keys", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/token-keys/{publishable}/settings", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/statement", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/as-of", ["jowgik-proof", "x-sreg-product"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/dated", ["jowgik-proof", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/sign-in", ["origin", "x-sreg-product"]],
+    ["POST /v1/products/{product}/walls/{wall}/graph", ["jowgik-proof", "x-sreg-product"]],
+  ]);
+  const queries = new Map<string, string[]>([
+    ["GET /v1/platform/products", ["organization"]],
+    ["GET /v1/products/{product}/walls/{wall}/units", ["after", "kind", "limit"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/count", ["kind"]],
+    ["GET /v1/products/{product}/walls/{wall}/acts", ["after", "agent", "code", "from", "limit", "to"]],
+    ["GET /v1/products/{product}/walls/{wall}/acts/count", ["from", "to"]],
+    ["GET /v1/products/{product}/walls/{wall}/exports/{through}", ["format"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/nodes", ["after", "limit"]],
+    ["GET /v1/products/{product}/walls/{wall}/grants", ["after", "limit"]],
+    ["GET /v1/products/{product}/walls/{wall}/kinds/{kind}/versions", ["after", "limit"]],
+    ["GET /v1/platform/operations", ["after", "from", "limit", "to"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/statement", ["from", "measure", "to"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/as-of", ["at"]],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/dated", ["date"]],
   ]);
   for (const each of held) {
     const method = each.text("method");
@@ -194,15 +285,21 @@ test("the types follow the contract: the front's version, routes, bodies, header
     const declared = bodies.get(path);
     if (method === "POST") {
       assert.notEqual(declared, undefined, `the SDK declares the body of ${method} ${path}`);
-      assert.deepEqual(sorted(schemaPaths(each.object("body").toJson(), "")), sorted(paths(declared === undefined ? null : declared, "")), `the body of ${method} ${path}`);
+      const body = objectOf(each.toJson())["body"];
+      if (body === undefined) { throw new Error(`route ${method} ${path} has no body schema`); }
+      if (typeof body === "string") {
+        assert.equal(typeof declared, "string", `the body of ${method} ${path} is an untyped description`);
+      } else {
+        assert.deepEqual(sorted(schemaPaths(body, "")), sorted(paths(declared === undefined ? null : declared, "")), `the body of ${method} ${path}`);
+      }
     } else {
       assert.equal(each.has("body"), false, `${method} ${path} takes no body`);
     }
     if (each.has("header")) {
-      assert.deepEqual(each.object("header").names(), [PROOF_HEADER], `the header of ${method} ${path}`);
+      assert.deepEqual(each.object("header").names(), headers.get(`${method} ${path}`), `the header of ${method} ${path}`);
     }
     if (each.has("query")) {
-      assert.deepEqual(each.object("query").names(), [path === "/v1/walls/{wall}/units" ? KIND : ORGANIZATION], `the query of ${method} ${path}`);
+      assert.deepEqual(each.object("query").names(), queries.get(`${method} ${path}`), `the query of ${method} ${path}`);
     }
   }
   assert.deepEqual(sorted(schemaPaths(contract.proof, "")), sorted(Object.keys(proof)), "the proof a read carries");
@@ -274,10 +371,10 @@ test("a signature made by another secret under the wall's key id is refused JG41
     ...emptyContent(reason),
     starts: [{ unit: issueId(), sides: closed, kind: { name: AGENT.name, version: AGENT.version }, stateAttribute: STATE, facts: [{ attribute: STATE, value: value.text("active"), stance: "assert" as const }] }],
   });
-  const own = await f.act(wall.id, signCommand(new Signer(file.key, place), content("a start by the wall's key")));
+  const own = await f.act(wall.id, signCommand(new Signer(file.key, place), content("a start by the wall's key"), {}));
   assert.equal(own.transaction.length, 36);
   const forged = new Signer(await OriginKey.generate(), place);
-  wanted(await refusedBy(f.act(wall.id, signCommand(forged, content("a forged start")))), "JG411", 403, "unproven");
+  wanted(await refusedBy(f.act(wall.id, signCommand(forged, content("a forged start"), {}))), "JG411", 403, "unproven");
   wanted(await refusedBy(f.readFacts(forged, issueId())), "JG411", 403, "front");
 });
 
@@ -287,7 +384,7 @@ test("a claim for another wall is refused JG416 by the front, and an act on a wa
   const second = await foundWall(f, "sandbox", "second");
   const file = readKeyFile(second.path);
   const signer = new Signer(file.key, file.placeOn(second.wall.id));
-  const command = signCommand(signer, { ...emptyContent("a measure of wall B"), declarations: [{ case: "measure", measure: issueId() }] });
+  const command = signCommand(signer, { ...emptyContent("a measure of wall B"), declarations: [{ case: "measure", measure: issueId() }] }, {});
   wanted(await refusedBy(f.act(first.wall.id, command)), "JG416", 403, "front");
   assert.equal((await f.act(second.wall.id, command)).transaction.length, 36, "the same claim posted to its own wall is applied");
   wanted(await refusedBy(f.act(issueId(), command)), "JG1505", 404, "front");
@@ -375,18 +472,18 @@ test("a developer's JSON body is an act: a fact declared, a unit started, a fact
   const declared = await f.actBody(signer, {
     ...emptyBody("declares a note"),
     declarations: [{ fact: { attribute: note, required: false, limits: { type: "text", shortest: 0, longest: 100, format: ["digit", "letter", "space", "punctuation"], choices: "any" } } }, { measure: issueId() }],
-  });
+  }, {});
   assert.equal((await wall.outcome(declared.transaction)).outcome, "applied");
-  const started = await f.actBody(signer, { ...emptyBody("starts an agent"), starts: [{ kind: "Agent", version: 1, facts: [{ attribute: STATE, value: { type: "text", value: "active" }, stance: "assert" }] }] });
+  const started = await f.actBody(signer, { ...emptyBody("starts an agent"), starts: [{ kind: "Agent", version: 1, facts: [{ attribute: STATE, value: { type: "text", value: "active" }, stance: "assert" }] }] }, {});
   const units = await f.unitsOf(signer, "Agent");
   const mine = units.units.find((each) => each.transaction === started.transaction);
   assert.ok(mine !== undefined, "the unit the body started is listed under its kind");
   // The Agent kind describes no note: the engine's own check refuses the fact, by the body path as by the binary one, and records it.
-  const refused = await refusedBy(f.actBody(signer, { ...emptyBody("states a note"), changes: [{ target: { unit: mine.unit }, facts: [{ attribute: note, value: { type: "text", value: "hello" }, stance: "assert" }] }] }));
+  const refused = await refusedBy(f.actBody(signer, { ...emptyBody("states a note"), changes: [{ target: { unit: mine.unit }, facts: [{ attribute: note, value: { type: "text", value: "hello" }, stance: "assert" }] }] }, {}));
   wanted(refused, "JG1205", 409, "refused");
   assert.equal((await wall.current(mine.unit, note)), null, "a refused fact is read nowhere");
   assert.equal((await f.unitVersions(signer, mine.unit)).versions.length, 1, "the refused act made no version");
-  await assert.rejects(() => f.actBody(signer, emptyBody("no operation")), BodyOperationNotOne);
+  await assert.rejects(() => f.actBody(signer, emptyBody("no operation"), {}), BodyOperationNotOne);
 });
 
 test("a read signed for one kind's name is no read of another", async () => {
@@ -644,30 +741,69 @@ class Watched extends Fields {
 test("the answers follow the contract: each read route's answer, written from the front's own schema, is read by the SDK field for field", async () => {
   const contract = await front().contract();
   const readers = new Map<string, (fields: Fields, schema: Json) => object>([
-    ["GET /v1/walls/{wall}/nodes/{node}/members", nodeMembersOf],
-    ["GET /v1/walls/{wall}/units", kindUnitsOf],
-    ["GET /v1/walls/{wall}/units/{unit}/versions", unitVersionsOf],
-    ["GET /v1/walls/{wall}/kinds", organizationKindsOf],
-    ["GET /v1/walls/{wall}/heads/{number}", signedHeadOf],
-    ["GET /v1/walls/{wall}/kinds/{kind}/declaring", kindDeclaringOf],
-    ["POST /v1/walls/{wall}/deploy", (fields, schema) => readAnswer(fields, schema)],
-    ["POST /v1/walls/{wall}/acts/named", (fields, schema) => readAnswer(fields, schema)],
-    ["POST /v1/walls/{wall}/units/{unit}/named", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/deploy", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/acts/named", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/units/{unit}/named", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/nodes/{node}/members", nodeMembersOf],
+    ["GET /v1/products/{product}/walls/{wall}/units", kindUnitsOf],
+    ["GET /v1/products/{product}/walls/{wall}/units/count", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/versions", unitVersionsOf],
+    ["GET /v1/products/{product}/walls/{wall}/kinds", organizationKindsOf],
+    ["GET /v1/products/{product}/walls/{wall}/heads/{number}", signedHeadOf],
+    ["GET /v1/products/{product}/walls/{wall}/kinds/{kind}/declaring", kindDeclaringOf],
     ["GET /v1/keys/{key}/place", (fields, schema) => readAnswer(fields, schema)],
     ["POST /v1/platform/products/{product}/keys", (fields, schema) => readAnswer(fields, schema)],
     ["GET /v1/platform/products/{product}/keys", (fields, schema) => readAnswer(fields, schema)],
     ["POST /v1/platform/products/{product}/keys/{key}/end", (fields, schema) => readAnswer(fields, schema)],
     ["POST /v1/platform/products/{product}/delete", (fields, schema) => readAnswer(fields, schema)],
-    ["GET /v1/walls/{wall}/usage", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/usage", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/acts", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/acts/count", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/webhooks", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/webhooks", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/webhooks/{endpoint}/enable", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/readiness-runs", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/readiness-runs", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/exports", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/exports/{through}", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/verify", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/deploys", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/telemetry", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/platform/telemetry", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/organizations/{organization}/developers", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/rename", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/stop", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/restore", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/admin/stop", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/admin/restore", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/platform/products/{product}/members/{member}/remove", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/agents/{agent}/keys", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/token-keys", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/token-keys", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/token-keys/{publishable}/settings", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/statement", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/as-of", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/dated", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/sign-in", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/graph", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/platform/operations", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/grants", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/kinds/{kind}/versions", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/outcomes/{transaction}", (fields, schema) => readAnswer(fields, schema)],
+    ["GET /v1/products/{product}/walls/{wall}/units/{unit}/nodes", (fields, schema) => readAnswer(fields, schema)],
   ]);
   const answering = contract.routes.map((each) => new Fields("a route of the contract", each)).filter((each) => each.has("answer"));
   const named = answering.map((each) => `${each.text("method")} ${each.text("path")}`);
-  assert.deepEqual(sorted(named), sorted([...readers.keys()]), "the routes that show an answer are the fifteen the SDK reads");
+  assert.deepEqual(sorted(named), sorted([...readers.keys()]), "the routes that show an answer are the fifty the SDK reads");
   for (const each of answering) {
     const key = `${each.text("method")} ${each.text("path")}`;
     const reader = readers.get(key);
     assert.notEqual(reader, undefined, key);
-    const schema = each.object("answer").toJson();
+    const schema = objectOf(each.toJson())["answer"];
+    if (schema === undefined) { throw new Error(`route ${key} has no answer schema`); }
+    if (typeof schema === "string") {
+      continue;
+    }
     const seen = new Set<string>();
     if (reader !== undefined) {
       reader(new Watched(each.text("path"), sampleOf(schema), seen, ""), schema);
@@ -682,8 +818,8 @@ test("a head is read by a signed read of its number: a number nobody signed is J
   const second = await foundWall(f, "sandbox", "heads-other");
   const file = readKeyFile(first.path);
   const signer = new Signer(file.key, file.placeOn(first.wall.id));
-  // No sealer runs beside this front, so no commit of the wall has a signed head: the proof is proven first, then the store is asked.
-  wanted(await refusedBy(f.head(signer, 1n)), "JG1531", 404, "front");
+  // The stack sealer signs founding head 1; head 2 is never signed, so the proof is proven first, then the store is asked.
+  wanted(await refusedBy(f.head(signer, 2n)), "JG1531", 404, "front");
   wanted(await refusedBy(f.head(signer, 9_223_372_036_854_775_807n)), "JG1531", 404, "front");
   wanted(await refusedBy(f.head(signer, 0n)), "JG1530", 400, "front");
   wanted(await refusedBy(f.head(signer, -1n)), "JG1530", 400, "front");
@@ -699,7 +835,7 @@ test("a head is read by a signed read of its number: a number nobody signed is J
   };
   assert.deepEqual(await sent("1", readNumberedHash(Asked.Heads, first.wall.id, 2n)), { code: "JG411", status: 403 });
   assert.deepEqual(await sent("1", readHash(Asked.Heads, first.wall.id)), { code: "JG411", status: 403 });
-  assert.deepEqual(await sent("1", readNumberedHash(Asked.Heads, first.wall.id, 1n)), { code: "JG1531", status: 404 });
+  assert.deepEqual(await sent("2", readNumberedHash(Asked.Heads, first.wall.id, 2n)), { code: "JG1531", status: 404 });
   for (const written of ["one", "1.5", "9223372036854775808"]) {
     assert.deepEqual(await sent(written, readHash(Asked.Heads, first.wall.id)), { code: "JG1530", status: 400 }, written);
   }

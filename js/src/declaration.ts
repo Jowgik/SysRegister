@@ -4,23 +4,13 @@
 // Whether the limits are the limits of the type is the engine's check (`LimitsReversed`, `LimitOutOfType` and the others).
 
 import { Put } from "./bytes.js";
+import { TextClass } from "./definition_words.js";
 import { factTypeNumber, value } from "./fact.js";
 import { Id } from "./id.js";
 import { field, Field } from "./leaf.js";
 import { utf8 } from "./octets.js";
 
-/** A class of characters a text format admits, each by its bit (`Class`). */
-export enum TextClass {
-  Digit = 1,
-  Letter = 2,
-  Space = 4,
-  Punctuation = 8,
-  LineBreak = 16,
-  Tab = 32,
-  Symbol = 64,
-  Mark = 128,
-  UnicodePunctuation = 256,
-}
+export { TextClass };
 
 /** The values a yes or no fact allows: no, yes, or either. */
 export type Allowed = "no" | "yes" | "either";

@@ -94,6 +94,11 @@ def from_base64(text: str) -> bytes:
         raise Base64Malformed(text) from failure
 
 
+def to_base64url_unpadded(content: bytes) -> str:
+    """Base64url without padding, as the nonce of an app user's sign-in is written."""
+    return base64.urlsafe_b64encode(content).decode("ascii").rstrip("=")
+
+
 def from_base64url_unpadded(text: str) -> bytes:
     """Bytes from base64url without padding (the secret key's text); anything else is refused."""
     alphabet = _BASE64_ALPHABET - {"+", "/"} | {"-", "_"}

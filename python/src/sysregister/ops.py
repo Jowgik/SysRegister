@@ -10,6 +10,7 @@ import json
 from dataclasses import dataclass
 from typing import Literal
 
+from . import _sizes
 from .errors import WireError
 from .fields import Fields
 from .ids import Id, parse_id
@@ -19,7 +20,7 @@ from .wire import query_value
 VerifySubject = Literal["record", "act"]
 """What `POST /v1/walls/{wall}/verify` checks (crates/serve/src/ops.rs `verify_add`)."""
 
-HEAD_BYTES = 32
+HEAD_BYTES = _sizes.HASH_BYTES
 
 
 @dataclass(frozen=True)

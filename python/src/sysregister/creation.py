@@ -10,16 +10,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import carried
+from ._words import AGENT_KIND_VERSION
 from .claim import Signer, put_received
 from .command import COMMAND_TAG, Operation, action_of
 from .declaration import FactDeclaration, TextClass, TextLimits, declaration_fields, put_declaration
-from .fact import BytesValue, FactValue, NumberValue, TextValue, encode_value, fact_type_number
-from .ids import Id, id_bytes
+from .fact import encode_value, fact_type_number
+from .ids import Id
 from .node_id import begun_node_id
 from .key import Place
 from .leaf import Domain, Field, f_absent, f_bytes, f_count, f_id, f_int, f_text, leaf
 from .put import Put
-from .shelf import Facets, agent_body
+from .shelf import Facets, KindClass, agent_body
 
 GRANT_KIND = "grant"
 GRANT_KIND_VERSION = 1
@@ -42,6 +43,7 @@ _GRANTED = (
     Operation.END_KEY,
     Operation.GRANT,
     Operation.READ,
+    Operation.ERASE,
 )
 
 OPEN_SCOPE = Put().count(0).done()
@@ -80,15 +82,8 @@ class _CarriedFact:
 
 
 def _carried_facts(wall: Id) -> list[_CarriedFact]:
-    values: list[tuple[Id, FactValue]] = [
-        (carried.ACT, NumberValue(1)),
-        (carried.PROJECT, BytesValue(id_bytes(wall))),
-        (carried.NAME, TextValue(AGENT_KIND)),
-        (carried.VERSION, NumberValue(1)),
-        (carried.CLASS, NumberValue(5)),
-        (carried.BODY, BytesValue(_agent_kind_body())),
-    ]
-    return [_CarriedFact(attribute, fact_type_number(value), encode_value(value)) for attribute, value in values]
+    agent_kind = carried.CarriedVersion(wall, AGENT_KIND, AGENT_KIND_VERSION, int(KindClass.AGENT), _agent_kind_body())
+    return [_CarriedFact(each.attribute, fact_type_number(each.value), encode_value(each.value)) for each in carried.carried_facts(carried.Declared(), agent_kind)]
 
 
 @dataclass(frozen=True)
@@ -108,7 +103,7 @@ def _creation_hash(creation: CreationInput) -> bytes:
     fields: list[Field] = [f_text(COMMAND_TAG), f_count(0), f_absent(), f_count(0)]
     fields += [f_id(creation.transaction), f_text(creation.reason), f_count(0)]
     # The one start: the first agent, closed on both sides, under the Agent kind at version 1, unmodded, stating no fact.
-    fields += [f_count(1), f_id(agent), f_int(2), f_int(2), f_text(AGENT_KIND), f_int(1), f_absent(), f_absent(), f_count(0)]
+    fields += [f_count(1), f_id(agent), f_int(2), f_int(2), f_text(AGENT_KIND), f_int(AGENT_KIND_VERSION), f_absent(), f_absent(), f_count(0)]
     fields += [f_count(0), f_count(1), f_int(1), *declaration_fields(state_declaration()), f_count(0), f_count(0)]
     facts = _carried_facts(wall)
     fields.append(f_count(len(facts)))
@@ -138,7 +133,7 @@ def creation_bytes(creation: CreationInput) -> bytes:
     put.count(0).number(1).count(0)
     put.id(creation.transaction).text(creation.reason).count(0)
     # The one start, then no change.
-    put.count(1).id(agent).number(2).number(2).text(AGENT_KIND).number(1).number(1).count(0).id(STATE_ATTRIBUTE)
+    put.count(1).id(agent).number(2).number(2).text(AGENT_KIND).number(AGENT_KIND_VERSION).number(1).count(0).id(STATE_ATTRIBUTE)
     put.count(0)
     put.count(1).number(1)
     put_declaration(put, state_declaration())

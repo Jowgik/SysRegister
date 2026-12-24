@@ -2,6 +2,8 @@
 // string in the SDK is a `Uint8Array`; nothing here or elsewhere reads `Buffer`, `node:crypto` or `node:fs`. Whole numbers are
 // big-endian, as crates/base/src/codec.rs writes them.
 
+import { everyCharacter, isBase64Character, isHexDigit } from "./ascii.js";
+
 const UTF8 = new TextEncoder();
 const UTF8_STRICT = new TextDecoder("utf-8", { fatal: true });
 
@@ -58,7 +60,7 @@ export function toHex(bytes: Uint8Array): string {
 }
 
 export function fromHex(text: string): Uint8Array {
-  if (text.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(text)) {
+  if (text.length % 2 !== 0 || !everyCharacter(text, isHexDigit)) {
     throw new Base64Malformed(text);
   }
   return Uint8Array.from({ length: text.length / 2 }, (_each, at) => parseInt(text.slice(at * 2, at * 2 + 2), 16));
@@ -81,8 +83,14 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 export function fromBase64(text: string): Uint8Array {
-  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) {
+  const padding = text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0;
+  if (text.length % 4 !== 0 || !everyCharacter(text.slice(0, text.length - padding), isBase64Character)) {
     throw new Base64Malformed(text);
   }
   return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+}
+
+/** Base64url without padding, as the nonce of an app user's sign-in is written. */
+export function toBase64Url(bytes: Uint8Array): string {
+  return toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }

@@ -105,6 +105,7 @@ docker run -d --name "$front" --network host --user "$(id -u):$(id -g)" -v "$roo
   -e SREG_SANDBOX_URL="postgres://postgres:unit@127.0.0.1:$pgport/sandbox" \
   -e SREG_LIVE_URL="postgres://postgres:unit@127.0.0.1:$pgport/live" \
   -e SREG_KEYS_URL="postgres://postgres:unit@127.0.0.1:$pgport/keys" \
+  -e SREG_LIVE_POOL=8 \
   -e SREG_PORTAL_KEY="$portal_public" \
   -e HEAD_STORE_BUCKET="$bucket" -e HEAD_STORE_RETENTION_DAYS=1 -e HEAD_STORE_SEALER_KEY_FILE="/work/${work#"$root/"}/sealer.key" \
   -e HEAD_STORE_CREDENTIAL_FILE="$credential" \

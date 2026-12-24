@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from ._words import AGENT_KIND_VERSION
 from .base import SregError
 from .claim import Signer
 from .client import Applied
@@ -116,7 +117,7 @@ def grant_content(wall: Id, transaction: Id, reason: str, operation: Operation, 
 def agent_start_content(transaction: Id, reason: str, unit: Id) -> Content:
     """The command that starts an Agent unit, closed on both sides, under the Agent kind at version 1, stating active by the state attribute."""
     state = FactAsk(STATE_ATTRIBUTE, TextValue("active"), "assert")
-    start = Start(unit, Sides(False, False), KindVersion(AGENT_KIND, 1), STATE_ATTRIBUTE, (state,))
+    start = Start(unit, Sides(False, False), KindVersion(AGENT_KIND, AGENT_KIND_VERSION), STATE_ATTRIBUTE, (state,))
     base = empty_content_at(transaction, reason)
     return Content(base.transaction, base.reason, starts=(start,))
 
@@ -143,6 +144,11 @@ def grant_revoke_content(transaction: Id, reason: str, agent: Id, grant_node: Id
 def _new_agent_key(agent: Id) -> AgentKey:
     key = OriginKey.generate()
     return AgentKey(issue_id(), issue_id(), agent, key.export_secret(), key.public_bytes)
+
+
+def _placement(key: AgentKey) -> KeyPlacement:
+    """The public side of `key`: what the command that begins it takes, so the secret is never handed to a command's maker."""
+    return KeyPlacement(key.origin, key.id, key.agent, key.public_bytes)
 
 
 class Grants:
@@ -181,7 +187,7 @@ class Agents:
         said = "starts an agent" if reason is None else reason
         started = self._send(signer, agent_start_content(issue_id(), said, unit), idempotency_key)
         key = _new_agent_key(unit)
-        keyed = self._send(signer, agent_key_begin_content(issue_id(), "begins the agent's key", key), None)
+        keyed = self._send(signer, agent_key_begin_content(issue_id(), "begins the agent's key", _placement(key)), None)
         return StartedAgent(started.transaction, started.time, unit, key, keyed.transaction, keyed.time)
 
     def rotate(self, agent: Id, ended: Id, reason: str | None = None, idempotency_key: str | None = None) -> RotatedKey:
@@ -189,6 +195,6 @@ class Agents:
         signer = self._signer()
         key = _new_agent_key(agent)
         said = "rotates an agent's key" if reason is None else reason
-        begun = self._send(signer, agent_key_begin_content(issue_id(), said, key), idempotency_key)
+        begun = self._send(signer, agent_key_begin_content(issue_id(), said, _placement(key)), idempotency_key)
         ended_act = self._send(signer, agent_key_end_content(issue_id(), said, ended), None)
         return RotatedKey(begun.transaction, begun.time, ended, key, ended_act.transaction, ended_act.time)

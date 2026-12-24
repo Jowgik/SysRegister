@@ -2,6 +2,7 @@
 // status by class"). The front answers a refusal as `{"code": ...}`, and an act the engine decided as `{"outcome", "code",
 // "transaction", "time"}`; nothing is thrown as a string, nothing is swallowed and no field an answer lacks is filled in.
 
+import { everyCharacter, isDigit } from "./ascii.js";
 import { Id } from "./id.js";
 import { Fields, WireError } from "./json.js";
 
@@ -88,7 +89,7 @@ export class SregTransportError extends Error {
 /** A code is `JG` and digits (crates/base/src/lib.rs `code_number`). */
 export function checkedCode(code: string, where: string): string {
   const digits = code.slice(2);
-  if (!code.startsWith("JG") || digits.length === 0 || [...digits].some((char) => char < "0" || char > "9")) {
+  if (!code.startsWith("JG") || digits.length === 0 || !everyCharacter(digits, isDigit)) {
     throw new WireError(where, `${JSON.stringify(code)} is not a JG code`);
   }
   return code;

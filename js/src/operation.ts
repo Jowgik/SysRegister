@@ -8,11 +8,14 @@
 // operation whose steps include a transfer moves value, and a body of an act cannot carry the request key a value ask needs (JG414), so
 // the call is always sent as a signed command (`signCommand`, `command.ts`), its call part written as the engine writes it.
 
-import { Call, Content, emptyContent, Operation } from "./command.js";
+import { everyCharacter, isDigit } from "./ascii.js";
+import { Call, Content, emptyContent } from "./command.js";
 import { DefinedOperation, DefinedParameter } from "./definitions.js";
+import { exactWhole, NUMBER_NOT_EXACT } from "./exactshape.js";
 import { FactValue, value } from "./fact.js";
 import { Id, parseId } from "./id.js";
 import { FactInput, FactValueMismatch, FactValueUnwritable } from "./named.js";
+import { operationGranted } from "./words.js";
 
 /** What a developer gives for each parameter of an operation kind: a fact's value for a fact parameter, an existing unit's id for a unit parameter. */
 export interface OperationArguments {
@@ -51,19 +54,12 @@ export class OperationNotHeld extends Error {
   }
 }
 
-const GRANTED: { readonly [grant in DefinedOperation["grant"]]: Operation } = {
-  start: Operation.Start,
-  state: Operation.State,
-  retract: Operation.Retract,
-  join: Operation.Join,
-  leave: Operation.Leave,
-};
-
 function wholeOf(parameter: string, given: number | bigint): bigint {
-  if (typeof given === "number" && !Number.isSafeInteger(given)) {
-    throw new FactValueUnwritable(parameter, "a number is a whole number below 2^53; give a bigint for a larger one");
+  const whole = exactWhole(given);
+  if (whole === null) {
+    throw new FactValueUnwritable(parameter, NUMBER_NOT_EXACT);
   }
-  return BigInt(given);
+  return whole;
 }
 
 /** A decimal's text as its units and its scale: the digits with no point, and the digits after the point. */
@@ -72,7 +68,7 @@ function decimalOf(parameter: string, text: string): FactValue {
   const [whole, fraction] = point < 0 ? [text, ""] : [text.slice(0, point), text.slice(point + 1)];
   const digits = `${whole}${fraction}`;
   const unsigned = digits.startsWith("-") ? digits.slice(1) : digits;
-  if (unsigned.length === 0 || [...unsigned].some((each) => each < "0" || each > "9") || (point >= 0 && fraction.length === 0)) {
+  if (unsigned.length === 0 || !everyCharacter(unsigned, isDigit) ||(point >= 0 && fraction.length === 0)) {
     throw new FactValueUnwritable(parameter, `${JSON.stringify(text)} is not a decimal`);
   }
   return value.decimal(BigInt(digits), BigInt(fraction.length));
@@ -158,7 +154,7 @@ export function callOf(operation: DefinedOperation, version: number, given: Oper
     }
   }
   // The engine keeps a call's arguments and its units in the order they are given (`Naming`), which here is the file's order of the parameters.
-  return { name: operation.name, version: BigInt(version), grant: GRANTED[operation.grant], arguments: facts, units };
+  return { name: operation.name, version: BigInt(version), grant: operationGranted(operation.grant), arguments: facts, units };
 }
 
 /** The content of an act that calls `call`: every step of the operation kind is applied by the writer in this one act, or none. */

@@ -7,51 +7,27 @@ rule is admitted is the engine's check when the kind is declared, not the SDK's.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, TypeVar
 
+from ._definition_words import FACT_TYPE_NUMBER, OPERATOR_NUMBER, FactTypeWord, OperatorWord
 from .base import SregError
 from .fact import FactValue, encode_value, fact_type_number
 from .ids import Id
 from .put import Put
 
 Holder = Literal["unit", "member", "node", "peer"]
-Operator = Literal[
-    "equal",
-    "not_equal",
-    "less_than",
-    "less_than_or_equal",
-    "greater_than",
-    "greater_than_or_equal",
-    "between",
-    "overlaps",
-    "disjoint",
-    "contains",
-    "adjacent",
-    "implies",
-]
-RuleFactType = Literal["time", "amount", "yes_no", "text", "bytes", "number", "decimal"]
+Operator = OperatorWord
+RuleFactType = FactTypeWord
 FoldFunction = Literal["sum", "minimum", "maximum", "distinct"]
 SpanType = Literal["time", "amount"]
 
-_HOLDER: dict[str, int] = {"unit": 1, "member": 2, "node": 3, "peer": 4}
-_OPERATOR: dict[str, int] = {
-    "equal": 1,
-    "not_equal": 2,
-    "less_than": 3,
-    "less_than_or_equal": 4,
-    "greater_than": 5,
-    "greater_than_or_equal": 6,
-    "between": 7,
-    "overlaps": 8,
-    "disjoint": 9,
-    "contains": 10,
-    "adjacent": 11,
-    "implies": 13,
-}
-_FACT_TYPE: dict[str, int] = {"time": 1, "amount": 2, "yes_no": 3, "text": 4, "bytes": 5, "number": 6, "decimal": 7}
-_FOLD: dict[str, int] = {"sum": 1, "minimum": 2, "maximum": 3, "distinct": 4}
-_SPAN: dict[str, int] = {"time": 1, "amount": 2}
+_HOLDER: dict[Holder, int] = {"unit": 1, "member": 2, "node": 3, "peer": 4}
+_FOLD: dict[FoldFunction, int] = {"sum": 1, "minimum": 2, "maximum": 3, "distinct": 4}
+_SPAN: dict[SpanType, int] = {"time": 1, "amount": 2}
+
+_Word = TypeVar("_Word", bound=str)
 
 
 class RuleWordUnknown(SregError):
@@ -63,16 +39,16 @@ class RuleWordUnknown(SregError):
         self.word = word
 
 
-def _numbered(table: dict[str, int], what: str, word: str) -> int:
-    found = table.get(word)
-    if found is None:
-        raise RuleWordUnknown(what, word)
-    return found
+def _numbered(table: Mapping[_Word, int], what: str, word: str) -> int:
+    for held, number in table.items():
+        if held == word:
+            return number
+    raise RuleWordUnknown(what, word)
 
 
 def fact_type_word_number(word: str) -> int:
     """The number of a fact type named by its word."""
-    return _numbered(_FACT_TYPE, "fact type", word)
+    return _numbered(FACT_TYPE_NUMBER, "fact type", word)
 
 
 @dataclass(frozen=True)
@@ -244,7 +220,7 @@ def _put_operand(put: Put, operand: Operand) -> None:
         case ActAgentOperand():
             put.number(12)
         case FactOperand(holder, attribute, fact_type):
-            put.number(1).number(_numbered(_HOLDER, "holder", holder)).id(attribute).number(_numbered(_FACT_TYPE, "fact type", fact_type))
+            put.number(1).number(_numbered(_HOLDER, "holder", holder)).id(attribute).number(fact_type_word_number(fact_type))
         case IdentityOperand(holder):
             put.number(2).number(_numbered(_HOLDER, "holder", holder))
         case ConstantOperand(constant):
@@ -260,7 +236,7 @@ def _put_operand(put: Put, operand: Operand) -> None:
             put.number(7)
             _put_filter(put, count_filter)
         case FoldOperand(function, attribute, fact_type, fold_filter):
-            put.number(8).number(_numbered(_FOLD, "fold", function)).id(attribute).number(_numbered(_FACT_TYPE, "fact type", fact_type))
+            put.number(8).number(_numbered(_FOLD, "fold", function)).id(attribute).number(fact_type_word_number(fact_type))
             _put_filter(put, fold_filter)
         case PresentOperand(holder, attribute):
             put.number(9).number(_numbered(_HOLDER, "holder", holder)).id(attribute)
@@ -277,7 +253,7 @@ def _put_operand(put: Put, operand: Operand) -> None:
 
 def _put_rule(put: Put, rule: Rule) -> None:
     _put_operand(put, rule.left)
-    put.number(_numbered(_OPERATOR, "operator", rule.operator))
+    put.number(_numbered(OPERATOR_NUMBER,"operator", rule.operator))
     _put_operand(put, rule.right)
 
 

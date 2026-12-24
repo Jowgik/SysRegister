@@ -7,9 +7,9 @@ every type a low and a high limit. Whether the limits are the limits of the type
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import IntEnum
 from typing import Literal
 
+from ._definition_words import TextClass as TextClass
 from .fact import (
     AmountValue,
     BytesValue,
@@ -23,20 +23,6 @@ from .fact import (
 from .ids import Id
 from .leaf import Field, f_absent, f_bytes, f_id, f_int
 from .put import Put
-
-
-class TextClass(IntEnum):
-    """A class of characters a text format admits, each by its bit."""
-
-    DIGIT = 1
-    LETTER = 2
-    SPACE = 4
-    PUNCTUATION = 8
-    LINE_BREAK = 16
-    TAB = 32
-    SYMBOL = 64
-    MARK = 128
-    UNICODE_PUNCTUATION = 256
 
 
 Allowed = Literal["no", "yes", "either"]

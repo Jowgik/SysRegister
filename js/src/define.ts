@@ -17,6 +17,10 @@
 // is not a text fact of the kind, a first state or a step the state fact's `only` does not list. What stays for the front: a fact's name
 // malformed, a name two kinds give different limits, and every limit the engine's declaration unit refuses (the front's refusal, with its line).
 
+import { AccessWord, CLASS_WORDS, ClassWord, DuplicatesWord, EffectWord, FactTypeWord, GrantWord, LimitParts, OperatorWord, PairsWord } from "./definition_words.js";
+import type { Direction } from "./shelf.js";
+import type { ComparisonWord } from "./words.js";
+
 /** A whole number a limit takes: a JavaScript number that is a whole number below 2^53, or a bigint. */
 export type Whole = number | bigint;
 
@@ -29,13 +33,10 @@ export class LimitNotWritable extends Error {
 }
 
 /** The types of a fact, as the file writes them. */
-export type FactType = "time" | "amount" | "yes_no" | "text" | "bytes" | "number" | "decimal";
+export type FactType = FactTypeWord;
 
 /** A class of characters a text admits. */
-export type TextWord = "digit" | "letter" | "space" | "punctuation" | "line_break" | "tab" | "symbol" | "mark" | "unicode_punctuation";
-
-/** The classes in the one order the file is written in, so the same limits are the same bytes whatever order they were given in. */
-const CLASS_ORDER: readonly TextWord[] = ["digit", "letter", "space", "punctuation", "line_break", "tab", "symbol", "mark", "unicode_punctuation"];
+export type TextWord = ClassWord;
 
 /** The classes a text takes when its format is not given: the four the engine named first, so a definition written before the later classes keeps its bytes. */
 const DEFAULT_FORMAT: readonly TextWord[] = ["digit", "letter", "space", "punctuation"];
@@ -50,7 +51,7 @@ export interface Common<R extends boolean> {
   /** The fact is personal data (default false). */
   readonly sensitive?: boolean;
   /** The fact is unique among its kind's units by this comparison; absent, it is not unique. */
-  readonly unique?: "exact" | "ignoring_case";
+  readonly unique?: ComparisonWord;
 }
 
 function whole(field: string, given: Whole): string {
@@ -86,7 +87,7 @@ export class Fact<T extends FactType, V extends Given, R extends boolean> implem
     readonly type: T,
     readonly required: boolean,
     readonly sensitive: boolean,
-    readonly unique: "exact" | "ignoring_case" | null,
+    readonly unique: ComparisonWord | null,
     private readonly limits: (fact: string) => string,
   ) {}
 
@@ -104,8 +105,14 @@ function personal(common: Common<boolean>): boolean {
   return common.sensitive === undefined ? false : common.sensitive;
 }
 
-function uniqueness(common: Common<boolean>): "exact" | "ignoring_case" | null {
+function uniqueness(common: Common<boolean>): ComparisonWord | null {
   return common.unique === undefined ? null : common.unique;
+}
+
+/** The limits of a fact type as the file writes them: the type, then every part the type takes and no other, in the order given. */
+function written<T extends FactTypeWord>(type: T, parts: { readonly [part in LimitParts[T]]: string }): string {
+  const each = Object.entries<string>(parts).map(([part, value]) => `"${part}":${value}`);
+  return `{"type":"${type}",${each.join(",")}}`;
 }
 
 function or(given: Whole | undefined, otherwise: Whole): Whole {
@@ -114,30 +121,30 @@ function or(given: Whole | undefined, otherwise: Whole): Whole {
 
 /** A time, in microseconds since 1970, between `earliest` and `latest`. A start gives a bigint or a number. */
 export function time<const R extends boolean = false>(options: Common<R> & { readonly earliest: Whole; readonly latest: Whole }): Fact<"time", Whole, R> {
-  return new Fact("time", needed(options), personal(options), uniqueness(options), (name) => `{"type":"time","earliest":${whole(`${name}.earliest`, options.earliest)},"latest":${whole(`${name}.latest`, options.latest)}}`);
+  return new Fact("time", needed(options), personal(options), uniqueness(options), (name) => written("time", { earliest: whole(`${name}.earliest`, options.earliest), latest: whole(`${name}.latest`, options.latest) }));
 }
 
 /** An amount in minor units (cents, paisa), between `least` and `most`. */
 export function amount<const R extends boolean = false>(options: Common<R> & { readonly least: Whole; readonly most: Whole }): Fact<"amount", Whole, R> {
-  return new Fact("amount", needed(options), personal(options), uniqueness(options), (name) => `{"type":"amount","least":${whole(`${name}.least`, options.least)},"most":${whole(`${name}.most`, options.most)}}`);
+  return new Fact("amount", needed(options), personal(options), uniqueness(options), (name) => written("amount", { least: whole(`${name}.least`, options.least), most: whole(`${name}.most`, options.most) }));
 }
 
 /** The first and the last of the span over no (0) and yes (1) that `allowed` names. */
-function spanOf(allowed: "yes" | "no" | "either"): string {
+function spanOf(allowed: "yes" | "no" | "either"): { readonly low: string; readonly high: string } {
   switch (allowed) {
     case "no":
-      return '"low":0,"high":0';
+      return { low: "0", high: "0" };
     case "yes":
-      return '"low":1,"high":1';
+      return { low: "1", high: "1" };
     case "either":
-      return '"low":0,"high":1';
+      return { low: "0", high: "1" };
   }
 }
 
 /** A yes or no: `allowed` says which a start may state (default either). */
 export function yesNo<const R extends boolean = false>(options: Common<R> & { readonly allowed?: "yes" | "no" | "either" } = {}): Fact<"yes_no", boolean, R> {
   const allowed = options.allowed === undefined ? "either" : options.allowed;
-  return new Fact("yes_no", needed(options), personal(options), uniqueness(options), () => `{"type":"yes_no",${spanOf(allowed)}}`);
+  return new Fact("yes_no", needed(options), personal(options), uniqueness(options), () => written("yes_no", spanOf(allowed)));
 }
 
 /**
@@ -149,20 +156,26 @@ export function text<const O extends readonly string[] = readonly string[], cons
 ): Fact<"text", O[number], R> {
   return new Fact("text", needed(options), personal(options), uniqueness(options), (name) => {
     const given = options.format === undefined ? DEFAULT_FORMAT : options.format;
-    const format = CLASS_ORDER.filter((word) => given.includes(word));
+    // The classes' own order, so the same limits are the same bytes whatever order they were given in.
+    const format = CLASS_WORDS.filter((word) => given.includes(word));
     const choices = options.only === undefined ? '"any"' : `{"only":${JSON.stringify(options.only)}}`;
-    return `{"type":"text","shortest":${whole(`${name}.shortest`, or(options.shortest, 0))},"longest":${whole(`${name}.longest`, options.longest)},"format":${JSON.stringify(format)},"choices":${choices}}`;
+    return written("text", {
+      shortest: whole(`${name}.shortest`, or(options.shortest, 0)),
+      longest: whole(`${name}.longest`, options.longest),
+      format: JSON.stringify(format),
+      choices,
+    });
   });
 }
 
 /** Bytes of `shortest` (default 0) to `longest` bytes. */
 export function bytes<const R extends boolean = false>(options: Common<R> & { readonly shortest?: Whole; readonly longest: Whole }): Fact<"bytes", Uint8Array, R> {
-  return new Fact("bytes", needed(options), personal(options), uniqueness(options), (name) => `{"type":"bytes","shortest":${whole(`${name}.shortest`, or(options.shortest, 0))},"longest":${whole(`${name}.longest`, options.longest)}}`);
+  return new Fact("bytes", needed(options), personal(options), uniqueness(options), (name) => written("bytes", { shortest: whole(`${name}.shortest`, or(options.shortest, 0)), longest: whole(`${name}.longest`, options.longest) }));
 }
 
 /** A whole number between `least` and `most`. */
 export function number<const R extends boolean = false>(options: Common<R> & { readonly least: Whole; readonly most: Whole }): Fact<"number", Whole, R> {
-  return new Fact("number", needed(options), personal(options), uniqueness(options), (name) => `{"type":"number","least":${whole(`${name}.least`, options.least)},"most":${whole(`${name}.most`, options.most)}}`);
+  return new Fact("number", needed(options), personal(options), uniqueness(options), (name) => written("number", { least: whole(`${name}.least`, options.least), most: whole(`${name}.most`, options.most) }));
 }
 
 /** A decimal of `scale` digits after the point, between `least` and `most` whole units at that scale (1.50 at scale 2 is 150). A start gives its text, such as "12.50". */
@@ -174,7 +187,7 @@ export function decimal<const R extends boolean = false>(
     needed(options),
     personal(options),
     uniqueness(options),
-    (name) => `{"type":"decimal","scale":${whole(`${name}.scale`, options.scale)},"least":${whole(`${name}.least`, options.least)},"most":${whole(`${name}.most`, options.most)}}`,
+    (name) => written("decimal", { scale: whole(`${name}.scale`, options.scale), least: whole(`${name}.least`, options.least), most: whole(`${name}.most`, options.most) }),
   );
 }
 
@@ -194,7 +207,7 @@ export type TextKeys<F extends Facts> = { [K in keyof F & string]: F[K] extends 
 export type Atom = "entity" | "agent";
 
 /** Whether a primitive act may change a kind's units (open), or only an operation may (closed). */
-export type Access = "open" | "closed";
+export type Access = AccessWord;
 
 /** The value sides and measures an entity kind declares. */
 export interface ValueSpec {
@@ -228,19 +241,7 @@ export type RuleOperand =
   | { readonly check: Rule };
 
 /** An operator of a rule, from the engine's closed set. */
-export type RuleOperator =
-  | "equal"
-  | "not_equal"
-  | "less_than"
-  | "less_than_or_equal"
-  | "greater_than"
-  | "greater_than_or_equal"
-  | "between"
-  | "overlaps"
-  | "disjoint"
-  | "contains"
-  | "adjacent"
-  | "implies";
+export type RuleOperator = OperatorWord;
 
 /** One rule of an entity or agent kind: its left operand, its operator and its right operand. */
 export interface Rule {
@@ -372,9 +373,9 @@ export interface MembershipRules {
   readonly member_states: readonly string[];
   readonly member_kinds: readonly string[];
   readonly counts: readonly MembershipCount[];
-  readonly pairs: "any" | "once";
-  readonly duplicates: "allowed" | "refused";
-  readonly direction: "flat" | "nested";
+  readonly pairs: PairsWord;
+  readonly duplicates: DuplicatesWord;
+  readonly direction: Direction;
 }
 
 /** What a developer writes for a membership kind. */
@@ -389,6 +390,11 @@ export interface MembershipSpec<F extends Facts, K extends string> {
   readonly membership: MembershipRules;
 }
 
+/** The direction as the front's parser reads it: `"flat"`, or `{"nested":"<the inner node's kind>"}`. */
+function directionJson(direction: Direction): string {
+  return direction === "flat" ? `"flat"` : `{"nested":${JSON.stringify(direction.nested)}}`;
+}
+
 function membershipJson(rules: MembershipRules): string {
   const counts = rules.counts
     .map(
@@ -396,7 +402,7 @@ function membershipJson(rules: MembershipRules): string {
         `{"node_state":${JSON.stringify(each.node_state)},"member_state":${JSON.stringify(each.member_state)},"per_node":${countJson(each.per_node)},"per_member":${countJson(each.per_member)}}`,
     )
     .join(",");
-  return `{"node_states":${JSON.stringify(rules.node_states)},"member_states":${JSON.stringify(rules.member_states)},"member_kinds":${JSON.stringify(rules.member_kinds)},"counts":[${counts}],"pairs":"${rules.pairs}","duplicates":"${rules.duplicates}","direction":"${rules.direction}"}`;
+  return `{"node_states":${JSON.stringify(rules.node_states)},"member_states":${JSON.stringify(rules.member_states)},"member_kinds":${JSON.stringify(rules.member_kinds)},"counts":[${counts}],"pairs":"${rules.pairs}","duplicates":"${rules.duplicates}","direction":${directionJson(rules.direction)}}`;
 }
 
 /** A membership kind: its name, its node facts and the JSON the front reads. */
@@ -427,7 +433,7 @@ export function membershipKind<const N extends string, F extends Facts, const K 
 }
 
 /** The grant word an operation kind requires: one of the unit primitives its steps call. */
-export type OperationGrant = "start" | "state" | "retract" | "join" | "leave";
+export type OperationGrant = GrantWord;
 
 /** A parameter's type: a fact type by its word, or an existing unit of a kind. */
 export type OperationParameterType = FactType | { readonly unit: string };
@@ -606,7 +612,7 @@ export function triggerKind<const N extends string>(name: N, spec: TriggerSpec):
 }
 
 /** What a transaction kind's transactions may do. */
-export type EffectWord = "value" | "fact" | "membership";
+export type { EffectWord };
 
 /** What a developer writes for a transaction kind. */
 export interface TransactionSpec<F extends Facts, K extends string> {

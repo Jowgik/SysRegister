@@ -6,6 +6,7 @@
 // of, a call the wall's kinds refuse) is the front's and the engine's, with their own codes.
 
 import { Exact, parseExact } from "./exactjson.js";
+import { isExactList, isExactObject } from "./exactshape.js";
 
 /** The kind is not the shape the SDK reads: the field named is absent, of another type or a word it does not take. */
 export class TriggerKindUnreadable extends Error {
@@ -114,14 +115,10 @@ export function writeTriggerKind(kind: TriggerKind): string {
 }
 
 function object(where: string, value: Exact): { readonly [name: string]: Exact } {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+  if (!isExactObject(value)) {
     throw new TriggerKindUnreadable(where, "is not an object");
   }
-  const members: { [name: string]: Exact } = {};
-  for (const [name, member] of Object.entries(value)) {
-    members[name] = member;
-  }
-  return members;
+  return value;
 }
 
 function member(where: string, members: { readonly [name: string]: Exact }, name: string): Exact {
@@ -150,7 +147,7 @@ function wholeOf(where: string, members: { readonly [name: string]: Exact }, nam
 
 function listOf(where: string, members: { readonly [name: string]: Exact }, name: string): readonly Exact[] {
   const found = member(where, members, name);
-  if (found === null || typeof found !== "object" || !Array.isArray(found)) {
+  if (!isExactList(found)) {
     throw new TriggerKindUnreadable(`${where}.${name}`, "is not a list");
   }
   return found;

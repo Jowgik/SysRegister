@@ -29,14 +29,17 @@ from collections.abc import Callable, Sequence
 from dataclasses import MISSING, dataclass, fields, is_dataclass, replace
 from typing import Annotated, Literal, TypeVar, assert_never, dataclass_transform, get_args, get_origin, get_type_hints
 
+from ._definition_words import CLASS_WORDS, AccessWord, ClassWord, DuplicatesWord, GrantWord, LimitPart, OriginWord, PairsWord, RuleValueTypeWord
+from ._definition_words import EffectWord as EffectWord
+from ._definition_words import FactTypeWord as FactTypeWord
+from ._definition_words import OperatorWord as OperatorWord
+from ._words import ComparisonWord
 from .base import SregError
+from .shelf import Direction, Nested
 
-TextWord = Literal["digit", "letter", "space", "punctuation", "line_break", "tab", "symbol", "mark", "unicode_punctuation"]
+TextWord = ClassWord
 Atom = Literal["entity", "agent"]
-Access = Literal["open", "closed"]
-
-CLASS_ORDER: tuple[TextWord, ...] = ("digit", "letter", "space", "punctuation", "line_break", "tab", "symbol", "mark", "unicode_punctuation")
-"""The classes in the one order the file is written in, so the same limits are the same bytes whatever order they were given in."""
+Access = AccessWord
 
 DEFAULT_FORMAT: tuple[TextWord, ...] = ("digit", "letter", "space", "punctuation")
 """The classes a text takes when its format is not given: the four the engine named first, so a definition written before the later classes keeps its bytes."""
@@ -57,7 +60,7 @@ class Time:
     earliest: int
     latest: int
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -67,7 +70,7 @@ class Amount:
     least: int
     most: int
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,7 +79,7 @@ class YesNo:
 
     allowed: Literal["yes", "no", "either"] = "either"
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,7 +90,7 @@ class Text:
     shortest: int = 0
     format: Sequence[TextWord] = DEFAULT_FORMAT
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -100,7 +103,7 @@ class StateText:
     shortest: int = 0
     format: Sequence[TextWord] = DEFAULT_FORMAT
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,7 +113,7 @@ class Bytes:
     longest: int
     shortest: int = 0
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -120,7 +123,7 @@ class Number:
     least: int
     most: int
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,7 +134,7 @@ class Decimal:
     least: int
     most: int
     sensitive: bool = False
-    unique: Literal["exact", "ignoring_case"] | None = None
+    unique: ComparisonWord | None = None
 
 
 Mark = Time | Amount | YesNo | Text | StateText | Bytes | Number | Decimal
@@ -150,12 +153,28 @@ def _quoted(given: str) -> str:
     return json.dumps(given, ensure_ascii=False)
 
 
+def _part(where: str, name: LimitPart, given: int) -> tuple[LimitPart, str]:
+    """One whole-number part of a fact's limits, by its name in the file."""
+    return (name, _whole(f"{where}.{name}", given))
+
+
+def _written(fact_type: FactTypeWord, parts: Sequence[tuple[LimitPart, str]]) -> str:
+    """The limits of a fact type as the file writes them: the type, then each part by its name, in the order given."""
+    return f'{{"type":"{fact_type}",' + ",".join(f'"{name}":{value}' for name, value in parts) + "}"
+
+
 def _text_limits(where: str, shortest: int, longest: int, format: Sequence[TextWord], only: tuple[str, ...] | None) -> str:
-    classes = [word for word in CLASS_ORDER if word in format]
+    # The classes' own order, so the same limits are the same bytes whatever order they were given in.
+    classes = [word for word in CLASS_WORDS if word in format]
     choices = '"any"' if only is None else '{"only":' + json.dumps(list(only), ensure_ascii=False, separators=(",", ":")) + "}"
-    return (
-        f'{{"type":"text","shortest":{_whole(where + ".shortest", shortest)},"longest":{_whole(where + ".longest", longest)},'
-        f'"format":{json.dumps(classes, separators=(",", ":"))},"choices":{choices}}}'
+    return _written(
+        "text",
+        (
+            _part(where, "shortest", shortest),
+            _part(where, "longest", longest),
+            ("format", json.dumps(classes, separators=(",", ":"))),
+            ("choices", choices),
+        ),
     )
 
 
@@ -163,23 +182,20 @@ def _limits(where: str, mark: Mark, only: tuple[str, ...] | None) -> str:
     """The limits of a fact as the file writes them, each type its own case."""
     match mark:
         case Time():
-            return f'{{"type":"time","earliest":{_whole(where + ".earliest", mark.earliest)},"latest":{_whole(where + ".latest", mark.latest)}}}'
+            return _written("time", (_part(where, "earliest", mark.earliest), _part(where, "latest", mark.latest)))
         case Amount():
-            return f'{{"type":"amount","least":{_whole(where + ".least", mark.least)},"most":{_whole(where + ".most", mark.most)}}}'
+            return _written("amount", (_part(where, "least", mark.least), _part(where, "most", mark.most)))
         case YesNo():
             low, high = {"no": (0, 0), "yes": (1, 1), "either": (0, 1)}[mark.allowed]
-            return f'{{"type":"yes_no","low":{low},"high":{high}}}'
+            return _written("yes_no", (_part(where, "low", low), _part(where, "high", high)))
         case Text() | StateText():
             return _text_limits(where, mark.shortest, mark.longest, mark.format, only)
         case Bytes():
-            return f'{{"type":"bytes","shortest":{_whole(where + ".shortest", mark.shortest)},"longest":{_whole(where + ".longest", mark.longest)}}}'
+            return _written("bytes", (_part(where, "shortest", mark.shortest), _part(where, "longest", mark.longest)))
         case Number():
-            return f'{{"type":"number","least":{_whole(where + ".least", mark.least)},"most":{_whole(where + ".most", mark.most)}}}'
+            return _written("number", (_part(where, "least", mark.least), _part(where, "most", mark.most)))
         case Decimal():
-            return (
-                f'{{"type":"decimal","scale":{_whole(where + ".scale", mark.scale)},"least":{_whole(where + ".least", mark.least)},'
-                f'"most":{_whole(where + ".most", mark.most)}}}'
-            )
+            return _written("decimal", (_part(where, "scale", mark.scale), _part(where, "least", mark.least), _part(where, "most", mark.most)))
         case _:
             assert_never(mark)
 
@@ -203,21 +219,7 @@ class FactMade:
 
 # ---- Rules and value of an entity or agent kind.
 
-OperatorWord = Literal[
-    "equal",
-    "not_equal",
-    "less_than",
-    "less_than_or_equal",
-    "greater_than",
-    "greater_than_or_equal",
-    "between",
-    "overlaps",
-    "disjoint",
-    "contains",
-    "adjacent",
-    "implies",
-]
-RuleValueType = Literal["time", "amount", "yes_no", "text", "number", "decimal"]
+RuleValueType = RuleValueTypeWord
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -416,9 +418,16 @@ class Membership:
     member_states: Sequence[str]
     member_kinds: Sequence[str]
     counts: Sequence[MembershipCount]
-    pairs: Literal["any", "once"]
-    duplicates: Literal["allowed", "refused"]
-    direction: Literal["flat", "nested"]
+    pairs: PairsWord
+    duplicates: DuplicatesWord
+    direction: Direction
+
+
+def _direction_word(direction: Direction) -> object:
+    """The direction as the front's parser reads it: "flat", or {"nested": "<the inner node's kind>"}."""
+    if isinstance(direction, Nested):
+        return {"nested": direction.inner}
+    return direction
 
 
 def _membership_dict(part: Membership) -> dict[str, object]:
@@ -430,14 +439,13 @@ def _membership_dict(part: Membership) -> dict[str, object]:
         "counts": counts,
         "pairs": part.pairs,
         "duplicates": part.duplicates,
-        "direction": part.direction,
+        "direction": _direction_word(part.direction),
     }
 
 
 # ---- Operation kinds.
 
-FactTypeWord = Literal["time", "amount", "yes_no", "text", "bytes", "number", "decimal"]
-OperationGrant = Literal["start", "state", "retract", "join", "leave"]
+OperationGrant = GrantWord
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -592,7 +600,7 @@ def operation_kind(
 
 # ---- Trigger kinds.
 
-TriggerOriginType = Literal["signed", "scheduled", "reacting"]
+TriggerOriginType = OriginWord
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -698,8 +706,6 @@ def trigger_kind(name: str, *, origin: TriggerOrigin, facts: Sequence[TriggerFac
 
 
 # ---- The kind record.
-
-EffectWord = Literal["value", "fact", "membership"]
 
 
 @dataclass(frozen=True)

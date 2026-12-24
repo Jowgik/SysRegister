@@ -18,7 +18,7 @@ from .leaf import Domain, f_bytes, f_id, f_int, f_text, leaf
 from .octets import to_base64
 from .routes import *  # every route, made from docs/contract.json, under the name callers import from here
 
-CONTRACT_VERSION = 24
+CONTRACT_VERSION = 28
 """The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it."""
 
 
@@ -40,6 +40,15 @@ def contract_version_held(served: int) -> int:
 
 PROOF_HEADER = "jowgik-proof"
 """The header a read or a platform request carries its proof in."""
+
+PRODUCT_HEADER = "x-sreg-product"
+"""The header a request of a product's path names its product in (contract 28): the id the path names; the front refuses another (JG1638)."""
+
+UNDER_PRODUCT = "/v1/products/{product}/walls/{wall}/"
+"""What a wall's path begins with in contract 28."""
+
+UNDER_WALL = "/v1/walls/{wall}/"
+"""What contract 27 began a wall's path with, which the front still serves (docs/contract.json `deprecated`)."""
 
 KIND_QUERY = "kind"
 """The one query of the read of a kind's units: the kind's name."""
@@ -106,11 +115,20 @@ OP_VERIFY = WallOperation(VERIFY, Asked.VERIFY)
 
 
 def path_of(route: Route, ids: dict[str, str]) -> str:
-    """The path of a route with the ids it names filled in."""
+    """The path of a route with the ids it names filled in. A wall whose product the ids do not name (one founded alone, which is of no
+    product, or one a front of contract 27 placed) is named by the path contract 27 gave it."""
     path = route.path
+    if path.startswith(UNDER_PRODUCT) and "product" not in ids:
+        path = UNDER_WALL + path[len(UNDER_PRODUCT):]
     for name, identity in ids.items():
         path = path.replace("{" + name + "}", identity)
     return path
+
+
+def product_header(target: str) -> dict[str, str]:
+    """The product header of a request to `target`: the product its path names, or none for a path under no product."""
+    segments = target.split("/")
+    return {PRODUCT_HEADER: segments[3]} if segments[1:3] == ["v1", "products"] and len(segments) > 3 else {}
 
 
 def read_hash(asked: Asked, target: Id) -> bytes:

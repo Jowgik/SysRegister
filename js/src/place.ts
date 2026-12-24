@@ -4,10 +4,11 @@
 // was asked for: an answer for another key, origin or project wall is refused, never used.
 
 import { Target } from "./developer.js";
-import { Fields, WireError } from "./json.js";
+import { Fields } from "./json.js";
 import { Id, idBytes, parseId } from "./id.js";
 import { toHex } from "./octets.js";
 import { SecretKey } from "./secretkey.js";
+import { targetOf } from "./words.js";
 
 /** A wall and the first agent of it, which the key's claims name there. */
 export interface Home {
@@ -79,13 +80,6 @@ export function keyNamesOf(environment: Target, key: Id): readonly string[] {
 
 function homeOf(fields: Fields): Home {
   return { wall: parseId(fields.text("wall")), agent: parseId(fields.text("agent")) };
-}
-
-function targetOf(text: string, where: string): Target {
-  if (text === "sandbox" || text === "production") {
-    return text;
-  }
-  throw new WireError(where, `environment ${JSON.stringify(text)} is neither sandbox nor production`);
 }
 
 /** The place the front's answer `fields` shows for `secret`'s key, held to the secret. */

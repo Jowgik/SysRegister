@@ -6,10 +6,12 @@
 
 import { CARRIED } from "./carried.js";
 import { Operation } from "./command.js";
+import type { ClassWord } from "./definition_words.js";
 import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
 import { attributeOf } from "./names.js";
 import { utf8 } from "./octets.js";
+import { operationGranted } from "./words.js";
 
 const BODY_TAG = "jowgik.body.hash.1";
 
@@ -40,7 +42,7 @@ export type BodyLimits =
   | { readonly type: "time"; readonly earliest: number; readonly latest: number }
   | { readonly type: "amount"; readonly least: number; readonly most: number }
   | { readonly type: "yes_no"; readonly low: number; readonly high: number }
-  | { readonly type: "text"; readonly shortest: number; readonly longest: number; readonly format: readonly ("digit" | "letter" | "space" | "punctuation" | "line_break" | "tab" | "symbol" | "mark" | "unicode_punctuation")[]; readonly choices: "any" | { readonly only: readonly string[] } }
+  | { readonly type: "text"; readonly shortest: number; readonly longest: number; readonly format: readonly ClassWord[]; readonly choices: "any" | { readonly only: readonly string[] } }
   | { readonly type: "bytes"; readonly shortest: number; readonly longest: number }
   | { readonly type: "number"; readonly least: number; readonly most: number }
   | { readonly type: "decimal"; readonly scale: number; readonly least: number; readonly most: number };
@@ -156,20 +158,6 @@ export class BodyOperationNotOne extends Error {
   }
 }
 
-const GRANTED: { readonly [grant in BodyGrant]: Operation } = {
-  start: Operation.Start,
-  state: Operation.State,
-  retract: Operation.Retract,
-  join: Operation.Join,
-  leave: Operation.Leave,
-  move: Operation.Transfer,
-  declare: Operation.Declare,
-  end: Operation.End,
-  found: Operation.Create,
-  begin_key: Operation.BeginKey,
-  end_key: Operation.EndKey,
-};
-
 /** Every operation the body's parts do (`Content::used`): one, or a mixed set across units, in ascending order. */
 export function bodyOperation(body: DeveloperBody): Operation[] {
   const named = new Set<Operation>();
@@ -206,7 +194,7 @@ export function bodyOperation(body: DeveloperBody): Operation[] {
     named.add(Operation.EndKey);
   }
   if (body.call !== "nothing") {
-    named.add(GRANTED[body.call.kind.grant]);
+    named.add(operationGranted(body.call.kind.grant));
   }
   if (body.erasures !== undefined && body.erasures.length > 0) {
     named.add(Operation.Erase);

@@ -6,10 +6,13 @@
 // here, naming the field; a file it reads and the front refuses is the front's refusal, with the front's line and field.
 
 import { Allowed, FactDeclaration, Limits, Need, TextClass } from "./declaration.js";
+import { CLASS_OF_WORD, CLASS_WORDS, FACT_TYPE_WORDS, FactTypeWord, GRANT_WORDS, GrantWord, LimitParts } from "./definition_words.js";
 import { Id } from "./id.js";
 import { attributeOf } from "./names.js";
 import { isMeasureName, measureOf } from "./measures.js";
 import { Exact, parseExact } from "./exactjson.js";
+import { isExactList, isExactObject } from "./exactshape.js";
+import { COMPARISON_WORDS, ComparisonWord } from "./words.js";
 
 /** The file is not the shape the SDK reads: the field named is absent, of another type or a word the field does not take. */
 export class DefinitionsUnreadable extends Error {
@@ -26,7 +29,7 @@ export interface DefinedFact {
   readonly sensitive: boolean;
   readonly declaration: FactDeclaration;
   /** How the fact is held unique among its kind's units (`"unique": "exact"` or `"ignoring_case"` on the fact), or null when the file marks it not unique. */
-  readonly unique: "exact" | "ignoring_case" | null;
+  readonly unique: ComparisonWord | null;
 }
 
 /** A currency of the file: the name a developer writes and the measure id the project's naming gives it (`measureOf`). */
@@ -57,13 +60,13 @@ export interface DefinedKind {
 
 /** A parameter of an operation kind as the file writes it: a fact's type by its word, or an existing unit of a kind. */
 export type DefinedParameter =
-  | { readonly name: string; readonly type: "time" | "amount" | "yes_no" | "text" | "bytes" | "number" | "decimal" }
+  | { readonly name: string; readonly type: FactTypeWord }
   | { readonly name: string; readonly unit: string };
 
 /** An operation kind of the file: its name, the one operation it is called under (its `grant` word) and its parameters. */
 export interface DefinedOperation {
   readonly name: string;
-  readonly grant: "start" | "state" | "retract" | "join" | "leave";
+  readonly grant: GrantWord;
   readonly parameters: readonly DefinedParameter[];
 }
 
@@ -82,14 +85,10 @@ class Shape {
   constructor(readonly where: string, readonly members: { readonly [name: string]: Exact }) {}
 
   static of(where: string, value: Exact): Shape {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    if (!isExactObject(value)) {
       throw new DefinitionsUnreadable(where, "is not an object");
     }
-    const members: { [name: string]: Exact } = {};
-    for (const [name, member] of Object.entries(value)) {
-      members[name] = member;
-    }
-    return new Shape(where, members);
+    return new Shape(where, value);
   }
 
   #member(name: string): Exact {
@@ -126,7 +125,7 @@ class Shape {
 
   list(name: string): readonly Exact[] {
     const found = this.#member(name);
-    if (found === null || typeof found !== "object" || !Array.isArray(found)) {
+    if (!isExactList(found)) {
       throw new DefinitionsUnreadable(`${this.where}.${name}`, "is not a list");
     }
     return found;
@@ -146,29 +145,22 @@ class Shape {
   }
 }
 
-const CLASSES: { readonly [word: string]: TextClass } = {
-  digit: TextClass.Digit,
-  letter: TextClass.Letter,
-  space: TextClass.Space,
-  punctuation: TextClass.Punctuation,
-  line_break: TextClass.LineBreak,
-  tab: TextClass.Tab,
-  symbol: TextClass.Symbol,
-  mark: TextClass.Mark,
-  unicode_punctuation: TextClass.UnicodePunctuation,
-};
-
-const CLASS_WORDS = "is not digit, letter, space, punctuation, line_break, tab, symbol, mark or unicode_punctuation";
+/** A closed set of words as a sentence names it: each after a comma, the last after "or". */
+function oneOf(words: readonly string[]): string {
+  return `${words.slice(0, -1).join(", ")} or ${words.slice(-1).join("")}`;
+}
 
 function classOf(where: string, word: Exact): TextClass {
-  if (typeof word !== "string" || !Object.hasOwn(CLASSES, word)) {
-    throw new DefinitionsUnreadable(where, CLASS_WORDS);
-  }
-  const found = CLASSES[word];
+  const found = CLASS_WORDS.find((each) => each === word);
   if (found === undefined) {
-    throw new DefinitionsUnreadable(where, CLASS_WORDS);
+    throw new DefinitionsUnreadable(where, `is not ${oneOf(CLASS_WORDS)}`);
   }
-  return found;
+  return CLASS_OF_WORD[found];
+}
+
+/** The whole number a part of the limits of type `T` writes, the part one the type takes. */
+function limitOf<T extends FactTypeWord>(shape: Shape, part: LimitParts[T]): bigint {
+  return shape.whole(part);
 }
 
 /** The values a yes or no allows, from its span over no (0) and yes (1). */
@@ -187,17 +179,21 @@ function allowedOf(where: string, low: bigint, high: bigint): Allowed {
 
 /** The limits a fact's `limits` object writes, as the declaration takes them. */
 function limitsOf(shape: Shape): Limits {
-  const type = shape.text("type");
+  const written = shape.text("type");
+  const type = FACT_TYPE_WORDS.find((each) => each === written);
+  if (type === undefined) {
+    throw new DefinitionsUnreadable(`${shape.where}.type`, `${JSON.stringify(written)} is not ${oneOf(FACT_TYPE_WORDS)}`);
+  }
   switch (type) {
     case "time":
-      return { type: "time", earliest: shape.whole("earliest"), latest: shape.whole("latest") };
+      return { type: "time", earliest: limitOf<"time">(shape, "earliest"), latest: limitOf<"time">(shape, "latest") };
     case "amount":
-      return { type: "amount", least: shape.whole("least"), most: shape.whole("most") };
+      return { type: "amount", least: limitOf<"amount">(shape, "least"), most: limitOf<"amount">(shape, "most") };
     case "yes_no":
-      return { type: "yesNo", allowed: allowedOf(shape.where, shape.whole("low"), shape.whole("high")) };
+      return { type: "yesNo", allowed: allowedOf(shape.where, limitOf<"yes_no">(shape, "low"), limitOf<"yes_no">(shape, "high")) };
     case "text": {
       const format = shape.list("format").map((word, at) => classOf(`${shape.where}.format[${at}]`, word));
-      const base = { type: "text" as const, shortest: shape.whole("shortest"), longest: shape.whole("longest"), format: [...new Set(format)] };
+      const base = { type: "text" as const, shortest: limitOf<"text">(shape, "shortest"), longest: limitOf<"text">(shape, "longest"), format: [...new Set(format)] };
       const choices = shape.member("choices");
       if (choices === "any") {
         return base;
@@ -212,26 +208,25 @@ function limitsOf(shape: Shape): Limits {
       return { ...base, allowed };
     }
     case "bytes":
-      return { type: "bytes", shortest: shape.whole("shortest"), longest: shape.whole("longest") };
+      return { type: "bytes", shortest: limitOf<"bytes">(shape, "shortest"), longest: limitOf<"bytes">(shape, "longest") };
     case "number":
-      return { type: "number", least: shape.whole("least"), most: shape.whole("most") };
+      return { type: "number", least: limitOf<"number">(shape, "least"), most: limitOf<"number">(shape, "most") };
     case "decimal":
-      return { type: "decimal", scale: shape.whole("scale"), least: shape.whole("least"), most: shape.whole("most") };
-    default:
-      throw new DefinitionsUnreadable(`${shape.where}.type`, `${JSON.stringify(type)} is not time, amount, yes_no, text, bytes, number or decimal`);
+      return { type: "decimal", scale: limitOf<"decimal">(shape, "scale"), least: limitOf<"decimal">(shape, "least"), most: limitOf<"decimal">(shape, "most") };
   }
 }
 
 /** The comparison a fact's optional `unique` writes (crates/front/src/definitions.rs: `exact` or `ignoring_case`); none when the fact writes none. */
-function uniqueOf(fact: Shape): "exact" | "ignoring_case" | null {
+function uniqueOf(fact: Shape): ComparisonWord | null {
   if (!fact.has("unique")) {
     return null;
   }
   const word = fact.text("unique");
-  if (word === "exact" || word === "ignoring_case") {
-    return word;
+  const found = COMPARISON_WORDS.find((each) => each === word);
+  if (found === undefined) {
+    throw new DefinitionsUnreadable(`${fact.where}.unique`, `is not ${oneOf(COMPARISON_WORDS)}`);
   }
-  throw new DefinitionsUnreadable(`${fact.where}.unique`, "is not exact or ignoring_case");
+  return found;
 }
 
 function sameLimits(one: FactDeclaration, other: FactDeclaration): boolean {
@@ -271,11 +266,8 @@ function memberKindsOfKind(kind: Shape): readonly string[] {
   });
 }
 
-const TYPE_WORDS = ["time", "amount", "yes_no", "text", "bytes", "number", "decimal"] as const;
-const GRANT_WORDS = ["start", "state", "retract", "join", "leave"] as const;
-
-function typeWordOf(where: string, written: Exact): (typeof TYPE_WORDS)[number] {
-  const found = TYPE_WORDS.find((word) => word === written);
+function typeWordOf(where: string, written: Exact): FactTypeWord {
+  const found = FACT_TYPE_WORDS.find((word) => word === written);
   if (found === undefined) {
     throw new DefinitionsUnreadable(where, "is not a fact type");
   }
@@ -288,13 +280,13 @@ function operationOf(kind: Shape): DefinedOperation {
   const word = body.text("grant");
   const grant = GRANT_WORDS.find((each) => each === word);
   if (grant === undefined) {
-    throw new DefinitionsUnreadable(`${body.where}.grant`, "is not start, state, retract, join or leave");
+    throw new DefinitionsUnreadable(`${body.where}.grant`, `is not ${oneOf(GRANT_WORDS)}`);
   }
   const parameters = body.list("parameters").map((written, at): DefinedParameter => {
     const parameter = Shape.of(`${body.where}.parameters[${at}]`, written);
     const name = parameter.text("name");
     const type = parameter.member("type");
-    if (type !== null && typeof type === "object" && !Array.isArray(type)) {
+    if (isExactObject(type)) {
       return { name, unit: Shape.of(`${parameter.where}.type`, type).text("unit") };
     }
     return { name, type: typeWordOf(`${parameter.where}.type`, type) };

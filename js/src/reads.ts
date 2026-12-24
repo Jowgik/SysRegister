@@ -63,6 +63,7 @@ export interface KindUnit {
   readonly unit: Id;
   readonly kind: string;
   readonly version: number;
+  readonly startedAt: bigint;
   readonly transaction: Id;
 }
 
@@ -161,6 +162,8 @@ export interface NodeBody {
   readonly pairs: string;
   readonly duplicates: string;
   readonly direction: string;
+  /** The kind of a nested kind's inner node; null for a flat kind. */
+  readonly inner: string | null;
   readonly rules: readonly KindRule[];
 }
 
@@ -220,7 +223,7 @@ export function nodeMembersOf(fields: Fields): NodeMembers {
 export function kindUnitsOf(fields: Fields): KindUnits {
   return {
     kind: fields.text("kind"),
-    units: fields.list("units").map((each) => ({ unit: parseId(each.text("unit")), kind: each.text("kind"), version: each.number("version"), transaction: parseId(each.text("transaction")) })),
+    units: fields.list("units").map((each) => ({ unit: parseId(each.text("unit")), kind: each.text("kind"), version: each.number("version"), startedAt: BigInt(each.number("startedAt")), transaction: parseId(each.text("transaction")) })),
   };
 }
 
@@ -300,6 +303,7 @@ function heldKindOf(fields: Fields): HeldKind {
       pairs: node.text("pairs"),
       duplicates: node.text("duplicates"),
       direction: node.text("direction"),
+      inner: node.isNull("inner") ? null : node.text("inner"),
       rules: node.list("rules").map(ruleOf),
     })),
     operation: present(fields, "operation", (operation) => ({

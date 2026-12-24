@@ -19,16 +19,19 @@
 import { fetchWithWake, Applied, Front } from "./client.js";
 import { Signer } from "./claim.js";
 import { Content, emptyContent, signCommand, Transfer } from "./command.js";
-import { lookedHash } from "./developer.js";
+import { lookedHash, NamedReadRequest } from "./developer.js";
 import { SregRefusal, checkedCode } from "./errors.js";
 import { Exact, parseExact } from "./exactjson.js";
+import { ExactMembers, exactWhole, isExactList, isExactObject, NUMBER_NOT_EXACT } from "./exactshape.js";
+import { HEADER, JSON_MEDIA, STATUS } from "./http.js";
 import { Id, issueId, parseId } from "./id.js";
 import { SregOptions, Why } from "./jowgik.js";
 import { WireError } from "./json.js";
+import { I64_LEAST, I64_MOST } from "./limits.js";
 import { measureOf } from "./measures.js";
 import { EnvironmentWallNotFounded, KeyPlace } from "./place.js";
 import { SecretKey } from "./secretkey.js";
-import { proofBody } from "./wire.js";
+import { pathOf, proofBody, routes } from "./wire.js";
 
 export { isMeasureName, measureOf, MeasureNameMalformed } from "./measures.js";
 
@@ -65,15 +68,12 @@ export class MoveAmountUnwritable extends Error {
   }
 }
 
-const LEAST = -(2n ** 63n);
-const MOST = 2n ** 63n - 1n;
-
 function wholeOf(currency: string, given: bigint | number): bigint {
-  if (typeof given === "number" && !Number.isSafeInteger(given)) {
-    throw new MoveAmountUnwritable(currency, "a number is a whole number below 2^53; give a bigint for a larger one");
+  const whole = exactWhole(given);
+  if (whole === null) {
+    throw new MoveAmountUnwritable(currency, NUMBER_NOT_EXACT);
   }
-  const whole = BigInt(given);
-  if (whole < LEAST || whole > MOST) {
+  if (whole < I64_LEAST || whole > I64_MOST) {
     throw new MoveAmountUnwritable(currency, "it is beyond a 64-bit whole number");
   }
   return whole;
@@ -93,20 +93,20 @@ export function entryContent(reason: string, project: Id, moves: readonly Move[]
 }
 
 /** The members of a JSON object read exactly, or that the value is no object. */
-function membersOf(value: Exact, where: string): { readonly [name: string]: Exact } {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+function membersOf(value: Exact, where: string): ExactMembers {
+  if (!isExactObject(value)) {
     throw new WireError(where, "not a JSON object");
   }
-  return Object.fromEntries(Object.entries(value));
+  return value;
 }
 
 /** The holdings of an unit's read: the answer's `holdings`, each balance read as the exact whole number it is. */
 export function holdingsOf(answer: Exact): readonly Holding[] {
   const held = membersOf(answer, "a unit's read")["holdings"];
-  if (held === undefined || !Array.isArray(held)) {
+  if (held === undefined || !isExactList(held)) {
     throw new WireError("a unit's read", "no list holdings");
   }
-  return held.map((each: Exact, at: number): Holding => {
+  return held.map((each, at): Holding => {
     const where = `holdings[${at}]`;
     const row = membersOf(each, where);
     const [measure, balance, transaction] = [row["measure"], row["balance"], row["transaction"]];
@@ -147,11 +147,11 @@ export class Ledger {
     this.#coldStartMs = options.coldStartMs;
   }
 
-  /** Moves `moves` in one act: every move is applied, or the engine refuses the act whole with the code of the first it refuses. */
+  /** Moves `moves` in one act: every move is applied, or the engine refuses the act whole with the code of the first it refuses. With `why.idempotencyKey`, the signed claim carries it as its custom key. */
   async transfer(moves: readonly Move[], why: Why = {}): Promise<Applied> {
     const reason = why.reason === undefined ? `moves value in ${moves.length} move${moves.length === 1 ? "" : "s"}` : why.reason;
     const { place, environment } = await this.#homed();
-    return this.#front.act(environment.place.organization, signCommand(environment, entryContent(reason, place.project.wall, moves)));
+    return this.#front.act(environment.place.organization, signCommand(environment, entryContent(reason, place.project.wall, moves), why));
   }
 
   #homed(): Promise<Home> {
@@ -178,12 +178,14 @@ export class Ledger {
   async holdings(unit: Id): Promise<readonly Holding[]> {
     const { place, environment } = await this.#homed();
     const wall = environment.place.organization;
-    const target = `/v1/walls/${wall}/units/${unit}/named`;
-    const body = { project: place.project.wall, names: [] as string[], proof: proofBody(environment.proof(lookedHash(unit, []))) };
-    const reply = await fetchWithWake(`${this.#base}${target}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, "POST", target, true, this.#coldStartMs);
+    const route = routes.namedUnit;
+    const target = pathOf(route, { wall, unit });
+    const body: NamedReadRequest = { project: place.project.wall, names: [], proof: proofBody(environment.proof(lookedHash(unit, []))) };
+    const init: RequestInit = { method: route.method, headers: { [HEADER.contentType]: JSON_MEDIA }, body: JSON.stringify(body) };
+    const reply = await fetchWithWake(`${this.#base}${target}`, init, route.method, target, true, this.#coldStartMs);
     const answer = parseExact(reply.text);
-    if (reply.status !== 200) {
-      throw refusalOf(reply.status, answer, `POST ${target}`);
+    if (reply.status !== STATUS.ok) {
+      throw refusalOf(reply.status, answer, `${route.method} ${target}`);
     }
     return holdingsOf(answer);
   }

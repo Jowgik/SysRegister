@@ -19,7 +19,7 @@ from .definitions import DefinitionsUnreadable
 from .exactjson import parse_exact
 from .ids import Id, parse_id
 from .names import attribute_of
-from .wire import NODE_MEMBERS, PROOF_HEADER, Asked, path_of, proof_body, read_hash
+from .wire import NODE_MEMBERS, PROOF_HEADER, Asked, proof_body, read_hash
 
 
 @dataclass(frozen=True)
@@ -103,7 +103,7 @@ def current_members(front: Front, signer: Signer, node: Id) -> list[Id]:
     """The units that are members of `node` now, from the node's rows (`GET /v1/walls/{wall}/nodes/{node}/members`)."""
     wall = signer.place.organization
     header = json.dumps(proof_body(signer.proof(read_hash(Asked.MEMBERS, node))))
-    fields = front._answered(NODE_MEMBERS, path_of(NODE_MEMBERS, {"wall": wall, "node": node}), {PROOF_HEADER: header}, None)
+    fields = front._answered(NODE_MEMBERS, front.path_of(NODE_MEMBERS, {"wall": wall, "node": node}), {PROOF_HEADER: header}, None)
     return [parse_id(each.text("member")) for each in fields.entries("members") if each.boolean("current")]
 
 

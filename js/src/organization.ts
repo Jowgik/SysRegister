@@ -54,33 +54,33 @@ export class Organization {
     const stated: FactAsk = { attribute: args.kind.stateAttribute, value: value.text(args.state), stance: "assert" };
     const facts = args.facts === undefined ? [stated] : [stated, ...args.facts];
     const content = { ...emptyContent(args.reason), starts: [{ unit, sides: args.kind.sides, kind: { name: args.kind.name, version: args.kind.version }, stateAttribute: args.kind.stateAttribute, facts }] };
-    const applied = await this.front.act(this.id, signCommand(this.#signer, content));
+    const applied = await this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
     return { ...applied, unit };
   }
 
   /** State (or take back, with `stance` "retract") one fact of a unit. */
   async state(args: { readonly unit: Id; readonly attribute: Id; readonly value: FactValue; readonly stance: Stance; readonly reason: string }): Promise<Applied> {
     const content = { ...emptyContent(args.reason), changes: [{ unit: args.unit, facts: [{ attribute: args.attribute, value: args.value, stance: args.stance }] }] };
-    return this.front.act(this.id, signCommand(this.#signer, content));
+    return this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
   }
 
   /** Transfer `amount` minor units of `measure` from one unit to another. */
   async transfer(args: { readonly measure: Id; readonly from: Id; readonly to: Id; readonly amount: bigint; readonly reason: string }): Promise<Applied> {
     const content = { ...emptyContent(args.reason), transfers: [{ measure: args.measure, amount: args.amount, from: args.from, to: args.to }] };
-    return this.front.act(this.id, signCommand(this.#signer, content));
+    return this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
   }
 
   /** Declare a fact a unit may state: its attribute, its type and its limits. */
   async declareFact(args: { readonly declaration: FactDeclaration; readonly reason: string }): Promise<Applied> {
     const content = { ...emptyContent(args.reason), declarations: [{ case: "fact" as const, declaration: args.declaration }] };
-    return this.front.act(this.id, signCommand(this.#signer, content));
+    return this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
   }
 
   /** Declare a measure units may hold value in. */
   async declareMeasure(args: { readonly reason: string }): Promise<Declared> {
     const measure = issueId();
     const content = { ...emptyContent(args.reason), declarations: [{ case: "measure" as const, measure }] };
-    const applied = await this.front.act(this.id, signCommand(this.#signer, content));
+    const applied = await this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
     return { ...applied, measure };
   }
 
@@ -91,7 +91,7 @@ export class Organization {
   async beginKey(args: { readonly added: KeyFile; readonly reason: string }): Promise<Applied> {
     const place = this.#signer.place;
     const content = { ...emptyContent(args.reason), keyings: [{ case: "begin" as const, origin: place.origin, id: args.added.id, agent: place.agent, publicBytes: args.added.key.publicBytes }] };
-    const applied = await this.front.act(this.id, signCommand(this.#signer, content));
+    const applied = await this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
     args.added.place({ ...place, keyId: args.added.id });
     return applied;
   }
@@ -99,7 +99,7 @@ export class Organization {
   /** End the key `ended`: refused at once afterwards. */
   async endKey(args: { readonly ended: Id; readonly reason: string }): Promise<Applied> {
     const content = { ...emptyContent(args.reason), keyings: [{ case: "end" as const, key: args.ended }] };
-    return this.front.act(this.id, signCommand(this.#signer, content));
+    return this.front.act(this.id, signCommand(this.#signer, content, { reason: args.reason }));
   }
 
   /** The facts a unit holds now, each with its stance and the transaction that stated it: a retraction is a line of its own. */

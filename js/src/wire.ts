@@ -7,9 +7,10 @@ import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
 import { toBase64 } from "./octets.js";
 import { routes } from "./routes.js";
+import { READ_TAG } from "./tags.js";
 
 /** The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it. */
-export const CONTRACT_VERSION = 24;
+export const CONTRACT_VERSION = 28;
 
 /** The product's `GET /v1/contract` answers a version other than the one this SDK is written against (`CONTRACT_VERSION`). */
 export class ContractVersionMismatch extends Error {
@@ -43,13 +44,28 @@ export interface Route {
 /** Every route of the front, in the contract's order: made from docs/contract.json (./routes.ts, sdk/python/scripts/routes.py). */
 export { routes };
 
-/** The path of a route with the ids it names filled in. */
+/** The header a request of a product's path names its product in (contract 28): the id the path names, and the front refuses another (JG1638). */
+export const PRODUCT_HEADER = "x-sreg-product";
+
+/** What a wall's path begins with in contract 28, and what contract 27 began it with, which the front still serves (docs/contract.json `deprecated`). */
+const UNDER_PRODUCT = "/v1/products/{product}/walls/{wall}/";
+const UNDER_WALL = "/v1/walls/{wall}/";
+
+/** The path of a route with the ids it names filled in. A wall whose product the ids do not name (one founded alone, which is of no
+ * product, or one a front of contract 27 placed) is named by the path contract 27 gave it. */
 export function pathOf(route: Route, ids: { readonly [name: string]: string }): string {
-  let path = route.path;
+  let path = route.path.startsWith(UNDER_PRODUCT) && ids["product"] === undefined ? UNDER_WALL + route.path.slice(UNDER_PRODUCT.length) : route.path;
   for (const [name, id] of Object.entries(ids)) {
     path = path.replace(`{${name}}`, id);
   }
   return path;
+}
+
+/** The product header of a request to `target`: the product its path names, or none for a path under no product. */
+export function productHeader(target: string): { readonly [name: string]: string } {
+  const segments = target.split("/");
+  const product = segments[3];
+  return segments[1] === "v1" && segments[2] === "products" && product !== undefined ? { [PRODUCT_HEADER]: product } : {};
 }
 
 /** The environment a wall belongs to (ADR 0005 section 3): its name on the wire is its case's name in lower case. */
@@ -78,7 +94,6 @@ export enum Asked {
 /** The one query of the read of a kind's units: the kind's name (crates/front/src/route.rs `KIND`). */
 export const KIND = "kind";
 
-const READ_TAG = "jowgik.front.read.1";
 const FACTOR_TAG = "jowgik.front.factor.1";
 const PLATFORM_TAG = "jowgik.front.platform.1";
 

@@ -4,14 +4,11 @@
 
 import { ed25519 } from "@noble/curves/ed25519";
 import { SregTransportError } from "./errors.js";
+import { STATUS } from "./http.js";
 import { Id, idBytes, parseId } from "./id.js";
 import { Fields, WireError } from "./json.js";
 import { concat, fromBase64, i64, utf8 } from "./octets.js";
-
-const HASH_BYTES = 32;
-const SIGNATURE_BYTES = 64;
-/** The bytes of the sealer's public key (RFC 8032). */
-const SEALER_KEY_BYTES = 32;
+import { HASH_BYTES, KEY_BYTES, SIGNATURE_BYTES } from "./sizes.js";
 
 /** The context a sealed head's message starts with (crates/seal/src/head.rs `CONTEXT`). */
 const HEAD_CONTEXT = "jowgik.sealed-head.1";
@@ -175,12 +172,12 @@ export async function readSealerKey(headStore: string, organization: Id): Promis
   } catch (failure) {
     throw new SregTransportError("GET", name, failure instanceof Error ? failure : new Error("the connection failed"));
   }
-  if (reply.status !== 200) {
+  if (reply.status !== STATUS.ok) {
     throw new SealerKeyUnread(name, reply.status);
   }
   const key = new Uint8Array(await reply.arrayBuffer());
-  if (key.length !== SEALER_KEY_BYTES) {
-    throw new WireError(`GET ${name}`, `the key is ${key.length} bytes, not ${SEALER_KEY_BYTES}`);
+  if (key.length !== KEY_BYTES) {
+    throw new WireError(`GET ${name}`, `the key is ${key.length} bytes, not ${KEY_BYTES}`);
   }
   try {
     ed25519.Point.fromBytes(key, false);

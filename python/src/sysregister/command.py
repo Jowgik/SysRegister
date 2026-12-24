@@ -16,6 +16,7 @@ from enum import IntEnum
 from typing import Literal
 
 from . import carried
+from ._sizes import ID_RANDOM_BYTES
 from .base import SregError
 from .claim import Received, Signer, put_received
 from .declaration import FactDeclaration, declaration_fields, put_declaration
@@ -60,7 +61,7 @@ def action_of(operation: Operation | Sequence[Operation]) -> Id:
         return action_of(sorted_operations[0])
     fields: list[Field] = [f_text(MANY_TAG), f_count(len(sorted_operations)), *(f_int(int(each)) for each in sorted_operations)]
     seed = leaf(Domain.ACTION, fields)
-    return id_at(0, seed[:10])
+    return id_at(0, seed[:ID_RANDOM_BYTES])
 
 
 @dataclass(frozen=True)

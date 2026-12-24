@@ -4,6 +4,7 @@
 
 import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
+import { READ_TAG } from "./tags.js";
 import { CONTRACT_VERSION, ProofBody } from "./wire.js";
 
 /** The version of the routes' contract the developer layer is written against: the SDK's one version (wire.ts `CONTRACT_VERSION`). */
@@ -17,8 +18,6 @@ export enum DeveloperAsked {
   Place = 13,
   Query = 14,
 }
-
-const READ_TAG = "jowgik.front.read.1";
 
 /** The environment a deploy moves, as the developer names it: the sandbox wall or the product's live wall (`Target`). */
 export type Target = "sandbox" | "production";

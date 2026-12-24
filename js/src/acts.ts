@@ -15,10 +15,12 @@
 import { Applied } from "./client.js";
 import { Defined } from "./definitions.js";
 import { Id } from "./id.js";
+import type { Why } from "./jowgik.js";
 import { Move } from "./money.js";
 import { FactInput, namedBodyText, NamedBody, namedFacts, WrittenBody } from "./named.js";
 import { emptyBody } from "./body.js";
 import { Operation } from "./command.js";
+import { whyOf } from "./why.js";
 
 /** A builder with no part: an act that does nothing is no act. */
 export class ActEmpty extends Error {
@@ -46,9 +48,9 @@ export interface StartedUnits {
 /** What the builders ask of the developer's client. */
 export interface ActHost {
   definitions(): Defined | null;
-  write(written: WrittenBody, idempotencyKey?: string): Promise<Applied>;
+  write(written: WrittenBody, why: Why): Promise<Applied>;
   startedIn(kind: string, transaction: Id): Promise<readonly Id[]>;
-  sendMoves(reason: string, moves: readonly Move[], idempotencyKey?: string): Promise<Applied>;
+  sendMoves(reason: string, moves: readonly Move[], why: Why): Promise<Applied>;
 }
 
 /** An act that starts units, each of a kind with its facts by name. */
@@ -66,12 +68,13 @@ export class StartAct {
       throw new ActEmpty("starts");
     }
     const defined = this.host.definitions();
+    const said = reason === undefined ? `starts ${this.parts.length} units` : reason;
     const body: NamedBody = {
-      ...emptyBody(reason === undefined ? `starts ${this.parts.length} units` : reason),
+      ...emptyBody(said),
       starts: this.parts.map((each) => ({ kind: each.kind, facts: namedFacts(each.facts, defined) })),
       changes: [],
     };
-    const applied = await this.host.write({ text: namedBodyText(body), operation: Operation.Start }, idempotencyKey);
+    const applied = await this.host.write({ text: namedBodyText(body), operation: Operation.Start }, whyOf(said, idempotencyKey));
     const found = new Map<string, readonly Id[]>();
     const taken = new Map<string, number>();
     const units: Id[] = [];
@@ -121,13 +124,14 @@ export class ChangeAct {
         reads.push({ unit: each.unit, version: each.expect });
       }
     }
+    const said = reason === undefined ? `changes ${this.parts.length} units` : reason;
     const body: NamedBody = {
-      ...emptyBody(reason === undefined ? `changes ${this.parts.length} units` : reason),
+      ...emptyBody(said),
       starts: [],
       changes: this.parts.map((each) => ({ target: { unit: each.unit }, facts: namedFacts(each.facts, defined) })),
       reads,
     };
-    return this.host.write({ text: namedBodyText(body), operation: Operation.State }, idempotencyKey);
+    return this.host.write({ text: namedBodyText(body), operation: Operation.State }, whyOf(said, idempotencyKey));
   }
 }
 
@@ -146,12 +150,13 @@ export class RetractAct {
       throw new ActEmpty("retracts");
     }
     const defined = this.host.definitions();
+    const said = reason === undefined ? `takes back facts of ${this.parts.length} units` : reason;
     const body: NamedBody = {
-      ...emptyBody(reason === undefined ? `takes back facts of ${this.parts.length} units` : reason),
+      ...emptyBody(said),
       starts: [],
       changes: this.parts.map((each) => ({ target: { unit: each.unit }, facts: namedFacts(each.facts, defined, "retract") })),
     };
-    return this.host.write({ text: namedBodyText(body), operation: Operation.Retract }, idempotencyKey);
+    return this.host.write({ text: namedBodyText(body), operation: Operation.Retract }, whyOf(said, idempotencyKey));
   }
 }
 
@@ -169,13 +174,14 @@ export class JoinAct {
     if (this.parts.length === 0) {
       throw new ActEmpty("joins");
     }
+    const said = reason === undefined ? `joins ${this.parts.length} members` : reason;
     const body: NamedBody = {
-      ...emptyBody(reason === undefined ? `joins ${this.parts.length} members` : reason),
+      ...emptyBody(said),
       joins: this.parts.map((each) => ({ member: { unit: each.member }, node: each.node })),
       starts: [],
       changes: [],
     };
-    return this.host.write({ text: namedBodyText(body), operation: Operation.Join }, idempotencyKey);
+    return this.host.write({ text: namedBodyText(body), operation: Operation.Join }, whyOf(said, idempotencyKey));
   }
 }
 
@@ -193,13 +199,14 @@ export class LeaveAct {
     if (this.parts.length === 0) {
       throw new ActEmpty("leaves");
     }
+    const said = reason === undefined ? `takes ${this.parts.length} members out` : reason;
     const body: NamedBody = {
-      ...emptyBody(reason === undefined ? `takes ${this.parts.length} members out` : reason),
+      ...emptyBody(said),
       leaves: this.parts.map((each) => ({ member: { unit: each.member }, node: each.node })),
       starts: [],
       changes: [],
     };
-    return this.host.write({ text: namedBodyText(body), operation: Operation.Leave }, idempotencyKey);
+    return this.host.write({ text: namedBodyText(body), operation: Operation.Leave }, whyOf(said, idempotencyKey));
   }
 }
 
@@ -218,7 +225,7 @@ export class TransferAct {
       throw new ActEmpty("transfers");
     }
     const said = reason === undefined ? `moves value in ${this.parts.length} move${this.parts.length === 1 ? "" : "s"}` : reason;
-    return this.host.sendMoves(said, this.parts, idempotencyKey);
+    return this.host.sendMoves(said, this.parts, whyOf(said, idempotencyKey));
   }
 }
 

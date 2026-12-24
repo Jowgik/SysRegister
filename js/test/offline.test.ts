@@ -232,13 +232,13 @@ test("the SDK's only runtime dependencies are the two audited Ed25519 and sha256
   assert.ok(existsSync(join(import.meta.dirname, "..", "..", "package-lock.json")));
 });
 
-test("contract version 24: the number of the version, and the numbers the heads and declaring reads ask by", () => {
-  assert.equal(CONTRACT_VERSION, 24);
+test("contract version 28: the number of the version, and the numbers the heads and declaring reads ask by", () => {
+  assert.equal(CONTRACT_VERSION, 28);
   assert.equal(Asked.Heads, 8);
   assert.equal(Asked.Declaring, 9);
   assert.deepEqual(
     [routes.heads.method, routes.heads.path, routes.kindDeclaring.method, routes.kindDeclaring.path],
-    ["GET", "/v1/walls/{wall}/heads/{number}", "GET", "/v1/walls/{wall}/kinds/{kind}/declaring"],
+    ["GET", "/v1/products/{product}/walls/{wall}/heads/{number}", "GET", "/v1/products/{product}/walls/{wall}/kinds/{kind}/declaring"],
   );
   assert.equal(pathOf(routes.heads, { wall: "w", number: "7" }), "/v1/walls/w/heads/7");
 });
@@ -343,6 +343,7 @@ test("the kinds answer of version 5 is read whole: an entity's value, a node's s
             pairs: "once",
             duplicates: "refused",
             direction: "nested",
+            inner: "Squad",
             rules: [rule],
           },
         },
@@ -367,6 +368,7 @@ test("the kinds answer of version 5 is read whole: an entity's value, a node's s
     pairs: "once",
     duplicates: "refused",
     direction: "nested",
+    inner: "Squad",
     rules: [guard],
   });
   assert.deepEqual(pay?.operation?.guards, [guard]);

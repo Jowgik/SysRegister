@@ -10,7 +10,9 @@ import { Operation } from "./command.js";
 import { Signer } from "./claim.js";
 import { DefinitionsUnreadable } from "./definitions.js";
 import { Exact, parseExact } from "./exactjson.js";
+import { ExactMembers, isExactList, isExactObject } from "./exactshape.js";
 import { Id } from "./id.js";
+import type { Why } from "./jowgik.js";
 import { attributeOf } from "./names.js";
 
 /** The kind a node is begun under: its name and the version the wall holds. */
@@ -27,14 +29,11 @@ export interface Member {
 /** The member kinds a kind of the definitions file names, in the file's order; a kind that is no membership names none. */
 export function memberKindsOf(text: string, kind: string): readonly string[] {
   const file = parseExact(text);
-  if (file === null || typeof file !== "object" || Array.isArray(file)) {
-    throw new DefinitionsUnreadable("file", "is not an object");
-  }
-  const kinds = Object.entries(file).find(([name]) => name === "kinds");
-  if (kinds === undefined || !Array.isArray(kinds[1])) {
+  const kinds = valueOf(objectOf(file, "file"), "kinds");
+  if (kinds === undefined || !isExactList(kinds)) {
     throw new DefinitionsUnreadable("file.kinds", "is not a list");
   }
-  for (const each of kinds[1]) {
+  for (const each of kinds) {
     const held = objectOf(each, "kinds[]");
     if (valueOf(held, "name") === kind) {
       const part = valueOf(held, "membership");
@@ -45,7 +44,7 @@ export function memberKindsOf(text: string, kind: string): readonly string[] {
       if (named === undefined) {
         return [];
       }
-      if (!Array.isArray(named)) {
+      if (!isExactList(named)) {
         throw new DefinitionsUnreadable(`kinds.${kind}.membership.member_kinds`, "is not a list");
       }
       return named.map((one) => {
@@ -59,16 +58,15 @@ export function memberKindsOf(text: string, kind: string): readonly string[] {
   throw new DefinitionsUnreadable("file.kinds", `holds no kind named ${kind}`);
 }
 
-function objectOf(value: Exact, where: string): { readonly [name: string]: Exact } {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+function objectOf(value: Exact, where: string): ExactMembers {
+  if (!isExactObject(value)) {
     throw new DefinitionsUnreadable(where, "is not an object");
   }
-  return value as { readonly [name: string]: Exact };
+  return value;
 }
 
-function valueOf(held: { readonly [name: string]: Exact }, name: string): Exact | undefined {
-  const found = Object.entries(held).find(([each]) => each === name);
-  return found === undefined ? undefined : found[1];
+function valueOf(held: ExactMembers, name: string): Exact | undefined {
+  return Object.hasOwn(held, name) ? held[name] : undefined;
 }
 
 /** A node begun: `first` joins it as it begins and `others` join with it, and it states `stateFact` (the name of the kind's state fact) as `state`. */
@@ -97,13 +95,13 @@ export function leaveBody(reason: string, member: Member, node: Id): DeveloperBo
 }
 
 /** Begins a node: one act, the operation join. */
-export async function beginNode(front: Front, signer: Signer, body: DeveloperBody, idempotencyKey?: string): Promise<Applied> {
-  return front.actText(signer, JSON.stringify(body), Operation.Join, idempotencyKey);
+export async function beginNode(front: Front, signer: Signer, body: DeveloperBody, why: Why): Promise<Applied> {
+  return front.actText(signer, JSON.stringify(body), Operation.Join, why);
 }
 
 /** A join or a leave: one act, its one operation read from the body. */
-export async function writeLink(front: Front, signer: Signer, body: DeveloperBody, idempotencyKey?: string): Promise<Applied> {
-  return front.actBody(signer, body, idempotencyKey);
+export async function writeLink(front: Front, signer: Signer, body: DeveloperBody, why: Why): Promise<Applied> {
+  return front.actBody(signer, body, why);
 }
 
 /** The units that are members of `node` now, from the node's rows. */

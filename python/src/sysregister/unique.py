@@ -10,17 +10,18 @@ facts and the holder's name are not built.
 from __future__ import annotations
 
 from .base import SregError
+from .codes import Code
 from .definitions import Defined, DefinedFact, kind_of
 from .errors import SregRefusal
 
-FACT_VALUE_REPEATED = "JG1213"
+FACT_VALUE_REPEATED = Code.FactValueRepeated
 """The engine's code of a value another unit of the kind already holds (crates/unit/src/refusal.rs `FactValueRepeated`)."""
 
-UNIQUE_FACT_UNLISTED = "JG1558"
-"""The front's code of a kind's `unique` that names a fact the kind does not list, or its state."""
+UNIQUE_FACT_UNLISTED = Code.DefinitionsComparisonUnknown
+"""The front's code of a fact's `unique` word that is not `exact` or `ignoring_case` (crates/contract/src/definitions.rs `ComparisonUnknown`)."""
 
-UNIQUE_FACT_REPEATED = "JG1559"
-"""The front's code of a kind's `unique` that names one fact twice."""
+UNIQUE_FACT_REPEATED = Code.LinkAmbiguous
+"""The front's code of two links that could not be told apart (crates/contract/src/definitions.rs `LinkAmbiguous`), not of a `unique` mark."""
 
 
 def is_value_held(error: SregError) -> bool:

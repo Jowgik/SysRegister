@@ -1,7 +1,9 @@
 // An id is a uuid version 7 (crates/base/src/id.rs): issued by the maker of the act, parsed from outside text, never any other uuid.
 // Its text is the lower-case hyphenated form Rust's `Uuid::to_string` writes, so the same id is the same text on both sides.
 
+import { MICROS_PER_MILLI } from "./limits.js";
 import { fromHex, toHex } from "./octets.js";
+import { ID_BYTES, ID_RANDOM_BYTES } from "./sizes.js";
 
 /** `length` bytes of the system's randomness (WebCrypto's generator, the same in Node and in a browser). */
 export function randomBytes(length: number): Uint8Array {
@@ -15,7 +17,6 @@ export type Id = string & { readonly [idBrand]: true };
 
 const HEX = "0123456789abcdef";
 const DASHES = [8, 13, 18, 23];
-const MICROS_PER_MILLI = 1000n;
 const MILLIS_MOST = 0xffff_ffff_ffffn;
 
 /** Text or bytes that are no id, with the reason. */
@@ -51,7 +52,7 @@ export function idBytes(id: Id): Uint8Array {
 
 /** The id sixteen bytes hold: refused unless version 7. */
 export function idFromBytes(bytes: Uint8Array): Id {
-  if (bytes.length !== 16) {
+  if (bytes.length !== ID_BYTES) {
     throw new IdMalformed(toHex(bytes), "not a uuid");
   }
   const hex = toHex(bytes);
@@ -63,10 +64,10 @@ export function idFromBytes(bytes: Uint8Array): Id {
  * `Builder::from_unix_timestamp_millis` lays it out (the same layout `base::id::derive` uses).
  */
 export function idAt(millis: bigint, random: Uint8Array): Id {
-  if (random.length !== 10 || millis < 0n || millis > MILLIS_MOST) {
+  if (random.length !== ID_RANDOM_BYTES || millis < 0n || millis > MILLIS_MOST) {
     throw new IdMalformed(toHex(random), "not a uuid");
   }
-  const bytes = new Uint8Array(16);
+  const bytes = new Uint8Array(ID_BYTES);
   const view = new DataView(bytes.buffer);
   const given = new DataView(random.buffer, random.byteOffset, random.byteLength);
   view.setUint32(0, Number(millis >> 16n));
@@ -74,7 +75,7 @@ export function idAt(millis: bigint, random: Uint8Array): Id {
   view.setUint8(6, 0x70 | (given.getUint8(0) & 0x0f));
   view.setUint8(7, given.getUint8(1));
   view.setUint8(8, (given.getUint8(2) & 0x3f) | 0x80);
-  for (let at = 3; at < 10; at += 1) {
+  for (let at = 3; at < ID_RANDOM_BYTES; at += 1) {
     view.setUint8(6 + at, given.getUint8(at));
   }
   return idFromBytes(bytes);
@@ -82,7 +83,7 @@ export function idAt(millis: bigint, random: Uint8Array): Id {
 
 /** A new id, made now from the system's randomness. */
 export function issueId(): Id {
-  return idAt(BigInt(Date.now()), randomBytes(10));
+  return idAt(BigInt(Date.now()), randomBytes(ID_RANDOM_BYTES));
 }
 
 /** The time an id's time field holds, in microseconds (crates/base/src/id.rs `micros`). */

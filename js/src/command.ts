@@ -16,10 +16,11 @@ import { putReceived, Received, Signer } from "./claim.js";
 import { declarationFields, FactDeclaration, putDeclaration } from "./declaration.js";
 import { ActFactAsk, encodeValue, FactAsk, FactValue, factTypeNumber, stanceNumber, value } from "./fact.js";
 import { Id, idAt, issueId } from "./id.js";
+import type { Why } from "./jowgik.js";
 import { Domain, field, Field, leaf } from "./leaf.js";
 import { begunNodeId } from "./node_id.js";
-
-const COMMAND_TAG = "jowgik.command.hash.1";
+import { ID_RANDOM_BYTES } from "./sizes.js";
+import { COMMAND_TAG } from "./tags.js";
 
 /** The unit primitives, numbered once (crates/action/src/operation.rs `Operation`). */
 export enum Operation {
@@ -48,14 +49,15 @@ export function actionOf(operation: Operation | readonly Operation[]): Id {
     return idAt(0n, concat([i64(BigInt(operation)), new Uint8Array(2)]));
   }
   const sorted = [...new Set(operation)].sort((one, other) => one - other);
-  if (sorted.length === 0) {
+  const [only, ...others] = sorted;
+  if (only === undefined) {
     throw new NoSingleOperation([]);
   }
-  if (sorted.length === 1) {
-    return actionOf(sorted[0] as Operation);
+  if (others.length === 0) {
+    return actionOf(only);
   }
   const seed = leaf(Domain.Action, [field.text(MANY_TAG), field.count(sorted.length), ...sorted.map((each) => field.int(BigInt(each)))]);
-  return idAt(0n, seed.subarray(0, 10));
+  return idAt(0n, seed.subarray(0, ID_RANDOM_BYTES));
 }
 
 /** Whether a unit may owe (below zero) and whether it may hold (above zero): set once at its start (rule 4). */
@@ -555,12 +557,12 @@ function oneOperation(operations: readonly Operation[]): Operation | null {
   return operations.length === 1 && only !== undefined ? only : null;
 }
 
-/** The command `content` names, signed by `signer` over its hash, naming the action of the operation or mixed set it calls. With `idempotencyKey`, the claim carries it as its custom key: a retry with the same key and the same command answers its recorded outcome. */
-export function signCommand(signer: Signer, content: Content, idempotencyKey?: string): SignedCommand {
+/** The command `content` names, signed by `signer` over its hash, naming the action of the operation or mixed set it calls. With `why.idempotencyKey`, the claim carries it as its custom key: a retry with the same key and the same command answers its recorded outcome. The reason signed is `content.reason`; `why.reason` is not read here. */
+export function signCommand(signer: Signer, content: Content, why: Why): SignedCommand {
   const claim = issueId();
   const operations = called(content);
   const action = actionOf(operations);
-  const received = idempotencyKey === undefined ? signer.proveCommandUnder(claim, hash(content), action) : signer.proveCommandKeyed(claim, hash(content), action, idempotencyKey);
+  const received = why.idempotencyKey === undefined ? signer.proveCommandUnder(claim, hash(content), action) : signer.proveCommandKeyed(claim, hash(content), action, why.idempotencyKey);
   return { bytes: encode(content, received), transaction: content.transaction, operation: oneOperation(operations), operations };
 }
 

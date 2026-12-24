@@ -27,7 +27,7 @@ test("a browser's key founds a wall by the SDK's own founding act, and the wall 
     kinds.kinds.some((each) => each.name === "Agent" && each.className === "agent" && each.carried === "declared"),
     "the Agent kind the founding carried is held",
   );
-  const started = await f.actBody(signer, { ...emptyBody("starts an agent"), starts: [{ kind: "Agent", version: 1, facts: [{ attribute: "01950000-0000-7000-8000-000000000c01", value: { type: "text", value: "active" }, stance: "assert" }] }] });
+  const started = await f.actBody(signer, { ...emptyBody("starts an agent"), starts: [{ kind: "Agent", version: 1, facts: [{ attribute: "01950000-0000-7000-8000-000000000c01", value: { type: "text", value: "active" }, stance: "assert" }] }] }, {});
   assert.equal((await f.outcome(signer, started.transaction)).outcome, "applied");
 });
 
@@ -41,7 +41,7 @@ test("a kind declared by the SDK's body is held as a definition and a direct sta
     ...emptyBody("declares the Ledger kind"),
     declarations: [{ fact: { attribute: state, limits: text, required: true } }, { fact: { attribute: title, limits: text, required: false } }],
     kinds_declared: [{ class: 1, name: "Ledger", version: 1, body: [...body] }],
-  });
+  }, {});
   assert.equal((await f.outcome(signer, declared.transaction)).outcome, "applied");
   const held = (await f.kinds(signer)).kinds.find((each) => each.name === "Ledger");
   assert.ok(held !== undefined && held.className === "entity" && held.version === 1 && held.record !== null, "the Ledger kind is held as an entity at version 1");
@@ -49,7 +49,7 @@ test("a kind declared by the SDK's body is held as a definition and a direct sta
   const refused = await f.actBody(signer, {
     ...emptyBody("starts a ledger"),
     starts: [{ kind: "Ledger", version: 1, facts: [{ attribute: state, value: { type: "text", value: "open" }, stance: "assert" }, { attribute: title, value: { type: "text", value: "March" }, stance: "assert" }] }],
-  }).then(
+  }, {}).then(
     () => null,
     (failure: SregRefusal) => failure,
   );

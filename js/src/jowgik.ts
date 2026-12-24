@@ -26,12 +26,15 @@ import { Defined, compileDefinitions, kindOf } from "./definitions.js";
 import { DeployActBody, DeployBody, deployHash, Target } from "./developer.js";
 import { AppliedAct, MoveRefused, stepCommand, StepWallForeign } from "./deploy.js";
 import { Id, issueId } from "./id.js";
+import { DEPLOY_CALLS, DEPLOY_INTERVAL_MS, DEPLOY_TIMEOUT_MS } from "./limits.js";
 import { EnvironmentWallNotFounded, KeyPlace } from "./place.js";
 import { changeBody, FactInput, FactNamesNeeded, NamedFactState, NamedUnit, startBody, WrittenBody } from "./named.js";
 import { SecretKey } from "./secretkey.js";
+import { OriginKey } from "./key.js";
 import { Signer } from "./claim.js";
 import { signCommand } from "./command.js";
 import { callContent, callOf, OperationArguments, OperationNotDefined, OperationNotHeld } from "./operation.js";
+import { signIn, SignedIn } from "./sign_in.js";
 import { toBase64 } from "./octets.js";
 import { proofBody } from "./wire.js";
 import { pageOf, Query, queryText } from "./query.js";
@@ -41,9 +44,6 @@ export interface ListedPage {
   readonly units: readonly ListedUnit[];
   readonly next: string | null;
 }
-
-/** How many calls of the deploy route one deploy makes: a project's facts, its kinds, the wall's facts and its moves, each asked by the answer before it. */
-const DEPLOY_CALLS = 8;
 
 /** What a call of `sreg` is given: the front's URL, the developer's secret key (its text or the key read), and optionally the definitions the client types values by. */
 export interface SregOptions {
@@ -151,7 +151,7 @@ export class Sreg implements NodeHost, ActHost {
   #commands(): CommandHost {
     return {
       signer: async () => (await this.#signer()).signer,
-      act: (signer, content, idempotencyKey) => this.#front.act(signer.place.organization, signCommand(signer, content, idempotencyKey)),
+      act: (signer, content, why) => this.#front.act(signer.place.organization, signCommand(signer, content, why)),
     };
   }
 
@@ -162,9 +162,9 @@ export class Sreg implements NodeHost, ActHost {
   }
 
   /** The act that moves `moves`, one signed command: every move applied, or the engine's refusal of the whole. */
-  async sendMoves(reason: string, moves: readonly Move[], idempotencyKey?: string): Promise<Applied> {
+  async sendMoves(reason: string, moves: readonly Move[], why: Why): Promise<Applied> {
     const { signer, project } = await this.#signer();
-    return this.#front.act(signer.place.organization, signCommand(signer, entryContent(reason, project, moves), idempotencyKey));
+    return this.#front.act(signer.place.organization, signCommand(signer, entryContent(reason, project, moves), why));
   }
 
   /** The outcome of the transaction `transaction`: applied or refused, with its code, reason, time, trigger, agent and action. */
@@ -198,25 +198,25 @@ export class Sreg implements NodeHost, ActHost {
   }
 
   /** The act that begins a node of the membership kind `kind` at the version the wall holds, signed here and applied. */
-  async beginNode(reason: string, kind: string, stateFact: string, state: string, first: Id, others: readonly Id[], idempotencyKey?: string): Promise<BegunNode> {
+  async beginNode(reason: string, kind: string, stateFact: string, state: string, first: Id, others: readonly Id[], why: Why): Promise<BegunNode> {
     const { signer, project } = await this.#signer();
     const held = (await this.#front.kinds(signer)).kinds.find((each) => each.name === kind && each.className === "membership");
     if (held === undefined) {
       throw new NodeKindNotHeld(kind);
     }
     const body = beginNodeBody(project, reason, { name: kind, version: held.version }, stateFact, state, { unit: first }, others.map((each) => ({ unit: each })));
-    const applied = await beginNode(this.#front, signer, body, idempotencyKey);
+    const applied = await beginNode(this.#front, signer, body, why);
     return { ...applied, node: begunNodeId(signer.place.organization, applied.transaction, 0) };
   }
 
   /** The act that joins `member` to `node`, signed here and applied. */
-  async joinNode(reason: string, member: Id, node: Id, idempotencyKey?: string): Promise<Applied> {
-    return writeLink(this.#front, (await this.#signer()).signer, joinBody(reason, { unit: member }, node), idempotencyKey);
+  async joinNode(reason: string, member: Id, node: Id, why: Why): Promise<Applied> {
+    return writeLink(this.#front, (await this.#signer()).signer, joinBody(reason, { unit: member }, node), why);
   }
 
   /** The act that takes `member` out of `node`, signed here and applied. */
-  async leaveNode(reason: string, member: Id, node: Id, idempotencyKey?: string): Promise<Applied> {
-    return writeLink(this.#front, (await this.#signer()).signer, leaveBody(reason, { unit: member }, node), idempotencyKey);
+  async leaveNode(reason: string, member: Id, node: Id, why: Why): Promise<Applied> {
+    return writeLink(this.#front, (await this.#signer()).signer, leaveBody(reason, { unit: member }, node), why);
   }
 
   /** The members of `node` now. */
@@ -259,11 +259,17 @@ export class Sreg implements NodeHost, ActHost {
     return { signer: placed.environment, project: placed.place.project.wall };
   }
 
-  /** The act `written` stands for, translated by the front, signed here and applied, under `idempotencyKey` when given. */
-  async write(written: WrittenBody, idempotencyKey?: string): Promise<Applied> {
+  /** Signs an app user in on this product's wall through the token key `publishable` with the ID token `token` and the page's `origin`, optionally with a device key made before the token; answers where the device key signs. */
+  async signIn(publishable: string, token: string, origin: string | null, key?: OriginKey): Promise<SignedIn> {
+    const { signer } = await this.#signer();
+    return signIn(this.#front, signer.place.organization, publishable, token, origin, key);
+  }
+
+  /** The act `written` stands for, translated by the front, signed here and applied, under `why.idempotencyKey` when given. */
+  async write(written: WrittenBody, why: Why): Promise<Applied> {
     const { signer, project } = await this.#signer();
     const translated = await this.#front.translate(signer, project, written.text);
-    return this.#front.actText(signer, translated.body, written.operation, idempotencyKey);
+    return this.#front.actText(signer, translated.body, written.operation, why);
   }
 
   /**
@@ -283,7 +289,7 @@ export class Sreg implements NodeHost, ActHost {
     }
     const reason = why.reason === undefined ? `calls ${operation}` : why.reason;
     const content = callContent(reason, callOf(defined, held.version, given));
-    return this.#front.act(signer.place.organization, signCommand(signer, content, why.idempotencyKey));
+    return this.#front.act(signer.place.organization, signCommand(signer, content, why));
   }
 
   /**
@@ -294,7 +300,7 @@ export class Sreg implements NodeHost, ActHost {
   async erase(erasures: readonly [Erasing, ...Erasing[]], why: Why = {}): Promise<Applied> {
     const { signer, project } = await this.#signer();
     const reason = why.reason === undefined ? `erases facts of ${erasures.length} unit${erasures.length === 1 ? "" : "s"}` : why.reason;
-    return this.#front.actBody(signer, { ...emptyBody(reason), erasures: erasuresOf(project, erasures) }, why.idempotencyKey);
+    return this.#front.actBody(signer, { ...emptyBody(reason), erasures: erasuresOf(project, erasures) }, why);
   }
 
   /** The unit the transaction `transaction` started in `kind`. */
@@ -346,7 +352,7 @@ export class Sreg implements NodeHost, ActHost {
    * wait for the sealer, the same file and acts are posted again every `intervalMs`, at most ceil(timeoutMs / intervalMs) times.
    */
   async deploy(definitions: string, target: Target, wait: DeployWait = {}): Promise<DeployOutcome> {
-    const { intervalMs = 1000, timeoutMs = 60000, onProgress } = wait;
+    const { intervalMs = DEPLOY_INTERVAL_MS, timeoutMs = DEPLOY_TIMEOUT_MS, onProgress } = wait;
     const waitCalls = Math.ceil(Math.round((timeoutMs / intervalMs) * 1e9) / 1e9);
     const placed = await this.#placement();
     if (target !== placed.place.environment) {
@@ -447,7 +453,7 @@ export class KindClient {
   /** Starts a unit of the kind stating `facts` by name; its id is read back from the kind's units by the transaction that made it. */
   async start(facts: { readonly [name: string]: FactInput }, why: Why = {}): Promise<StartedUnit> {
     const reason = why.reason === undefined ? `starts a ${this.name}` : why.reason;
-    const applied = await this.db.write(startBody(reason, this.name, facts, this.db.definitions()), why.idempotencyKey);
+    const applied = await this.db.write(startBody(reason, this.name, facts, this.db.definitions()), why);
     const unit = await this.db.started(this.name, applied.transaction);
     if (unit === null) {
       throw new UnitOfTransactionNotFound(this.name, applied.transaction);
@@ -458,7 +464,7 @@ export class KindClient {
   /** States `facts` of the unit by name. With `expect`, the version of the unit the caller read (`versionOf`): the engine refuses the act JG1390, writing nothing, when the unit has moved past it. */
   async change(unit: Id, facts: { readonly [name: string]: FactInput }, why: ChangeOptions = {}): Promise<Applied> {
     const reason = why.reason === undefined ? `changes a ${this.name}` : why.reason;
-    return this.db.write(changeBody(reason, unit, facts, this.db.definitions(), why.expect === undefined ? null : why.expect), why.idempotencyKey);
+    return this.db.write(changeBody(reason, unit, facts, this.db.definitions(), why.expect === undefined ? null : why.expect), why);
   }
 
   /** The latest version of the unit now, to name as `expect` in a change. */

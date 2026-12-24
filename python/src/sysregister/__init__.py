@@ -11,6 +11,9 @@
     one = db.kind("Note").get(note.unit, ["status", "price"])
 """
 
+__version__ = "0.1.2"
+"""The package's version: set before any module of the package is imported, so the client's user-agent reads this one value."""
+
 from . import define, typed
 from .base import SregError
 from .body import Erasure
@@ -74,8 +77,6 @@ from .secretkey import SecretKey, SecretKeyAbsent, SecretKeyUnreadable
 from .trigger import TriggerKind, read_trigger_kind, write_trigger_kind
 from .unique import FACT_VALUE_REPEATED, is_unique_list_refused, is_value_held
 from .wire import CONTRACT_VERSION, ContractVersionMismatch
-
-__version__ = "0.1.1"
 
 
 def amount(minor: int) -> Amount:

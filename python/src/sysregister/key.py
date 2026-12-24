@@ -11,10 +11,11 @@ from dataclasses import dataclass
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from . import _sizes
 from .base import SregError
 from .ids import Id
 
-KEY_BYTES = 32
+KEY_BYTES = _sizes.KEY_BYTES
 
 
 class SecretNotThirtyTwoBytes(SregError):

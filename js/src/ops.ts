@@ -5,6 +5,7 @@
 import { Id, parseId } from "./id.js";
 import { Fields, WireError } from "./json.js";
 import { fromBase64 } from "./octets.js";
+import { HASH_BYTES } from "./sizes.js";
 import { VerifySubject } from "./wire.js";
 
 /** The filters of `GET /v1/walls/{wall}/acts` (crates/serve/src/ops.rs `parse_query`): each one set narrows the list. A time is the
@@ -192,8 +193,8 @@ export function exportMadeOf(fields: Fields): ExportMade {
 
 export function verifiedOf(fields: Fields): Verified {
   const headRoot = fromBase64(fields.text("headRoot"));
-  if (headRoot.length !== 32) {
-    throw new WireError(fields.where, `headRoot holds ${headRoot.length} bytes, not the signed head's 32`);
+  if (headRoot.length !== HASH_BYTES) {
+    throw new WireError(fields.where, `headRoot holds ${headRoot.length} bytes, not the signed head's ${HASH_BYTES}`);
   }
   return {
     kind: oneOf(fields, "kind", ["record", "act"] as const),

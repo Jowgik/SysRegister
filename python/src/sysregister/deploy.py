@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._words import target_of
 from .carried import CarriedVersion, Declared, Moved, carried_facts
 from .claim import Signer
 from .command import Content, FactDeclared, SignedCommand, empty_content, sign_command
@@ -103,13 +104,6 @@ class DeployAnswer:
     """True when the wall holds the file's version of every kind and nothing is left to sign."""
 
 
-def _target_of(text: str, where: str) -> Target:
-    match text:
-        case "sandbox" | "production":
-            return text
-    raise WireError(where, f"environment {text!r} is neither sandbox nor production")
-
-
 def _step_of(fields: Fields) -> Step:
     act = fields.text("act")
     wall, project, reason = parse_id(fields.text("wall")), parse_id(fields.text("project")), fields.text("reason")
@@ -141,7 +135,7 @@ def deploy_answer_of(fields: Fields) -> DeployAnswer:
     return DeployAnswer(
         project=parse_id(fields.text("project")),
         wall=parse_id(fields.text("wall")),
-        environment=_target_of(fields.text("environment"), fields.where),
+        environment=target_of(fields.text("environment"), fields.where),
         applied=tuple(AppliedAct(parse_id(each.text("wall")), parse_id(each.text("transaction"))) for each in fields.entries("applied")),
         refusal=_refusal_of(fields.object("refused")) if fields.has("refused") else NoDeployRefusal(),
         sealing=tuple(fields.texts("sealing")),

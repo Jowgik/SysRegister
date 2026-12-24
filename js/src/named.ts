@@ -6,6 +6,7 @@
 import { bodyHash, DeveloperBody, emptyBody } from "./body.js";
 import { Operation } from "./command.js";
 import { declarationOf, Defined } from "./definitions.js";
+import { exactWhole, NUMBER_NOT_EXACT, printExact } from "./exactshape.js";
 import { FactValue, Stance, decodeValue, stanceOf } from "./fact.js";
 import { equal, fromBase64 } from "./octets.js";
 import { Id, parseId } from "./id.js";
@@ -60,13 +61,11 @@ export class FactValueUnwritable extends Error {
 }
 
 function wholeOf(fact: string, given: number | bigint): bigint {
-  if (typeof given === "bigint") {
-    return given;
+  const whole = exactWhole(given);
+  if (whole === null) {
+    throw new FactValueUnwritable(fact, NUMBER_NOT_EXACT);
   }
-  if (!Number.isSafeInteger(given)) {
-    throw new FactValueUnwritable(fact, "a number is a whole number below 2^53; give a bigint for a larger one");
-  }
-  return BigInt(given);
+  return whole;
 }
 
 function describe(given: FactInput): string {
@@ -160,36 +159,20 @@ export function namedFacts(facts: { readonly [name: string]: FactInput }, define
 
 /** The JSON text a body written with names is sent as: whole numbers beyond 2^53 written exactly, as their bigint digits. */
 export function namedBodyText(body: NamedBody): string {
-  return print(body);
+  return printExact(body);
 }
 
 /** A body that starts one unit of `kind` stating `facts`; its operation is Start. */
 export function startBody(reason: string, kind: string, facts: { readonly [name: string]: FactInput }, defined: Defined | null): WrittenBody {
   const body: NamedBody = { ...emptyBody(reason), starts: [{ kind, facts: factsOf(facts, defined, "assert") }], changes: [] };
-  return { text: print(body), operation: Operation.Start };
+  return { text: printExact(body), operation: Operation.Start };
 }
 
 /** A body that states `facts` of the unit `unit`; its operation is State. With `expect`, it names the version of the unit it read (JG1390 when the unit has moved past it). */
 export function changeBody(reason: string, unit: Id, facts: { readonly [name: string]: FactInput }, defined: Defined | null, expect: number | null = null): WrittenBody {
   const reads = expect === null ? [] : [{ unit, version: expect }];
   const body: NamedBody = { ...emptyBody(reason), starts: [], changes: [{ target: { unit }, facts: factsOf(facts, defined, "assert") }], reads };
-  return { text: print(body), operation: Operation.State };
-}
-
-/** JSON text of a value with whole numbers beyond 2^53 written exactly: a `bigint` is its digits. */
-function print(value: null | boolean | number | bigint | string | object): string {
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((each) => print(each)).join(",")}]`;
-  }
-  return `{${Object.entries(value)
-    .map(([name, each]) => `${JSON.stringify(name)}:${print(each)}`)
-    .join(",")}}`;
+  return { text: printExact(body), operation: Operation.State };
 }
 
 /** The front's translation of a body written with names, read by its fields. */

@@ -4,6 +4,7 @@
 // admitted (its operands' types, the attributes its kind describes) is the engine's check when the kind is declared, not the SDK's.
 
 import { Put } from "./bytes.js";
+import { FACT_TYPE_NUMBER, FactTypeWord, OPERATOR_NUMBER, OperatorWord } from "./definition_words.js";
 import { encodeValue, factTypeNumber, FactValue } from "./fact.js";
 import { Id } from "./id.js";
 
@@ -13,39 +14,10 @@ export type Holder = "unit" | "member" | "node" | "peer";
 const HOLDER: { readonly [holder in Holder]: bigint } = { unit: 1n, member: 2n, node: 3n, peer: 4n };
 
 /** The comparison of a rule (`Operator`), each by its number. */
-export type Operator =
-  | "equal"
-  | "not_equal"
-  | "less_than"
-  | "less_than_or_equal"
-  | "greater_than"
-  | "greater_than_or_equal"
-  | "between"
-  | "overlaps"
-  | "disjoint"
-  | "contains"
-  | "adjacent"
-  | "implies";
-
-const OPERATOR: { readonly [operator in Operator]: bigint } = {
-  equal: 1n,
-  not_equal: 2n,
-  less_than: 3n,
-  less_than_or_equal: 4n,
-  greater_than: 5n,
-  greater_than_or_equal: 6n,
-  between: 7n,
-  overlaps: 8n,
-  disjoint: 9n,
-  contains: 10n,
-  adjacent: 11n,
-  implies: 13n,
-};
+export type Operator = OperatorWord;
 
 /** The type a rule reads a fact as: the names of the fact types (`FactType`). */
-export type RuleFactType = "time" | "amount" | "yes_no" | "text" | "bytes" | "number" | "decimal";
-
-const FACT_TYPE: { readonly [type in RuleFactType]: bigint } = { time: 1n, amount: 2n, yes_no: 3n, text: 4n, bytes: 5n, number: 6n, decimal: 7n };
+export type RuleFactType = FactTypeWord;
 
 /** A value a rule holds: a fact's value, an id, or a span of times or of amounts (`Value`). */
 export type RuleValue =
@@ -115,7 +87,7 @@ function putOperand(put: Put, operand: Operand): void {
   } else if (operand === "act_agent") {
     put.number(12n);
   } else if ("fact" in operand) {
-    put.number(1n).number(HOLDER[operand.fact.holder]).id(operand.fact.attribute).number(FACT_TYPE[operand.fact.type]);
+    put.number(1n).number(HOLDER[operand.fact.holder]).id(operand.fact.attribute).number(FACT_TYPE_NUMBER[operand.fact.type]);
   } else if ("identity" in operand) {
     put.number(2n).number(HOLDER[operand.identity]);
   } else if ("constant" in operand) {
@@ -131,7 +103,7 @@ function putOperand(put: Put, operand: Operand): void {
     put.number(7n);
     putFilter(put, operand.count);
   } else if ("fold" in operand) {
-    put.number(8n).number(FOLD[operand.fold.function]).id(operand.fold.attribute).number(FACT_TYPE[operand.fold.type]);
+    put.number(8n).number(FOLD[operand.fold.function]).id(operand.fold.attribute).number(FACT_TYPE_NUMBER[operand.fold.type]);
     putFilter(put, operand.fold.filter);
   } else if ("present" in operand) {
     put.number(9n).number(HOLDER[operand.present.holder]).id(operand.present.attribute);
@@ -149,7 +121,7 @@ function putOperand(put: Put, operand: Operand): void {
 
 function putRule(put: Put, rule: Rule): void {
   putOperand(put, rule.left);
-  put.number(OPERATOR[rule.operator]);
+  put.number(OPERATOR_NUMBER[rule.operator]);
   putOperand(put, rule.right);
 }
 

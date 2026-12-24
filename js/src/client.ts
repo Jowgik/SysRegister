@@ -2,6 +2,7 @@
 // signed route takes the `Signer` that signs it as claim.rs signs: no bearer token, no second proof path. Every answer is read by
 // its fields (`Fields`), a refusal is a `SregRefusal` and an answer that is not the contract's is a `WireError`.
 
+import pkg from "../package.json" with { type: "json" };
 import { KindDeclaring, kindDeclaringOf, SignedHead, signedHeadOf } from "./anchored.js";
 import { bodyHash, bodyOperation, DeveloperBody } from "./body.js";
 import { Claim, Custom, Received, signClaim, Signer } from "./claim.js";
@@ -13,8 +14,11 @@ import { QUERY, queryHash } from "./query.js";
 import { SecretKey } from "./secretkey.js";
 import { causeOf, checkedCode, DefinitionsPlace, SregRefusal, SregTransportError, RefusalCase, RefusalCause } from "./errors.js";
 import { NamedUnit, namedUnitOf, Translated, translatedOf } from "./named.js";
+import { HEADER, JSON_MEDIA, STATUS } from "./http.js";
 import { Id, issueId, parseId } from "./id.js";
+import type { Why } from "./jowgik.js";
 import { Fields, Json, parseJson, WireError } from "./json.js";
+import { COLD_START_DEFAULT_MS, MILLIS_PER_SECOND, WAKE_FIRST_WAIT_MS, WAKE_HINT_MOST_SECONDS, WAKE_HINT_SECONDS } from "./limits.js";
 import {
   KindUnits,
   kindUnitsOf,
@@ -71,6 +75,7 @@ import {
   pathOf,
   PROOF_HEADER,
   ProductBody,
+  productHeader,
   proofBody,
   readHash,
   readNamedHash,
@@ -188,12 +193,22 @@ interface Sent {
   readonly fields: Fields;
 }
 
+/** The `user-agent` header of every request the SDK sends to the front, by which the front's telemetry names the client
+ * (crates/serve/src/telemetry/client.rs): the SDK and the package's one version (package.json `version`). */
+export const USER_AGENT = "sysregister-typescript/" + pkg.version;
 
+/** The variable that names the whole wait for a paused product to wake, in milliseconds. */
+const COLD_START_VARIABLE = "SREG_COLD_START_MS";
+
+/** Node's variables, none in a browser: `process` is read through `globalThis` because the browser build has no type of it. */
+const ENVIRONMENT = (globalThis as { process?: { env?: { readonly [name: string]: string | undefined } } }).process?.env;
+const CONFIGURED_COLD_START = ENVIRONMENT === undefined ? undefined : ENVIRONMENT[COLD_START_VARIABLE];
 
 /** The default total wait for a paused product to wake, in milliseconds (SREG_COLD_START_MS overrides it). */
-const ENVIRONMENT = (globalThis as { process?: { env?: { SREG_COLD_START_MS?: string } } }).process?.env;
-const CONFIGURED_COLD_START = ENVIRONMENT === undefined ? undefined : ENVIRONMENT.SREG_COLD_START_MS;
-export const COLD_START_MS = CONFIGURED_COLD_START === undefined ? 15000 : Number(CONFIGURED_COLD_START);
+export const COLD_START_MS = CONFIGURED_COLD_START === undefined ? COLD_START_DEFAULT_MS : Number(CONFIGURED_COLD_START);
+
+/** What the gate answers, with 403, to a signed ask of a paused product. */
+const WAKING_ANSWER = '{"refused":"unproven"}';
 
 /** The one fetch of the SDK: a connection failure is a transport error, and the gate's waking answers (403 unproven, 503 with Retry-After) are retried until the product wakes or the cap passes. The unsigned contract read wakes a paused product because the gate refuses a place ask there; it is sent once, plainly, before the first retry. */
 export async function fetchWithWake(url: string, init: RequestInit, method: string, target: string, wake = true, coldStartMs = COLD_START_MS): Promise<{ status: number; text: string }> {
@@ -208,15 +223,17 @@ export async function fetchWithWake(url: string, init: RequestInit, method: stri
       throw new SregTransportError(method, target, failure instanceof Error ? failure : new Error("the connection failed"));
     }
     const text = await reply.text();
-    const hint = wakeDelaySeconds(reply.status, text, reply.headers.get("retry-after"));
+    const retryAfter = reply.headers.get(HEADER.retryAfter);
+    const hint = wakeDelaySeconds(reply.status, text, retryAfter);
     if (!wake || hint === null) {
       return { status: reply.status, text };
     }
-    if (reply.status === 403 && !warmed) {
+    if (reply.status === STATUS.forbidden && !warmed) {
       warmed = true;
       if (url.endsWith(target)) {
+        const { method: warmMethod, path } = routes.contract;
         try {
-          await fetchWithWake(url.slice(0, url.length - target.length) + "/v1/contract", { method: "GET" }, "GET", "/v1/contract", false);
+          await fetchWithWake(url.slice(0, url.length - target.length) + path, { method: warmMethod, headers: { [HEADER.userAgent]: USER_AGENT } }, warmMethod, path, false);
         } catch (failure) {
           // the warm read failing leaves the next retry to answer for the product
         }
@@ -227,21 +244,23 @@ export async function fetchWithWake(url: string, init: RequestInit, method: stri
     if (elapsed >= coldStartMs) {
       throw new SregTransportError(method, target, new Error("the product did not wake within " + elapsed + " ms: the gate answered " + reply.status));
     }
-    const backoff = Math.min(1000 * 2 ** step, coldStartMs - elapsed);
-    const waitMs = reply.status === 503 && reply.headers.get("retry-after") !== null ? Math.min(hint * 1000, coldStartMs - elapsed) : Math.max(backoff, hint * 1000);
+    const remaining = coldStartMs - elapsed;
+    const hintMs = hint * MILLIS_PER_SECOND;
+    const backoff = Math.min(WAKE_FIRST_WAIT_MS * 2 ** step, remaining);
+    const waitMs = reply.status === STATUS.unavailable && retryAfter !== null ? hintMs : Math.max(backoff, hintMs);
     step += 1;
-    await sleep(Math.min(waitMs, coldStartMs - elapsed));
+    await sleep(Math.min(waitMs, remaining));
   }
 }
 
 /** Seconds to wait before the one retry of a waking product's answer, or null when the answer is not the gate's wake answer. */
 export function wakeDelaySeconds(status: number, text: string, retryAfter: string | null): number | null {
-  if (status === 503 && retryAfter !== null) {
+  if (status === STATUS.unavailable && retryAfter !== null) {
     const seconds = Number(retryAfter);
-    return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 5) : 1;
+    return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, WAKE_HINT_MOST_SECONDS) : WAKE_HINT_SECONDS;
   }
-  if (status === 403 && text.trim() === '{"refused":"unproven"}') {
-    return 1;
+  if (status === STATUS.forbidden && text.trim() === WAKING_ANSWER) {
+    return WAKE_HINT_SECONDS;
   }
   return null;
 }
@@ -253,6 +272,8 @@ function sleep(ms: number): Promise<void> {
 export class Front {
   readonly #base: string;
   readonly #coldStartMs: number;
+  /** The product of each wall a key's place named (`place`): a wall is of one product for good. */
+  readonly #products = new Map<string, string>();
 
   /** A client of the front at `baseUrl`, such as `http://127.0.0.1:8080`; `coldStartMs` caps the wait for a paused product to wake. */
   constructor(baseUrl: string, coldStartMs: number = COLD_START_MS) {
@@ -260,8 +281,15 @@ export class Front {
     this.#coldStartMs = coldStartMs;
   }
 
+  /** The path of `route` with `ids` filled in, under the product of the wall they name when a key's place named it. */
+  #pathOf(route: Route, ids: { readonly [name: string]: string }): string {
+    const wall = ids["wall"];
+    const product = wall === undefined ? undefined : this.#products.get(wall);
+    return pathOf(route, product === undefined ? ids : { product, ...ids });
+  }
+
   async #send(route: Route, target: string, headers: { [name: string]: string }, body: string | null): Promise<Sent> {
-    const init: RequestInit = { method: route.method, headers: { "content-type": "application/json", ...headers } };
+    const init: RequestInit = { method: route.method, headers: { [HEADER.contentType]: JSON_MEDIA, [HEADER.userAgent]: USER_AGENT, ...productHeader(target), ...headers } };
     if (body !== null) {
       init.body = body;
     }
@@ -272,15 +300,26 @@ export class Front {
   /** A 200 answer's fields, or the refusal a non-200 answer is. */
   async #answered(route: Route, target: string, headers: { [name: string]: string }, body: string | null): Promise<Fields> {
     const sent = await this.#send(route, target, headers, body);
-    if (sent.status === 200) {
+    if (sent.status === STATUS.ok) {
       return sent.fields;
     }
     throw refusalOf(sent);
   }
 
+  /** `POST /v1/walls/{wall}/sign-in`: signs an app user in with the token key `body.publishable`, the ID token `body.token` and the device's public key; `origin` is the page's Origin header, none when the request names none. */
+  async signIn(
+    wall: Id,
+    body: { readonly publishable: string; readonly token: string; readonly public: string },
+    origin: string | null,
+  ): Promise<{ readonly wall: Id; readonly agent: Id; readonly origin: Id; readonly key: Id }> {
+    const headers: { [name: string]: string } = origin === null ? {} : { [HEADER.origin]: origin };
+    const fields = await this.#answered(routes.signIn, this.#pathOf(routes.signIn, { wall }), headers, JSON.stringify(body));
+    return { wall: parseId(fields.text("wall")), agent: parseId(fields.text("agent")), origin: parseId(fields.text("origin")), key: parseId(fields.text("key")) };
+  }
+
   /** `GET /v1/contract`: the routes and their shapes, versioned. */
   async contract(): Promise<Contract> {
-    const fields = await this.#answered(routes.contract, pathOf(routes.contract, {}), {}, null);
+    const fields = await this.#answered(routes.contract, this.#pathOf(routes.contract, {}), {}, null);
     const list = fields.list("routes");
     return { version: fields.number("version"), routes: list.map((each) => each.toJson()), proof: fields.object("proof").toJson() };
   }
@@ -295,44 +334,44 @@ export class Front {
   /** `POST /v1/walls`: on the portal's order (its proof over the request, as every platform request's), the engine issues an organization of this environment, which its first agent's creation act names. */
   async issueOrganization(portal: Signer, environment: Environment): Promise<IssuedOrganization> {
     const body: IssueBody = { environment };
-    const fields = await this.#portal(routes.organizations, pathOf(routes.organizations, {}), portal, JSON.stringify(body));
+    const fields = await this.#portal(routes.organizations, this.#pathOf(routes.organizations, {}), portal, JSON.stringify(body));
     return { organization: parseId(fields.text("wall")), environment: environmentOf(fields.text("environment")) };
   }
 
   /** `POST /v1/walls/{wall}/founding`: on the portal's order (its proof over the request, as every platform request's), the organization created with its first key and its creation act. With `environment`, the one `issueOrganization` answered, the body is contract 13's and a front that paused or restarted after the issue still creates it; without it, the body is contract 12's and only the front that issued the organization creates it. */
   async createOrganization(portal: Signer, organization: Id, creation: CreationBody, environment?: Environment): Promise<Created> {
     const body: CreationBody = environment === undefined ? creation : { ...creation, environment };
-    const fields = await this.#portal(routes.creation, pathOf(routes.creation, { wall: organization }), portal, JSON.stringify(body));
+    const fields = await this.#portal(routes.creation, this.#pathOf(routes.creation, { wall: organization }), portal, JSON.stringify(body));
     return { ...applied(fields), keyName: fields.text("key") };
   }
 
   /** `POST /v1/walls/{wall}/acts`: a signed command applied by the organization's writer. */
   async act(organization: Id, command: SignedCommand): Promise<Applied> {
     const body: ActBody = { command: toBase64(command.bytes) };
-    return applied(await this.#answered(routes.acts, pathOf(routes.acts, { wall: organization }), {}, JSON.stringify(body)));
+    return applied(await this.#answered(routes.acts, this.#pathOf(routes.acts, { wall: organization }), {}, JSON.stringify(body)));
   }
 
-  /** `POST /v1/walls/{wall}/acts` in the developer's own form: the body as JSON text, its hash signed by `signer` under the action of the operations it does, under the caller's idempotency key when given. */
-  async actBody(signer: Signer, body: DeveloperBody, idempotencyKey?: string): Promise<Applied> {
-    return this.actText(signer, JSON.stringify(body), bodyOperation(body), idempotencyKey);
+  /** `POST /v1/walls/{wall}/acts` in the developer's own form: the body as JSON text, its hash signed by `signer` under the action of the operations it does, under `why.idempotencyKey` when given. */
+  async actBody(signer: Signer, body: DeveloperBody, why: Why): Promise<Applied> {
+    return this.actText(signer, JSON.stringify(body), bodyOperation(body), why);
   }
 
-  /** `POST /v1/walls/{wall}/acts` for a body whose exact text is given: its hash signed by `signer` under the action of `operation`, the operation or mixed operations the body calls. With `idempotencyKey`, the claim carries it as its custom key. */
-  async actText(signer: Signer, text: string, operation: Operation | readonly Operation[], idempotencyKey?: string): Promise<Applied> {
+  /** `POST /v1/walls/{wall}/acts` for a body whose exact text is given: its hash signed by `signer` under the action of `operation`, the operation or mixed operations the body calls. With `why.idempotencyKey`, the claim carries it as its custom key. The reason signed is the text's; `why.reason` is not read here. */
+  async actText(signer: Signer, text: string, operation: Operation | readonly Operation[], why: Why): Promise<Applied> {
     const hash = bodyHash(text);
     const place = signer.place;
-    const custom: Custom = idempotencyKey === undefined ? { case: "absent" } : { case: "key", text: idempotencyKey };
+    const custom: Custom = why.idempotencyKey === undefined ? { case: "absent" } : { case: "key", text: why.idempotencyKey };
     const claim: Claim = { organization: place.organization, id: issueId(), origin: place.origin, agent: place.agent, action: actionOf(operation), payload: hash, custom };
     const sent: BodyActBody = { body: text, hash: toBase64(hash), proof: proofBody(signClaim(signer.key, place.keyId, claim)) };
-    return applied(await this.#answered(routes.acts, pathOf(routes.acts, { wall: place.organization }), {}, JSON.stringify(sent)));
+    return applied(await this.#answered(routes.acts, this.#pathOf(routes.acts, { wall: place.organization }), {}, JSON.stringify(sent)));
   }
 
   /** `POST /v1/walls/{wall}/deploy`: the project's definitions moved toward an environment's wall; the answer of a call that applied an act the engine refused is a 409 that holds the answer, and is read as one. */
   async deploy(project: Id, body: DeployBody): Promise<DeployAnswer> {
     const route = routes.deploy;
-    const target = pathOf(route, { wall: project });
+    const target = this.#pathOf(route, { wall: project });
     const sent = await this.#send(route, target, {}, JSON.stringify(body));
-    if (sent.status === 200 || (sent.status === 409 && !sent.fields.has("code"))) {
+    if (sent.status === STATUS.ok || (sent.status === STATUS.conflict && !sent.fields.has("code"))) {
       return deployAnswerOf(sent.fields);
     }
     throw refusalOf(sent);
@@ -341,7 +380,17 @@ export class Front {
   /** `GET /v1/keys/{key}/place`: where `secret`'s key signs, proven by `signer`, the key on its project wall under any agent and action (the front proves the key as the claim's own agent). */
   async place(signer: Signer, secret: SecretKey): Promise<KeyPlace> {
     const route = routes.place;
-    return keyPlaceOf(await this.#signedGet(route, pathOf(route, { key: secret.id }), signer, placeHash(secret.id)), secret);
+    const fields = await this.#signedGet(route, this.#pathOf(route, { key: secret.id }), signer, placeHash(secret.id));
+    const place = keyPlaceOf(fields, secret);
+    // A front of contract 27 names no product: its walls are asked for by their own paths, as that contract has them.
+    if (fields.has("product")) {
+      const product = parseId(fields.text("product"));
+      this.#products.set(place.project.wall, product);
+      if (place.environmentWall !== null) {
+        this.#products.set(place.environmentWall.wall, product);
+      }
+    }
+    return place;
   }
 
   /** `POST /v1/walls/{wall}/acts/named`: a body written with names turned into the body the engine reads, by a proof `signer` signs over the text. */
@@ -349,7 +398,7 @@ export class Front {
     const route = routes.namedAct;
     const wall = signer.place.organization;
     const body: NamedActRequest = { project, body: text, proof: proofBody(signer.proof(writtenHash(wall, text))) };
-    return translatedOf(await this.#answered(route, pathOf(route, { wall }), {}, JSON.stringify(body)));
+    return translatedOf(await this.#answered(route, this.#pathOf(route, { wall }), {}, JSON.stringify(body)));
   }
 
   /** `POST /v1/walls/{wall}/units/{unit}/named`: a unit read by the fact names asked, by a proof `signer` signs over the unit and the names. */
@@ -357,28 +406,27 @@ export class Front {
     const route = routes.namedUnit;
     const wall = signer.place.organization;
     const body: NamedReadRequest = { project, names, proof: proofBody(signer.proof(lookedHash(unit, names))) };
-    return namedUnitOf(await this.#answered(route, pathOf(route, { wall, unit }), {}, JSON.stringify(body)));
+    return namedUnitOf(await this.#answered(route, this.#pathOf(route, { wall, unit }), {}, JSON.stringify(body)));
   }
 
   /** `POST /v1/walls/{wall}/acts` for a live key's act: the command with the portal's word that a second factor was passed. */
   async actFactored(organization: Id, command: SignedCommand, factor: { readonly at: bigint; readonly proof: Received }): Promise<Applied> {
     const second: FactorBody = { at: Number(factor.at), proof: proofBody(factor.proof) };
     const body: FactoredActBody = { command: toBase64(command.bytes), second_factor: second };
-    return applied(await this.#answered(routes.acts, pathOf(routes.acts, { wall: organization }), {}, JSON.stringify(body)));
+    return applied(await this.#answered(routes.acts, this.#pathOf(routes.acts, { wall: organization }), {}, JSON.stringify(body)));
   }
 
   /** `POST /v1/walls/{wall}/reads`: the facts a unit holds now, by a read `signer` signs. */
   async readFacts(signer: Signer, unit: Id): Promise<UnitFacts> {
     const body: ReadBody = { unit, proof: proofBody(signer.proof(readHash(Asked.Facts, unit))) };
     const wall = signer.place.organization;
-    return unitFactsOf(await this.#answered(routes.reads, pathOf(routes.reads, { wall }), {}, JSON.stringify(body)));
+    return unitFactsOf(await this.#answered(routes.reads, this.#pathOf(routes.reads, { wall }), {}, JSON.stringify(body)));
   }
 
   /** `GET /v1/walls/{wall}/outcomes/{transaction}`: the transaction's outcome as the record holds it, by a read `signer` signs. */
   async outcome(signer: Signer, transaction: Id): Promise<TransactionOutcome> {
     const wall = signer.place.organization;
-    const header = JSON.stringify(proofBody(signer.proof(readHash(Asked.Outcome, transaction))));
-    const fields = await this.#answered(routes.outcome, pathOf(routes.outcome, { wall, transaction }), { [PROOF_HEADER]: header }, null);
+    const fields = await this.#signedGet(routes.outcome, this.#pathOf(routes.outcome, { wall, transaction }), signer, readHash(Asked.Outcome, transaction));
     const outcome = fields.text("outcome");
     if (outcome !== "applied" && outcome !== "refused") {
       throw new WireError(fields.where, `outcome ${JSON.stringify(outcome)} is neither applied nor refused`);
@@ -398,8 +446,7 @@ export class Front {
   /** `GET /v1/walls/{wall}/replay`: every stored act of the wall run again, each difference named, by a read `signer` signs. */
   async replay(signer: Signer): Promise<Replay> {
     const wall = signer.place.organization;
-    const header = JSON.stringify(proofBody(signer.proof(readHash(Asked.Replay, wall))));
-    const fields = await this.#answered(routes.replay, pathOf(routes.replay, { wall }), { [PROOF_HEADER]: header }, null);
+    const fields = await this.#signedGet(routes.replay, this.#pathOf(routes.replay, { wall }), signer, readHash(Asked.Replay, wall));
     return {
       organization: parseId(fields.text("wall")),
       acts: fields.number("acts"),
@@ -416,45 +463,45 @@ export class Front {
   /** `GET /v1/walls/{wall}/nodes/{node}/members`: the members of a node, each with every row that joined or left it. */
   async nodeMembers(signer: Signer, node: Id): Promise<NodeMembers> {
     const wall = signer.place.organization;
-    return nodeMembersOf(await this.#signedGet(routes.nodeMembers, pathOf(routes.nodeMembers, { wall, node }), signer, readHash(Asked.Members, node)));
+    return nodeMembersOf(await this.#signedGet(routes.nodeMembers, this.#pathOf(routes.nodeMembers, { wall, node }), signer, readHash(Asked.Members, node)));
   }
 
   /** `GET /v1/walls/{wall}/units?kind={name}`: the units of a kind, each with the kind and version it is pinned to. */
   async unitsOf(signer: Signer, kind: string): Promise<KindUnits> {
     const wall = signer.place.organization;
-    const target = `${pathOf(routes.unitsOf, { wall })}?${KIND}=${encodeURIComponent(kind)}`;
+    const target = `${this.#pathOf(routes.unitsOf, { wall })}?${KIND}=${encodeURIComponent(kind)}`;
     return kindUnitsOf(await this.#signedGet(routes.unitsOf, target, signer, readNamedHash(Asked.Units, wall, kind)));
   }
 
   /** `GET /v1/walls/{wall}/units?kind={name}&query={json}`: one page of a kind's units held to the query whose exact JSON text is `text`, signed over that text. */
   async unitsQueried(signer: Signer, kind: string, text: string): Promise<Fields> {
     const wall = signer.place.organization;
-    const target = `${pathOf(routes.unitsOf, { wall })}?${KIND}=${encodeURIComponent(kind)}&${QUERY}=${encodeURIComponent(text)}`;
+    const target = `${this.#pathOf(routes.unitsOf, { wall })}?${KIND}=${encodeURIComponent(kind)}&${QUERY}=${encodeURIComponent(text)}`;
     return this.#signedGet(routes.unitsOf, target, signer, queryHash(wall, kind, text));
   }
 
   /** `GET /v1/walls/{wall}/units/{unit}/versions`: every version of a unit, with its transaction, time and facts. */
   async unitVersions(signer: Signer, unit: Id): Promise<UnitVersions> {
     const wall = signer.place.organization;
-    return unitVersionsOf(await this.#signedGet(routes.unitVersions, pathOf(routes.unitVersions, { wall, unit }), signer, readHash(Asked.Versions, unit)));
+    return unitVersionsOf(await this.#signedGet(routes.unitVersions, this.#pathOf(routes.unitVersions, { wall, unit }), signer, readHash(Asked.Versions, unit)));
   }
 
   /** `GET /v1/walls/{wall}/kinds`: each kind version in force, with its class, body and declaring transaction. */
   async kinds(signer: Signer): Promise<OrganizationKinds> {
     const wall = signer.place.organization;
-    return organizationKindsOf(await this.#signedGet(routes.kinds, pathOf(routes.kinds, { wall }), signer, readHash(Asked.Kinds, wall)));
+    return organizationKindsOf(await this.#signedGet(routes.kinds, this.#pathOf(routes.kinds, { wall }), signer, readHash(Asked.Kinds, wall)));
   }
 
   /** `GET /v1/walls/{wall}/heads/{number}`: the sealer's signed head of the organization at the commit's number (from 1), by a read `signer` signs over that number. */
   async head(signer: Signer, number: bigint): Promise<SignedHead> {
     const wall = signer.place.organization;
-    return signedHeadOf(await this.#signedGet(routes.heads, pathOf(routes.heads, { wall, number: number.toString() }), signer, readNumberedHash(Asked.Heads, wall, number)));
+    return signedHeadOf(await this.#signedGet(routes.heads, this.#pathOf(routes.heads, { wall, number: number.toString() }), signer, readNumberedHash(Asked.Heads, wall, number)));
   }
 
   /** `GET /v1/walls/{wall}/kinds/{kind}/declaring`: the act that carried the kind's version in force, as the organization sealed it, by a read `signer` signs over the kind's name. */
   async kindDeclaring(signer: Signer, kind: string): Promise<KindDeclaring> {
     const wall = signer.place.organization;
-    const target = pathOf(routes.kindDeclaring, { wall, kind: encodeURIComponent(kind) });
+    const target = this.#pathOf(routes.kindDeclaring, { wall, kind: encodeURIComponent(kind) });
     return kindDeclaringOf(await this.#signedGet(routes.kindDeclaring, target, signer, readNamedHash(Asked.Declaring, wall, kind)));
   }
 
@@ -468,7 +515,7 @@ export class Front {
 
   /** `GET /v1/walls/{wall}/acts`: the wall's acts in sealed order, each accepted or refused with its code and words, narrowed by `filter` (`{}` for every act). */
   async actsOf(signer: Signer, filter: ActsFilter): Promise<ActsList> {
-    const path = pathOf(routes.actsOf, { wall: signer.place.organization });
+    const path = this.#pathOf(routes.actsOf, { wall: signer.place.organization });
     const query = actsQuery(filter);
     const target = query === null ? path : `${path}?${query}`;
     return actsListOf(await this.#operation("actsOf", target, signer, null));
@@ -476,18 +523,18 @@ export class Front {
 
   /** `GET /v1/walls/{wall}/webhooks`: the wall's webhook endpoints with their recorded deliveries. */
   async webhooks(signer: Signer): Promise<Webhooks> {
-    return webhooksOf(await this.#operation("webhooks", pathOf(routes.webhooks, { wall: signer.place.organization }), signer, null));
+    return webhooksOf(await this.#operation("webhooks", this.#pathOf(routes.webhooks, { wall: signer.place.organization }), signer, null));
   }
 
   /** `POST /v1/walls/{wall}/webhooks`: an endpoint added to the wall at `url`, its signing key id made by the front. */
   async addWebhook(signer: Signer, url: string): Promise<Webhook> {
     const body: WebhookBody = { url };
-    return webhookOf(await this.#operation("addWebhook", pathOf(routes.addWebhook, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+    return webhookOf(await this.#operation("addWebhook", this.#pathOf(routes.addWebhook, { wall: signer.place.organization }), signer, JSON.stringify(body)));
   }
 
   /** `GET /v1/walls/{wall}/readiness-runs`: the wall's readiness runs, in the order recorded. */
   async readinessRuns(signer: Signer): Promise<ReadinessRuns> {
-    return readinessRunsOf(await this.#operation("readinessRuns", pathOf(routes.readinessRuns, { wall: signer.place.organization }), signer, null));
+    return readinessRunsOf(await this.#operation("readinessRuns", this.#pathOf(routes.readinessRuns, { wall: signer.place.organization }), signer, null));
   }
 
   /**
@@ -497,24 +544,24 @@ export class Front {
    */
   async addReadinessRun(signer: Signer, version: number, suiteExit?: number): Promise<ReadinessRun> {
     const body: ReadinessBody = suiteExit === undefined ? { version } : { version, suiteExit };
-    return readinessRunOf(await this.#operation("addReadinessRun", pathOf(routes.addReadinessRun, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+    return readinessRunOf(await this.#operation("addReadinessRun", this.#pathOf(routes.addReadinessRun, { wall: signer.place.organization }), signer, JSON.stringify(body)));
   }
 
   /** `POST /v1/walls/{wall}/exports`: the wall's export to plain Postgres. The front of contract 17 refuses it with JG1595, a `SregRefusal`. */
   async exportWall(signer: Signer): Promise<ExportMade> {
     const body: ExportBody = {};
-    return exportMadeOf(await this.#operation("exports", pathOf(routes.exports, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+    return exportMadeOf(await this.#operation("exports", this.#pathOf(routes.exports, { wall: signer.place.organization }), signer, JSON.stringify(body)));
   }
 
   /** `POST /v1/walls/{wall}/verify`: the record or act `id` checked against the wall's sealed head. */
   async verify(signer: Signer, kind: VerifySubject, id: Id): Promise<Verified> {
     const body: VerifyBody = { kind, id };
-    return verifiedOf(await this.#operation("verify", pathOf(routes.verify, { wall: signer.place.organization }), signer, JSON.stringify(body)));
+    return verifiedOf(await this.#operation("verify", this.#pathOf(routes.verify, { wall: signer.place.organization }), signer, JSON.stringify(body)));
   }
 
   /** `GET /v1/platform`: the ids a portal names in its claims on the platform wall. */
   async platform(): Promise<PlatformIds> {
-    const fields = await this.#answered(routes.platform, pathOf(routes.platform, {}), {}, null);
+    const fields = await this.#answered(routes.platform, this.#pathOf(routes.platform, {}), {}, null);
     return {
       organization: parseId(fields.text("wall")),
       origin: parseId(fields.text("origin")),
@@ -533,13 +580,13 @@ export class Front {
 
   /** `POST /v1/platform/developer`: a verified developer names their organization. */
   async startDeveloper(portal: Signer, start: StartBody): Promise<DeveloperStarted> {
-    const fields = await this.#portal(routes.developer, pathOf(routes.developer, {}), portal, JSON.stringify(start));
+    const fields = await this.#portal(routes.developer, this.#pathOf(routes.developer, {}), portal, JSON.stringify(start));
     return { developer: parseId(fields.text("developer")), organization: parseId(fields.text("organization")), membership: parseId(fields.text("membership")) };
   }
 
   /** `POST /v1/platform/products`: a product with its project organization, live organization and the caller's sandbox organization. */
   async addProduct(portal: Signer, product: ProductBody): Promise<ProductMade> {
-    const fields = await this.#portal(routes.products, pathOf(routes.products, {}), portal, JSON.stringify(product));
+    const fields = await this.#portal(routes.products, this.#pathOf(routes.products, {}), portal, JSON.stringify(product));
     const created = fields.object("foundings");
     return {
       product: parseId(fields.text("product")),
@@ -553,7 +600,7 @@ export class Front {
 
   /** `GET /v1/platform/products?organization={id}`: every product the organization holds. */
   async productsOf(portal: Signer, organization: Id): Promise<ProductList> {
-    const target = `${pathOf(routes.productsOf, {})}?${ORGANIZATION}=${organization}`;
+    const target = `${this.#pathOf(routes.productsOf, {})}?${ORGANIZATION}=${organization}`;
     const fields = await this.#portal(routes.productsOf, target, portal, null);
     return {
       organization: parseId(fields.text("organization")),
@@ -568,7 +615,7 @@ export class Front {
 
   /** `POST /v1/platform/products/{product}/members`: a developer joins a product and their sandbox is founded. */
   async addMember(portal: Signer, product: Id, member: MemberBody): Promise<MemberAdded> {
-    const fields = await this.#portal(routes.members, pathOf(routes.members, { product }), portal, JSON.stringify(member));
+    const fields = await this.#portal(routes.members, this.#pathOf(routes.members, { product }), portal, JSON.stringify(member));
     return { product: parseId(fields.text("product")), developer: parseId(fields.text("developer")), sandboxOrganization: parseId(fields.text("sandbox_wall")), creation: parseId(fields.text("founding")) };
   }
 
@@ -577,7 +624,7 @@ export class Front {
    * closed is refused JG1577 by the key, live wall and member routes, and a product with a wall founded by the developer's own key JG1578
    * before any act. A delete sent again answers the same. */
   async deleteProduct(portal: Signer, product: Id, body: DeleteBody): Promise<ProductDeleted> {
-    const fields = await this.#portal(routes.delete, pathOf(routes.delete, { product }), portal, JSON.stringify(body));
+    const fields = await this.#portal(routes.delete, this.#pathOf(routes.delete, { product }), portal, JSON.stringify(body));
     const state = fields.text("state");
     if (state !== "closed") {
       throw new WireError(fields.where, `a 200 answer whose state is ${JSON.stringify(state)}, not closed`);

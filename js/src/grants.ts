@@ -11,6 +11,7 @@ import { FactAsk, value } from "./fact.js";
 import { Id, issueId } from "./id.js";
 import type { Why } from "./jowgik.js";
 import { OriginKey } from "./key.js";
+import { AGENT_KIND_VERSION } from "./words.js";
 
 /** A grant asks for at least its first holder (`NewGrant::new`). */
 export class GrantWithoutHolder extends Error {
@@ -23,7 +24,7 @@ export class GrantWithoutHolder extends Error {
 /** What the command host gives a builder: the acting signer and the act route. */
 export interface CommandHost {
   signer(): Promise<Signer>;
-  act(signer: Signer, content: Content, idempotencyKey?: string): Promise<Applied>;
+  act(signer: Signer, content: Content, why: Why): Promise<Applied>;
 }
 
 /** A grant made: its act's transaction and time, and the grant node id the act began. */
@@ -83,7 +84,7 @@ export function agentStartContent(transaction: Id, reason: string, unit: Id): Co
   const state: FactAsk = { attribute: STATE_ATTRIBUTE, value: value.text("active"), stance: "assert" };
   return {
     ...emptyContentAt(transaction, reason),
-    starts: [{ unit, sides: { owe: false, hold: false }, kind: { name: AGENT_KIND, version: 1n }, stateAttribute: STATE_ATTRIBUTE, facts: [state] }],
+    starts: [{ unit, sides: { owe: false, hold: false }, kind: { name: AGENT_KIND, version: AGENT_KIND_VERSION }, stateAttribute: STATE_ATTRIBUTE, facts: [state] }],
   };
 }
 
@@ -122,7 +123,7 @@ export class Grants {
     const signer = await this.host.signer();
     const reason = why.reason === undefined ? `grants ${Operation[operation]}` : why.reason;
     const { content, node } = grantContent(signer.place.organization, issueId(), reason, operation, holders);
-    const applied = await this.host.act(signer, content, why.idempotencyKey);
+    const applied = await this.host.act(signer, content, why);
     return { ...applied, node };
   }
 
@@ -130,7 +131,7 @@ export class Grants {
   async revoke(agent: Id, grantNode: Id, why: Why = {}): Promise<Applied> {
     const signer = await this.host.signer();
     const content = grantRevokeContent(issueId(), why.reason === undefined ? "revokes a grant" : why.reason, agent, grantNode);
-    return this.host.act(signer, content, why.idempotencyKey);
+    return this.host.act(signer, content, why);
   }
 }
 
@@ -146,9 +147,10 @@ export class Agents {
     const signer = await this.host.signer();
     const unit = issueId();
     const reason = why.reason === undefined ? "starts an agent" : why.reason;
-    const started = await this.host.act(signer, agentStartContent(issueId(), reason, unit), why.idempotencyKey);
+    const started = await this.host.act(signer, agentStartContent(issueId(), reason, unit), why);
     const key = await newAgentKey(unit);
-    const keyed = await this.host.act(signer, agentKeyBeginContent(issueId(), "begins the agent's key", key));
+    const keyReason = "begins the agent's key";
+    const keyed = await this.host.act(signer, agentKeyBeginContent(issueId(), keyReason, key), { reason: keyReason });
     return { ...started, unit, key, keyTransaction: keyed.transaction, keyTime: keyed.time };
   }
 
@@ -160,8 +162,8 @@ export class Agents {
     const signer = await this.host.signer();
     const key = await newAgentKey(agent);
     const reason = why.reason === undefined ? "rotates an agent's key" : why.reason;
-    const begun = await this.host.act(signer, agentKeyBeginContent(issueId(), reason, key), why.idempotencyKey);
-    const endedAct = await this.host.act(signer, agentKeyEndContent(issueId(), reason, ended));
+    const begun = await this.host.act(signer, agentKeyBeginContent(issueId(), reason, key), why);
+    const endedAct = await this.host.act(signer, agentKeyEndContent(issueId(), reason, ended), { reason });
     return { ...begun, ended, key, endedTransaction: endedAct.transaction, endedTime: endedAct.time };
   }
 }

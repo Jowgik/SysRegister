@@ -8,27 +8,16 @@ offered: no function takes a class by number.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import IntEnum
 from typing import Literal
 
+from ._definition_words import ACCESS_NUMBER, EFFECT_NUMBER, AccessWord, DuplicatesWord, EffectWord, FactTypeWord, GrantWord, PairsWord
+from ._definition_words import KindClass as KindClass
 from .base import SregError
 from .ids import Id
 from .put import Put
 from .rules import Rule, fact_type_word_number, put_rules
 
-
-class KindClass(IntEnum):
-    """The class numbers (`Class`)."""
-
-    ENTITY = 1
-    MEMBERSHIP = 2
-    OPERATION = 3
-    TRANSACTION = 4
-    AGENT = 5
-    TRIGGER = 6
-
-
-Access = Literal["open", "closed"]
+Access = AccessWord
 Sensitivity = Literal["sensitive", "not_sensitive"]
 
 
@@ -38,10 +27,6 @@ class KindMalformed(SregError):
     def __init__(self, why: str) -> None:
         super().__init__(f"the kind's body cannot be written: {why}")
         self.why = why
-
-
-def _access_number(access: Access) -> int:
-    return 1 if access == "open" else 2
 
 
 def _sensitivity_number(mark: Sensitivity) -> int:
@@ -144,7 +129,7 @@ def _put_facets(put: Put, facets: Facets, mark: Sensitivity) -> None:
 
 def agent_body(access: Access, facets: Facets, mark: Sensitivity, rules: tuple[Rule, ...] = ()) -> bytes:
     """The Agent kind's body (`Agent::put`): access, facets, then its rules, in the order declared."""
-    put = Put().number(_access_number(access))
+    put = Put().number(ACCESS_NUMBER[access])
     _put_facets(put, facets, mark)
     put_rules(put, rules)
     return put.done()
@@ -169,7 +154,7 @@ Valued = Undeclared | ValueIn
 
 def entity_body(access: Access, facets: Facets, mark: Sensitivity, valued: Valued, rules: tuple[Rule, ...] = ()) -> bytes:
     """The Entity kind's body (`Entity::put`): access, facets, what its units hold, then its rules."""
-    put = Put().number(_access_number(access))
+    put = Put().number(ACCESS_NUMBER[access])
     _put_facets(put, facets, mark)
     match valued:
         case Undeclared():
@@ -224,6 +209,17 @@ class MembershipRule:
 
 
 @dataclass(frozen=True)
+class Nested:
+    """A nested kind's direction: the special member sits in the outer node, the rest in a node of the kind `inner` names."""
+
+    inner: str
+
+
+Direction = Literal["flat"] | Nested
+"""How a membership kind's nodes give direction (the engine's `Direction`): "flat", or nested in a node of a named kind."""
+
+
+@dataclass(frozen=True)
 class MembershipKind:
     """A Membership kind: the states of its nodes and members, a count rule for every pair of them, and how it is judged."""
 
@@ -233,9 +229,9 @@ class MembershipKind:
     node_states: tuple[str, ...]
     member_states: tuple[str, ...]
     rules: tuple[MembershipRule, ...]
-    direction: Literal["flat", "nested"]
-    pairs: Literal["any", "once"]
-    duplicates: Literal["allowed", "refused"]
+    direction: Direction
+    pairs: PairsWord
+    duplicates: DuplicatesWord
     attributes: tuple[Marked, ...] = ()
     node_rules: tuple[Rule, ...] = field(default=())
 
@@ -261,7 +257,7 @@ def membership_body(kind: MembershipKind) -> bytes:
         if key in held:
             raise KindMalformed(f"the rule for {rule.node_state} and {rule.member_state} is stated twice")
         held[key] = rule
-    put = Put().number(_access_number(kind.access)).id(kind.state).count(len(nodes))
+    put = Put().number(ACCESS_NUMBER[kind.access]).id(kind.state).count(len(nodes))
     for state in nodes:
         put.text(state)
     put.count(len(members))
@@ -274,7 +270,12 @@ def membership_body(kind: MembershipKind) -> bytes:
                 raise KindMalformed(f"no rule for the node state {node} and the member state {member}")
             _put_count(put, rule_held.per_node)
             _put_count(put, rule_held.per_member)
-    put.number(1 if kind.direction == "flat" else 2).number(1 if kind.pairs == "any" else 2).number(1 if kind.duplicates == "allowed" else 2)
+    # A nested kind's inner kind follows its number (`Membership::put`); a flat kind writes the number alone.
+    if isinstance(kind.direction, Nested):
+        put.number(2).text(kind.direction.inner)
+    else:
+        put.number(1)
+    put.number(1 if kind.pairs == "any" else 2).number(1 if kind.duplicates == "allowed" else 2)
     _put_marks(put, _described((kind.state, kind.mark), kind.attributes))
     put_rules(put, kind.node_rules)
     return put.done()
@@ -366,7 +367,7 @@ def trigger_body(origin: TriggerOrigin, attributes: tuple[Marked, ...]) -> bytes
     return put.done()
 
 
-FactTypeName = Literal["time", "amount", "yes_no", "text", "bytes", "number", "decimal"]
+FactTypeName = FactTypeWord
 
 
 @dataclass(frozen=True)
@@ -435,8 +436,8 @@ class LeaveStep:
 
 OperationStep = StartStep | JoinStep | TransferStep | StateStep | RetractStep | LeaveStep
 
-Grant = Literal["start", "state", "retract", "join", "leave", "move"]
-_GRANT_NUMBER: dict[str, int] = {"start": 1, "state": 2, "retract": 3, "join": 4, "leave": 5, "move": 6}
+Grant = GrantWord | Literal["move"]
+_GRANT_NUMBER: dict[Grant, int] = {"start": 1, "state": 2, "retract": 3, "join": 4, "leave": 5, "move": 6}
 
 
 @dataclass(frozen=True)
@@ -506,17 +507,16 @@ def operation_body(kind: OperationKind) -> bytes:
     return put.done()
 
 
-Effect = Literal["value", "fact", "membership"]
-_EFFECT: dict[str, int] = {"value": 1, "fact": 2, "membership": 3}
+Effect = EffectWord
 
 
 def transaction_body(effects: tuple[Effect, ...], attributes: tuple[Marked, ...]) -> bytes:
     """The Transaction kind's body (`Transaction::put`): whole atomicity, the effects in number order, the facts it describes by id."""
-    ordered = sorted(set(effects), key=lambda each: _EFFECT[each])
+    ordered = sorted(set(effects), key=lambda each: EFFECT_NUMBER[each])
     if not ordered:
         raise KindMalformed("a transaction kind allows at least one effect")
     put = Put().number(1).count(len(ordered))
     for effect in ordered:
-        put.number(_EFFECT[effect])
+        put.number(EFFECT_NUMBER[effect])
     _put_marks(put, _described(None, attributes))
     return put.done()

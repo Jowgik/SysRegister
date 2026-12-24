@@ -21,6 +21,8 @@ from typing import Literal
 
 import httpx
 
+from ._limits import SEALER_INTERVAL_SECONDS, SEALER_TIMEOUT_SECONDS
+from ._words import target_of
 from .claim import Signer
 from .client import Front, PlatformIds
 from .errors import SregRefusal, WireError
@@ -163,11 +165,7 @@ def _optional_id(fields: Fields, name: str) -> Id | None:
 
 
 def _environment_of(fields: Fields) -> Target:
-    word = fields.text("environment")
-    match word:
-        case "sandbox" | "production":
-            return word
-    raise WireError(fields.where, f"environment {word!r} is neither sandbox nor production")
+    return target_of(fields.text("environment"), fields.where)
 
 
 def issued_key_of(fields: Fields) -> IssuedKey:
@@ -269,7 +267,7 @@ class Platform:
             raise WireError(fields.where, f"a 200 answer whose state is {state!r}, not closed")
         return ProductDeleted(parse_id(fields.text("product")), "closed")
 
-    def add_member_when_sealed(self, product: Id, developer: Id, sandbox: Id, interval: float = 1.0, timeout: float = 60.0) -> MemberOutcome:
+    def add_member_when_sealed(self, product: Id, developer: Id, sandbox: Id, interval: float = SEALER_INTERVAL_SECONDS, timeout: float = SEALER_TIMEOUT_SECONDS) -> MemberOutcome:
         """Joins a developer, asking again every `interval` seconds, at most `timeout / interval` times, while the front refuses.
 
         A sandbox wall is founded under the project once the sealer has signed the project's Agent kind, so a first call can be refused for

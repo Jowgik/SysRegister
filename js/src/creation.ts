@@ -6,27 +6,28 @@
 // bytes it writes by the byte check (test/bytes.test.ts, fed by crates/cli/tests/bytes.rs).
 
 import { Put } from "./bytes.js";
-import { CARRIED } from "./carried.js";
+import { carriedFacts } from "./carried.js";
 import { putReceived, Signer } from "./claim.js";
 import { actionOf, Operation } from "./command.js";
 import { declarationFields, FactDeclaration, putDeclaration, TextClass } from "./declaration.js";
 import { CreationBody } from "./wire.js";
-import { encodeValue, factTypeNumber, value } from "./fact.js";
-import { Id, idBytes } from "./id.js";
+import { encodeValue, factTypeNumber } from "./fact.js";
+import { Id, parseId } from "./id.js";
 import { Domain, field, Field, leaf } from "./leaf.js";
 import { begunNodeId } from "./node_id.js";
 import { Place } from "./key.js";
 import { toBase64 } from "./octets.js";
-import { agentBody } from "./shelf.js";
+import { agentBody, KindClass } from "./shelf.js";
+import { COMMAND_TAG } from "./tags.js";
+import { AGENT_KIND_VERSION } from "./words.js";
 
-const COMMAND_TAG = "jowgik.command.hash.1";
 export const GRANT_KIND = "grant";
 export const GRANT_KIND_VERSION = 1n;
 export const AGENT_KIND = "Agent";
 export { begunNodeId };
 
 /** The attribute every unit of a founded wall states its state by, the same on every wall (crates/front/src/state.rs `STATE`). */
-export const STATE_ATTRIBUTE = "01950000-0000-7000-8000-000000000c01" as Id;
+export const STATE_ATTRIBUTE = parseId("01950000-0000-7000-8000-000000000c01");
 
 /** The operations a founding grants its first agent: every one the engine numbers (`engine::grant::operations`), in number order. */
 const GRANTED: readonly Operation[] = [
@@ -43,6 +44,7 @@ const GRANTED: readonly Operation[] = [
   Operation.EndKey,
   Operation.Grant,
   Operation.Read,
+  Operation.Erase,
 ];
 
 /** The scope of an open grant: no clause (`Clauses::open().encode()`): a count of none. */
@@ -68,15 +70,8 @@ function agentKindBody(): Uint8Array {
 }
 
 /** The six facts that carry the Agent kind version on the act: its act, project, name, version, class and body, in this order (`Carried::facts`). */
-function carriedFacts(wall: Id): { readonly attribute: Id; readonly type: bigint; readonly bytes: Uint8Array }[] {
-  const facts = [
-    { attribute: CARRIED.act as Id, value: value.number(1n) },
-    { attribute: CARRIED.project as Id, value: value.bytes(idBytes(wall)) },
-    { attribute: CARRIED.name as Id, value: value.text(AGENT_KIND) },
-    { attribute: CARRIED.version as Id, value: value.number(1n) },
-    { attribute: CARRIED.class as Id, value: value.number(5n) },
-    { attribute: CARRIED.body as Id, value: value.bytes(agentKindBody()) },
-  ];
+function agentKindFacts(wall: Id): { readonly attribute: Id; readonly type: bigint; readonly bytes: Uint8Array }[] {
+  const facts = carriedFacts({ case: "declared" }, { project: wall, kind: AGENT_KIND, version: AGENT_KIND_VERSION, class: BigInt(KindClass.Agent), body: agentKindBody() });
   return facts.map((each) => ({ attribute: each.attribute, type: factTypeNumber(each.value), bytes: encodeValue(each.value) }));
 }
 
@@ -98,9 +93,9 @@ function creationHash(input: CreationInput): Uint8Array {
   const fields: Field[] = [field.text(COMMAND_TAG), field.count(0), field.absent(), field.count(0)];
   fields.push(field.id(input.transaction), field.text(input.reason), field.count(0));
   // The one start: the first agent, closed on both sides, under the Agent kind at version 1, unmodded, stating no fact.
-  fields.push(field.count(1), field.id(agent), field.int(2n), field.int(2n), field.text(AGENT_KIND), field.int(1n), field.absent(), field.absent(), field.count(0));
+  fields.push(field.count(1), field.id(agent), field.int(2n), field.int(2n), field.text(AGENT_KIND), field.int(AGENT_KIND_VERSION), field.absent(), field.absent(), field.count(0));
   fields.push(field.count(0), field.count(1), field.int(1n), ...declarationFields(stateDeclaration()), field.count(0), field.count(0));
-  const carried = carriedFacts(wall);
+  const carried = agentKindFacts(wall);
   fields.push(field.count(carried.length));
   for (const fact of carried) {
     fields.push(field.id(fact.attribute), field.int(fact.type), field.bytes(fact.bytes));
@@ -131,12 +126,12 @@ export function creationBytes(input: CreationInput): Uint8Array {
   put.count(0).number(1n).count(0);
   put.id(input.transaction).text(input.reason).count(0);
   // The one start, then no change.
-  put.count(1).id(agent).number(2n).number(2n).text(AGENT_KIND).number(1n).number(1n).count(0).id(STATE_ATTRIBUTE);
+  put.count(1).id(agent).number(2n).number(2n).text(AGENT_KIND).number(AGENT_KIND_VERSION).number(1n).count(0).id(STATE_ATTRIBUTE);
   put.count(0);
   put.count(1).number(1n);
   putDeclaration(put, stateDeclaration());
   put.count(0).count(0);
-  const carried = carriedFacts(wall);
+  const carried = agentKindFacts(wall);
   put.count(carried.length);
   for (const fact of carried) {
     put.id(fact.attribute).number(fact.type).bytes(fact.bytes);

@@ -381,7 +381,7 @@ function writing(dev: Developer, started: Written, unit: Id, operation: Operatio
     }
     if (here.endsWith("/units")) {
       assert.equal(seen.path.slice(seen.path.indexOf("?") + 1), "kind=Note");
-      return { status: 200, body: JSON.stringify({ kind: "Note", units: [{ unit, kind: "Note", version: 1, transaction: started.transaction }] }) };
+      return { status: 200, body: JSON.stringify({ kind: "Note", units: [{ unit, kind: "Note", version: 1, startedAt: 0, transaction: started.transaction }] }) };
     }
     if (here.endsWith("/named")) {
       const asked = new Fields("a named read", parseJson(seen.body));

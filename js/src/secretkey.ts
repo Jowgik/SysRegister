@@ -9,8 +9,9 @@
 // The text is never kept: `parse` reads it into the key and holds no copy, no error here holds it, and the key's `toJSON` and inspection show none.
 
 import { Signer } from "./claim.js";
-import { Id, idFromBytes } from "./id.js";
+import { Id, idFromBytes, IdMalformed } from "./id.js";
 import { OriginKey } from "./key.js";
+import { ID_BYTES, KEY_BYTES } from "./sizes.js";
 
 /** The environment variable a developer's backend holds its secret key in. */
 export const SECRET_KEY_VARIABLE = "SREG_SECRET_KEY";
@@ -21,9 +22,8 @@ export const SECRET_PREFIX = "sreg_secret_";
 /** What secrets started with before 2026-12-14: read for the keys already handed out, never made. */
 export const SECRET_PREFIX_BEFORE = "jk_secret_";
 
-const SEED_BYTES = 32;
-const ID_BYTES = 16;
-const SECRET_BYTES = SEED_BYTES + 3 * ID_BYTES;
+/** The seed, then the project wall, the origin and the key id. */
+const SECRET_BYTES = KEY_BYTES + 3 * ID_BYTES;
 /** The characters the base64url, without padding, of 80 bytes takes. */
 const ENCODED_CHARACTERS = 107;
 /** The base64url alphabet (RFC 4648 section 5): the value of a character is its place here. */
@@ -100,10 +100,13 @@ export class SecretKey {
     const bytes = decoded(text.slice(prefix.length));
     try {
       const at = (start: number): Id => idFromBytes(bytes.subarray(start, start + ID_BYTES));
-      const key = OriginKey.fromSecret(bytes.subarray(0, SEED_BYTES));
-      return new SecretKey(key, at(SEED_BYTES), at(SEED_BYTES + ID_BYTES), at(SEED_BYTES + 2 * ID_BYTES));
-    } catch {
-      throw new SecretKeyUnreadable("the project wall, the origin or the key id in it is not a version 7 id");
+      const key = OriginKey.fromSecret(bytes.subarray(0, KEY_BYTES));
+      return new SecretKey(key, at(KEY_BYTES), at(KEY_BYTES + ID_BYTES), at(KEY_BYTES + 2 * ID_BYTES));
+    } catch (failure) {
+      if (failure instanceof IdMalformed) {
+        throw new SecretKeyUnreadable("the project wall, the origin or the key id in it is not a version 7 id");
+      }
+      throw failure;
     } finally {
       bytes.fill(0);
     }

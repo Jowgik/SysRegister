@@ -39,10 +39,10 @@ test("a body act sent with an idempotency key signs it into the claim's custom k
   }) as typeof fetch;
   try {
     const front = new Front("http://example.invalid");
-    const applied = await front.actText(signer, '{"reason":"starts a note"}', Operation.Start, "note-once");
+    const applied = await front.actText(signer, '{"reason":"starts a note"}', Operation.Start, { idempotencyKey: "note-once" });
     assert.equal(typeof applied.transaction, "string");
     assert.equal(sentBody(bodies, 0).proof.custom, "note-once");
-    await front.actText(signer, '{"reason":"starts a note"}', Operation.Start);
+    await front.actText(signer, '{"reason":"starts a note"}', Operation.Start, {});
     assert.equal(sentBody(bodies, 1).proof.custom, undefined);
   } finally {
     globalThis.fetch = original;
@@ -54,8 +54,8 @@ test("a signed command with an idempotency key names it as its custom key, and o
   const place = { organization: issueId(), origin: file.origin, keyId: file.id, agent: issueId(), action: issueId() };
   const signer = new Signer(file.key, place);
   const content = { ...emptyContent("declares a measure"), declarations: [{ case: "measure" as const, measure: issueId() }] };
-  const keyed = signCommand(signer, content, "declare-1");
-  const plain = signCommand(signer, content);
+  const keyed = signCommand(signer, content, { idempotencyKey: "declare-1" });
+  const plain = signCommand(signer, content, {});
   assert.equal(keyed.operation, Operation.Declare);
   assert.equal(plain.operation, Operation.Declare);
   assert.notDeepEqual(keyed.bytes, plain.bytes);
@@ -67,8 +67,8 @@ test("a many-part act builder passes its idempotency key to the host's write", a
     definitions(): Defined | null {
       return null;
     },
-    write(_written, idempotencyKey?: string): Promise<Applied> {
-      seen.push(idempotencyKey);
+    write(_written, why): Promise<Applied> {
+      seen.push(why.idempotencyKey);
       return Promise.resolve({ transaction: issueId(), time: 1n });
     },
     startedIn(): Promise<readonly Id[]> {

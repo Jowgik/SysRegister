@@ -6,11 +6,13 @@
 
 import { Id, idAt, idMicros } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
+import { MICROS_PER_MILLI } from "./limits.js";
+import { ID_RANDOM_BYTES } from "./sizes.js";
 
 export const BEGUN_TAG = "node.begun";
 
 /** The id of the node begun at `position` by `transaction` on `wall`: a version 7 whose time is the transaction's. */
 export function begunNodeId(wall: Id, transaction: Id, position: number): Id {
   const seed = leaf(Domain.Action, [field.text(BEGUN_TAG), field.id(wall), field.id(transaction), field.count(position)]);
-  return idAt(idMicros(transaction) / 1000n, seed.subarray(0, 10));
+  return idAt(idMicros(transaction) / MICROS_PER_MILLI, seed.subarray(0, ID_RANDOM_BYTES));
 }

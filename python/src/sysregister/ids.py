@@ -6,6 +6,8 @@ import os
 import time
 from typing import NewType
 
+from ._limits import MICROS_PER_MILLI, NANOS_PER_MILLI
+from ._sizes import ID_BYTES, ID_RANDOM_BYTES
 from .base import SregError
 from .octets import from_hex, to_hex
 
@@ -49,7 +51,7 @@ def id_bytes(identity: Id) -> bytes:
 
 def id_from_bytes(content: bytes) -> Id:
     """The id sixteen bytes hold: refused unless version 7."""
-    if len(content) != 16:
+    if len(content) != ID_BYTES:
         raise IdMalformed(to_hex(content), "not a uuid")
     hexed = to_hex(content)
     return parse_id(f"{hexed[:8]}-{hexed[8:12]}-{hexed[12:16]}-{hexed[16:20]}-{hexed[20:]}")
@@ -57,22 +59,22 @@ def id_from_bytes(content: bytes) -> Id:
 
 def id_at(millis: int, random: bytes) -> Id:
     """The id the ten bytes `random` give at `millis`, as the uuid crate's `Builder::from_unix_timestamp_millis` lays it out."""
-    if len(random) != 10 or millis < 0 or millis > _MILLIS_MOST:
+    if len(random) != ID_RANDOM_BYTES or millis < 0 or millis > _MILLIS_MOST:
         raise IdMalformed(to_hex(random), "not a uuid")
-    out = bytearray(16)
+    out = bytearray(ID_BYTES)
     out[0:6] = millis.to_bytes(6, "big")
     out[6] = 0x70 | (random[0] & 0x0F)
     out[7] = random[1]
     out[8] = (random[2] & 0x3F) | 0x80
-    out[9:16] = random[3:10]
+    out[9:ID_BYTES] = random[3:ID_RANDOM_BYTES]
     return id_from_bytes(bytes(out))
 
 
 def issue_id() -> Id:
     """A new id, made now from the system's randomness."""
-    return id_at(time.time_ns() // 1_000_000, os.urandom(10))
+    return id_at(time.time_ns() // NANOS_PER_MILLI, os.urandom(ID_RANDOM_BYTES))
 
 
 def id_micros(identity: Id) -> int:
     """The time an id's time field holds, in microseconds."""
-    return int.from_bytes(id_bytes(identity)[:6], "big") * 1000
+    return int.from_bytes(id_bytes(identity)[:6], "big") * MICROS_PER_MILLI

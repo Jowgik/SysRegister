@@ -5,8 +5,10 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { Id, issueId } from "./id.js";
 import { equal } from "./octets.js";
+import { KEY_BYTES } from "./sizes.js";
 
-const KEY_BYTES = 32;
+/** The bytes of a PKCS#8 form of an Ed25519 key before its seed (RFC 8410). */
+const PKCS8_HEAD_BYTES = 16;
 
 /** A secret that is not 32 bytes. */
 export class SecretNotThirtyTwoBytes extends Error {
@@ -45,10 +47,10 @@ export class OriginKey {
       throw new KeyNotMade("WebCrypto made no pair");
     }
     const pkcs8 = new Uint8Array(await globalThis.crypto.subtle.exportKey("pkcs8", pair.privateKey));
-    if (pkcs8.length !== 16 + KEY_BYTES) {
-      throw new KeyNotMade(`its PKCS#8 form is ${pkcs8.length} bytes, not ${16 + KEY_BYTES}`);
+    if (pkcs8.length !== PKCS8_HEAD_BYTES + KEY_BYTES) {
+      throw new KeyNotMade(`its PKCS#8 form is ${pkcs8.length} bytes, not ${PKCS8_HEAD_BYTES + KEY_BYTES}`);
     }
-    const key = new OriginKey(pkcs8.subarray(16));
+    const key = new OriginKey(pkcs8.subarray(PKCS8_HEAD_BYTES));
     const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", pair.publicKey));
     if (!equal(raw, key.publicBytes)) {
       throw new KeyNotMade("its public half is not its secret's");

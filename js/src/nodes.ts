@@ -15,7 +15,9 @@
 import { Applied } from "./client.js";
 import { Defined, DefinedKind, kindOf } from "./definitions.js";
 import { Id } from "./id.js";
+import type { Why } from "./jowgik.js";
 import { MembersByKind } from "./membership.js";
+import { whyOf } from "./why.js";
 
 /** A node begun: the act that began it and its id, which the act's transaction gives (`begunNodeId`). */
 export interface BegunNode extends Applied {
@@ -49,9 +51,9 @@ export class NodeKindNotHeld extends Error {
 /** What a node kind's client asks of the developer's client. */
 export interface NodeHost {
   definitions(): Defined | null;
-  beginNode(reason: string, kind: string, stateFact: string, state: string, first: Id, others: readonly Id[], idempotencyKey?: string): Promise<BegunNode>;
-  joinNode(reason: string, member: Id, node: Id, idempotencyKey?: string): Promise<Applied>;
-  leaveNode(reason: string, member: Id, node: Id, idempotencyKey?: string): Promise<Applied>;
+  beginNode(reason: string, kind: string, stateFact: string, state: string, first: Id, others: readonly Id[], why: Why): Promise<BegunNode>;
+  joinNode(reason: string, member: Id, node: Id, why: Why): Promise<Applied>;
+  leaveNode(reason: string, member: Id, node: Id, why: Why): Promise<Applied>;
   nodeMembers(node: Id): Promise<readonly Id[]>;
   nodeMembersByKind(node: Id, kinds: readonly string[]): Promise<MembersByKind>;
 }
@@ -79,17 +81,20 @@ export class NodeClient {
     if (kind.state === null || stated === null) {
       throw new NotAMembershipKind(this.name);
     }
-    return this.db.beginNode(reason === undefined ? `begins a ${this.name}` : reason, this.name, kind.state, stated, first, others, idempotencyKey);
+    const said = reason === undefined ? `begins a ${this.name}` : reason;
+    return this.db.beginNode(said, this.name, kind.state, stated, first, others, whyOf(said, idempotencyKey));
   }
 
   /** `member` joins `node`. */
   async join(node: Id, member: Id, reason?: string, idempotencyKey?: string): Promise<Applied> {
-    return this.db.joinNode(reason === undefined ? `joins a ${this.name}` : reason, member, node, idempotencyKey);
+    const said = reason === undefined ? `joins a ${this.name}` : reason;
+    return this.db.joinNode(said, member, node, whyOf(said, idempotencyKey));
   }
 
   /** `member` leaves `node`. */
   async leave(node: Id, member: Id, reason?: string, idempotencyKey?: string): Promise<Applied> {
-    return this.db.leaveNode(reason === undefined ? `leaves a ${this.name}` : reason, member, node, idempotencyKey);
+    const said = reason === undefined ? `leaves a ${this.name}` : reason;
+    return this.db.leaveNode(said, member, node, whyOf(said, idempotencyKey));
   }
 
   /** The members of `node` now, from the node's rows. */

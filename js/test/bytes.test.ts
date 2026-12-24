@@ -104,7 +104,7 @@ test("each kind class's stored body is the bytes the engine writes for the same 
           nodeStates: texts(each, "node_states"),
           memberStates: texts(each, "member_states"),
           rules: each.list("rules").map((rule) => ({ nodeState: rule.text("node_state"), memberState: rule.text("member_state"), perNode: count(rule.object("per_node")), perMember: count(rule.object("per_member")) })),
-          direction: each.text("direction") === "nested" ? "nested" : "flat",
+          direction: each.text("direction") === "nested" ? { nested: each.text("inner") } : "flat",
           pairs: each.text("pairs") === "once" ? "once" : "any",
           duplicates: each.text("duplicates") === "refused" ? "refused" : "allowed",
           attributes,

@@ -4,14 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sysregister"
-version = "0.1.1"
+version = "0.1.2"
 license = "Apache-2.0"
-description = "The Python SDK for SysRegister (ADR 0005): keys read from a secret key text, every request an Ed25519-signed claim, every refusal a typed error."
+description = "Python SDK for SysRegister, the enforced system of record."
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "cryptography==50.0.2",
     "httpx==0.29.0",
 ]
+
+[project.urls]
+Homepage = "https://sysregister.com"
+Documentation = "https://docs.sysregister.com/pages/sdk-python.html"
+Repository = "https://github.com/Jowgik/SysRegister"
 
 [project.optional-dependencies]
 dev = [

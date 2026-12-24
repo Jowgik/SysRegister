@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._definition_words import CLASS_OF_WORD, CLASS_WORDS, FACT_TYPE_WORDS, GRANT_WORDS, LimitPart
+from ._words import COMPARISON_WORDS
 from .declaration import (
     Allowed,
     AmountLimits,
@@ -79,16 +81,17 @@ class DefinedOperation:
     parameters: tuple[DefinedParameter, ...]
 
 
-_TYPE_WORDS = ("time", "amount", "yes_no", "text", "bytes", "number", "decimal")
-_GRANT_WORDS = ("start", "state", "retract", "join", "leave")
+def _one_of(words: tuple[str, ...]) -> str:
+    """A closed set of words as a sentence names it: each after a comma, the last after "or"."""
+    return f"{', '.join(words[:-1])} or {words[-1]}"
 
 
 def _operation_of(kind: _Shape) -> DefinedOperation:
     """The operation kind a kind of the file writes in its `operation`, read as far as a call needs: its name, grant and parameters."""
     body = kind.shape("operation")
     grant = body.text("grant")
-    if grant not in _GRANT_WORDS:
-        raise DefinitionsUnreadable(f"{body.where}.grant", "is not start, state, retract, join or leave")
+    if grant not in GRANT_WORDS:
+        raise DefinitionsUnreadable(f"{body.where}.grant", f"is not {_one_of(GRANT_WORDS)}")
     parameters: list[DefinedParameter] = []
     for at, written in enumerate(body.entries("parameters")):
         parameter = _Shape.of(f"{body.where}.parameters[{at}]", written)
@@ -96,7 +99,7 @@ def _operation_of(kind: _Shape) -> DefinedOperation:
         typed = parameter.member("type")
         if isinstance(typed, dict):
             parameters.append(DefinedParameter(name, None, _Shape.of(f"{parameter.where}.type", typed).text("unit")))
-        elif isinstance(typed, str) and typed in _TYPE_WORDS:
+        elif isinstance(typed, str) and typed in FACT_TYPE_WORDS:
             parameters.append(DefinedParameter(name, typed, None))
         else:
             raise DefinitionsUnreadable(f"{parameter.where}.type", "is not a fact type")
@@ -161,6 +164,10 @@ class _Shape:
             raise DefinitionsUnreadable(f"{self.where}.{name}", "is not a whole number")
         return found
 
+    def limit(self, part: LimitPart) -> int:
+        """The whole number a part of a fact's limits writes."""
+        return self.whole(part)
+
     def flag(self, name: str) -> bool:
         found = self.member(name)
         if not isinstance(found, bool):
@@ -181,23 +188,11 @@ class _Shape:
         return _Shape.of(f"{self.where}.{name}", self.member(name))
 
 
-_CLASSES: dict[str, TextClass] = {
-    "digit": TextClass.DIGIT,
-    "letter": TextClass.LETTER,
-    "space": TextClass.SPACE,
-    "punctuation": TextClass.PUNCTUATION,
-    "line_break": TextClass.LINE_BREAK,
-    "tab": TextClass.TAB,
-    "symbol": TextClass.SYMBOL,
-    "mark": TextClass.MARK,
-    "unicode_punctuation": TextClass.UNICODE_PUNCTUATION,
-}
-
-
 def _class_of(where: str, word: Exact) -> TextClass:
-    if not isinstance(word, str) or word not in _CLASSES:
-        raise DefinitionsUnreadable(where, "is not digit, letter, space, punctuation, line_break, tab, symbol, mark or unicode_punctuation")
-    return _CLASSES[word]
+    for each in CLASS_WORDS:
+        if each == word:
+            return CLASS_OF_WORD[each]
+    raise DefinitionsUnreadable(where, f"is not {_one_of(CLASS_WORDS)}")
 
 
 def _allowed_of(where: str, low: int, high: int) -> Allowed:
@@ -216,31 +211,31 @@ def _limits_of(shape: _Shape) -> Limits:
     type_word = shape.text("type")
     match type_word:
         case "time":
-            return TimeLimits(shape.whole("earliest"), shape.whole("latest"))
+            return TimeLimits(shape.limit("earliest"), shape.limit("latest"))
         case "amount":
-            return AmountLimits(shape.whole("least"), shape.whole("most"))
+            return AmountLimits(shape.limit("least"), shape.limit("most"))
         case "yes_no":
-            return YesNoLimits(_allowed_of(shape.where, shape.whole("low"), shape.whole("high")))
+            return YesNoLimits(_allowed_of(shape.where, shape.limit("low"), shape.limit("high")))
         case "text":
             classes = [_class_of(f"{shape.where}.format[{at}]", word) for at, word in enumerate(shape.entries("format"))]
             format_ = tuple(dict.fromkeys(classes))
             choices = shape.member("choices")
             if choices == "any":
-                return TextLimits(shape.whole("shortest"), shape.whole("longest"), format_)
+                return TextLimits(shape.limit("shortest"), shape.limit("longest"), format_)
             only = _Shape.of(f"{shape.where}.choices", choices).entries("only")
             allowed: list[str] = []
             for at, each in enumerate(only):
                 if not isinstance(each, str):
                     raise DefinitionsUnreadable(f"{shape.where}.choices.only[{at}]", "is not text")
                 allowed.append(each)
-            return TextLimits(shape.whole("shortest"), shape.whole("longest"), format_, tuple(allowed))
+            return TextLimits(shape.limit("shortest"), shape.limit("longest"), format_, tuple(allowed))
         case "bytes":
-            return BytesLimits(shape.whole("shortest"), shape.whole("longest"))
+            return BytesLimits(shape.limit("shortest"), shape.limit("longest"))
         case "number":
-            return NumberLimits(shape.whole("least"), shape.whole("most"))
+            return NumberLimits(shape.limit("least"), shape.limit("most"))
         case "decimal":
-            return DecimalLimits(shape.whole("scale"), shape.whole("least"), shape.whole("most"))
-    raise DefinitionsUnreadable(f"{shape.where}.type", f"{type_word!r} is not time, amount, yes_no, text, bytes, number or decimal")
+            return DecimalLimits(shape.limit("scale"), shape.limit("least"), shape.limit("most"))
+    raise DefinitionsUnreadable(f"{shape.where}.type", f"{type_word!r} is not {_one_of(FACT_TYPE_WORDS)}")
 
 
 def _unique_of(fact: _Shape) -> str | None:
@@ -248,8 +243,8 @@ def _unique_of(fact: _Shape) -> str | None:
     if not fact.has("unique"):
         return None
     word = fact.text("unique")
-    if word not in ("exact", "ignoring_case"):
-        raise DefinitionsUnreadable(f"{fact.where}.unique", "is not exact or ignoring_case")
+    if word not in COMPARISON_WORDS:
+        raise DefinitionsUnreadable(f"{fact.where}.unique", f"is not {_one_of(COMPARISON_WORDS)}")
     return word
 
 

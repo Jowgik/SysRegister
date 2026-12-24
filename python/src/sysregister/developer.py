@@ -23,6 +23,7 @@ from typing import overload
 
 import httpx
 
+from ._limits import SEALER_INTERVAL_SECONDS, SEALER_TIMEOUT_SECONDS
 from .claim import Signer
 from .client import Applied, Front, Home, PlaceAnswer
 from .acts import Acts
@@ -36,12 +37,13 @@ from .deploy import AppliedAct, MoveRefused, NoDeployRefusal, StepWallForeign, s
 from .base import SregError
 from .history import KindDeclaring, Replay, SignedHead, TransactionOutcome, UnitVersions
 from .ids import Id
-from .key import Place
+from .key import OriginKey, Place
 from .membership import NodeKind, begin_node, begin_node_body, current_members, join_body, leave_body, members_by_kind, write_link
 from .named import FactInput, FactNamesNeeded, NamedFactState, NamedUnit, change_body, start_body
 from .node_id import begun_node_id
 from .nodes import BegunNode, NodeClient, NodeKindNotHeld
 from .octets import to_base64
+from .sign_in import SignedIn, sign_in as _sign_in
 from .query import Condition, Order, query_text
 from .reads import UnitFacts
 from .secretkey import SecretKey
@@ -240,6 +242,13 @@ class Sreg:
             raise EnvironmentWallNotFounded()
         return self._signer(wall)
 
+    def sign_in(self, publishable: str, token: str, origin: str | None = None, key: OriginKey | None = None) -> SignedIn:
+        """Signs an app user in on the environment's wall through the token key `publishable` with the ID token `token` and the page's `origin`, optionally with a device key made before the token; answers where the device key signs."""
+        wall = self.place().environment_wall
+        if wall is None:
+            raise EnvironmentWallNotFounded()
+        return _sign_in(self._front, wall.wall, publishable, token, origin, key)
+
     def definitions(self) -> Defined | None:
         """The definitions the client types values by, when it holds them."""
         return self._defined
@@ -360,8 +369,8 @@ class Sreg:
         self,
         definitions: str,
         target: Target,
-        interval: float = 1.0,
-        timeout: float = 60.0,
+        interval: float = SEALER_INTERVAL_SECONDS,
+        timeout: float = SEALER_TIMEOUT_SECONDS,
         on_progress: Callable[[DeployProgress], None] | None = None,
     ) -> DeployOutcome:
         """Moves the definitions to the environment the key is of: the reconciliation loop.

@@ -44,6 +44,7 @@ __all__ = [
     "ACT_COUNTS",
     "WEBHOOKS",
     "ADD_WEBHOOK",
+    "ENABLE_WEBHOOK",
     "READINESS_RUNS",
     "ADD_READINESS_RUN",
     "EXPORTS",
@@ -56,6 +57,8 @@ __all__ = [
     "PRODUCT_RENAME",
     "PRODUCT_STOP",
     "PRODUCT_RESTORE",
+    "PRODUCT_ADMIN_STOP",
+    "PRODUCT_ADMIN_RESTORE",
     "PRODUCT_MEMBER_REMOVE",
     "AGENT_KEYS",
     "UNIT_NODES",
@@ -64,10 +67,12 @@ __all__ = [
     "PLATFORM_OPERATIONS",
     "ADD_TOKEN_KEY",
     "TOKEN_KEYS",
+    "TOKEN_KEY_SETTINGS",
     "STATEMENT",
     "AS_OF",
     "DATED",
     "SIGN_IN",
+    "GRAPH",
 ]
 
 
@@ -81,57 +86,62 @@ class Route:
 CONTRACT = Route("GET", "/v1/contract")
 WALLS = Route("POST", "/v1/walls")
 FOUNDING = Route("POST", "/v1/walls/{wall}/founding")
-ACTS = Route("POST", "/v1/walls/{wall}/acts")
-READS = Route("POST", "/v1/walls/{wall}/reads")
-OUTCOME = Route("GET", "/v1/walls/{wall}/outcomes/{transaction}")
-REPLAY = Route("GET", "/v1/walls/{wall}/replay")
-DEPLOY = Route("POST", "/v1/walls/{wall}/deploy")
+ACTS = Route("POST", "/v1/products/{product}/walls/{wall}/acts")
+READS = Route("POST", "/v1/products/{product}/walls/{wall}/reads")
+OUTCOME = Route("GET", "/v1/products/{product}/walls/{wall}/outcomes/{transaction}")
+REPLAY = Route("GET", "/v1/products/{product}/walls/{wall}/replay")
+DEPLOY = Route("POST", "/v1/products/{product}/walls/{wall}/deploy")
 PLATFORM = Route("GET", "/v1/platform")
 DEVELOPER = Route("POST", "/v1/platform/developer")
 PRODUCTS = Route("POST", "/v1/platform/products")
 PRODUCTS_OF = Route("GET", "/v1/platform/products")
 PRODUCT_MEMBERS = Route("POST", "/v1/platform/products/{product}/members")
-NAMED_ACT = Route("POST", "/v1/walls/{wall}/acts/named")
-NAMED_UNIT = Route("POST", "/v1/walls/{wall}/units/{unit}/named")
+NAMED_ACT = Route("POST", "/v1/products/{product}/walls/{wall}/acts/named")
+NAMED_UNIT = Route("POST", "/v1/products/{product}/walls/{wall}/units/{unit}/named")
 PRODUCT_LIVE = Route("POST", "/v1/platform/products/{product}/live")
-NODE_MEMBERS = Route("GET", "/v1/walls/{wall}/nodes/{node}/members")
-UNITS_OF = Route("GET", "/v1/walls/{wall}/units")
-UNIT_COUNTS = Route("GET", "/v1/walls/{wall}/units/count")
-UNIT_VERSIONS = Route("GET", "/v1/walls/{wall}/units/{unit}/versions")
-KINDS = Route("GET", "/v1/walls/{wall}/kinds")
-HEADS = Route("GET", "/v1/walls/{wall}/heads/{number}")
-KIND_DECLARING = Route("GET", "/v1/walls/{wall}/kinds/{kind}/declaring")
+NODE_MEMBERS = Route("GET", "/v1/products/{product}/walls/{wall}/nodes/{node}/members")
+UNITS_OF = Route("GET", "/v1/products/{product}/walls/{wall}/units")
+UNIT_COUNTS = Route("GET", "/v1/products/{product}/walls/{wall}/units/count")
+UNIT_VERSIONS = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/versions")
+KINDS = Route("GET", "/v1/products/{product}/walls/{wall}/kinds")
+HEADS = Route("GET", "/v1/products/{product}/walls/{wall}/heads/{number}")
+KIND_DECLARING = Route("GET", "/v1/products/{product}/walls/{wall}/kinds/{kind}/declaring")
 PLACE = Route("GET", "/v1/keys/{key}/place")
 NEW_KEY = Route("POST", "/v1/platform/products/{product}/keys")
 KEYS_OF = Route("GET", "/v1/platform/products/{product}/keys")
 END_KEY = Route("POST", "/v1/platform/products/{product}/keys/{key}/end")
 PRODUCT_DELETE = Route("POST", "/v1/platform/products/{product}/delete")
-USAGE = Route("GET", "/v1/walls/{wall}/usage")
-ACTS_OF = Route("GET", "/v1/walls/{wall}/acts")
-ACT_COUNTS = Route("GET", "/v1/walls/{wall}/acts/count")
-WEBHOOKS = Route("GET", "/v1/walls/{wall}/webhooks")
-ADD_WEBHOOK = Route("POST", "/v1/walls/{wall}/webhooks")
-READINESS_RUNS = Route("GET", "/v1/walls/{wall}/readiness-runs")
-ADD_READINESS_RUN = Route("POST", "/v1/walls/{wall}/readiness-runs")
-EXPORTS = Route("POST", "/v1/walls/{wall}/exports")
-EXPORT_DUMP = Route("GET", "/v1/walls/{wall}/exports/{through}")
-VERIFY = Route("POST", "/v1/walls/{wall}/verify")
-DEPLOYS = Route("GET", "/v1/walls/{wall}/deploys")
-TELEMETRY = Route("GET", "/v1/walls/{wall}/telemetry")
+USAGE = Route("GET", "/v1/products/{product}/walls/{wall}/usage")
+ACTS_OF = Route("GET", "/v1/products/{product}/walls/{wall}/acts")
+ACT_COUNTS = Route("GET", "/v1/products/{product}/walls/{wall}/acts/count")
+WEBHOOKS = Route("GET", "/v1/products/{product}/walls/{wall}/webhooks")
+ADD_WEBHOOK = Route("POST", "/v1/products/{product}/walls/{wall}/webhooks")
+ENABLE_WEBHOOK = Route("POST", "/v1/products/{product}/walls/{wall}/webhooks/{endpoint}/enable")
+READINESS_RUNS = Route("GET", "/v1/products/{product}/walls/{wall}/readiness-runs")
+ADD_READINESS_RUN = Route("POST", "/v1/products/{product}/walls/{wall}/readiness-runs")
+EXPORTS = Route("POST", "/v1/products/{product}/walls/{wall}/exports")
+EXPORT_DUMP = Route("GET", "/v1/products/{product}/walls/{wall}/exports/{through}")
+VERIFY = Route("POST", "/v1/products/{product}/walls/{wall}/verify")
+DEPLOYS = Route("GET", "/v1/products/{product}/walls/{wall}/deploys")
+TELEMETRY = Route("GET", "/v1/products/{product}/walls/{wall}/telemetry")
 PLATFORM_TELEMETRY = Route("GET", "/v1/platform/telemetry")
 INVITED_DEVELOPER = Route("POST", "/v1/platform/organizations/{organization}/developers")
 PRODUCT_RENAME = Route("POST", "/v1/platform/products/{product}/rename")
 PRODUCT_STOP = Route("POST", "/v1/platform/products/{product}/stop")
 PRODUCT_RESTORE = Route("POST", "/v1/platform/products/{product}/restore")
+PRODUCT_ADMIN_STOP = Route("POST", "/v1/platform/products/{product}/admin/stop")
+PRODUCT_ADMIN_RESTORE = Route("POST", "/v1/platform/products/{product}/admin/restore")
 PRODUCT_MEMBER_REMOVE = Route("POST", "/v1/platform/products/{product}/members/{member}/remove")
-AGENT_KEYS = Route("GET", "/v1/walls/{wall}/agents/{agent}/keys")
-UNIT_NODES = Route("GET", "/v1/walls/{wall}/units/{unit}/nodes")
-GRANTS = Route("GET", "/v1/walls/{wall}/grants")
-KIND_VERSIONS = Route("GET", "/v1/walls/{wall}/kinds/{kind}/versions")
+AGENT_KEYS = Route("GET", "/v1/products/{product}/walls/{wall}/agents/{agent}/keys")
+UNIT_NODES = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/nodes")
+GRANTS = Route("GET", "/v1/products/{product}/walls/{wall}/grants")
+KIND_VERSIONS = Route("GET", "/v1/products/{product}/walls/{wall}/kinds/{kind}/versions")
 PLATFORM_OPERATIONS = Route("GET", "/v1/platform/operations")
-ADD_TOKEN_KEY = Route("POST", "/v1/walls/{wall}/token-keys")
-TOKEN_KEYS = Route("GET", "/v1/walls/{wall}/token-keys")
-STATEMENT = Route("GET", "/v1/walls/{wall}/units/{unit}/statement")
-AS_OF = Route("GET", "/v1/walls/{wall}/units/{unit}/as-of")
-DATED = Route("GET", "/v1/walls/{wall}/units/{unit}/dated")
-SIGN_IN = Route("POST", "/v1/walls/{wall}/sign-in")
+ADD_TOKEN_KEY = Route("POST", "/v1/products/{product}/walls/{wall}/token-keys")
+TOKEN_KEYS = Route("GET", "/v1/products/{product}/walls/{wall}/token-keys")
+TOKEN_KEY_SETTINGS = Route("POST", "/v1/products/{product}/walls/{wall}/token-keys/{publishable}/settings")
+STATEMENT = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/statement")
+AS_OF = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/as-of")
+DATED = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/dated")
+SIGN_IN = Route("POST", "/v1/products/{product}/walls/{wall}/sign-in")
+GRAPH = Route("POST", "/v1/products/{product}/walls/{wall}/graph")

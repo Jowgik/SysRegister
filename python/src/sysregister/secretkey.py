@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 
+from ._sizes import ID_BYTES
 from .base import SregError
 from .ids import Id, IdMalformed, id_from_bytes
 from .key import KEY_BYTES, OriginKey
@@ -23,8 +24,7 @@ SECRET_PREFIX = "sreg_secret_"
 SECRET_PREFIX_BEFORE = "jk_secret_"
 """What secrets started with before 2026-12-14: read, never made."""
 SECRET_KEY_VARIABLE = "SREG_SECRET_KEY"
-_ID_BYTES = 16
-_SECRET_BYTES = KEY_BYTES + 3 * _ID_BYTES
+_SECRET_BYTES = KEY_BYTES + 3 * ID_BYTES
 
 
 class SecretKeyUnreadable(SregError):
@@ -66,9 +66,9 @@ class SecretKey:
         if len(content) != _SECRET_BYTES:
             raise SecretKeyUnreadable(f"it holds {len(content)} bytes, not {_SECRET_BYTES}")
         try:
-            wall = id_from_bytes(content[KEY_BYTES : KEY_BYTES + _ID_BYTES])
-            origin = id_from_bytes(content[KEY_BYTES + _ID_BYTES : KEY_BYTES + 2 * _ID_BYTES])
-            key_id = id_from_bytes(content[KEY_BYTES + 2 * _ID_BYTES :])
+            wall = id_from_bytes(content[KEY_BYTES : KEY_BYTES + ID_BYTES])
+            origin = id_from_bytes(content[KEY_BYTES + ID_BYTES : KEY_BYTES + 2 * ID_BYTES])
+            key_id = id_from_bytes(content[KEY_BYTES + 2 * ID_BYTES :])
         except IdMalformed as failure:
             raise SecretKeyUnreadable("the wall, the origin or the key id it holds is not an id") from failure
         return SecretKey(OriginKey(content[:KEY_BYTES]), wall, origin, key_id)

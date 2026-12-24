@@ -28,14 +28,12 @@ from .base import SregError
 from .client import Applied, Front
 from .command import sign_command
 from .developer import Sreg, sreg
-from .errors import WireError
 from .fields import Fields
 from .ids import Id, parse_id
 from .measures import measure_of
 from .moves import EntryEmpty, Move, MoveAmountUnwritable, entry_content
-from .octets import to_base64
 from .secretkey import SecretKey
-from .wire import ACTS, NAMED_UNIT, looked_hash, path_of, proof_body
+from .wire import NAMED_UNIT, looked_hash, proof_body
 
 
 @dataclass(frozen=True)
@@ -59,22 +57,19 @@ class Ledger:
         self._db = db
         self._front: Front = db._front
 
-    def transfer(self, moves: Sequence[Move], reason: str | None = None) -> Applied:
-        """Moves `moves` in one act: every move is applied, or the engine refuses the act whole with the code of the first it refuses."""
+    def transfer(self, moves: Sequence[Move], reason: str | None = None, idempotency_key: str | None = None) -> Applied:
+        """Moves `moves` in one act: every move is applied, or the engine refuses the act whole with the code of the first it refuses. With `idempotency_key`, the signed claim carries it as its custom key."""
         said = f"moves value in {len(moves)} move{'' if len(moves) == 1 else 's'}" if reason is None else reason
         signer = self._db._wall_signer()
-        command = sign_command(signer, entry_content(said, self._db.place().project.wall, moves))
-        fields = self._front._answered(ACTS, path_of(ACTS, {"wall": signer.place.organization}), {}, json.dumps({"command": to_base64(command.data)}))
-        if fields.text("outcome") != "applied":
-            raise WireError(fields.where, f"a 200 answer whose outcome is {fields.text('outcome')!r}, not applied")
-        return Applied(parse_id(fields.text("transaction")), fields.number("time"))
+        command = sign_command(signer, entry_content(said, self._db.place().project.wall, moves), idempotency_key)
+        return self._front.act(signer.place.organization, command)
 
     def holdings(self, unit: Id) -> tuple[Holding, ...]:
         """What `unit` holds in each currency it has held value in, by the unit's read (`POST /v1/walls/{wall}/units/{unit}/named`)."""
         signer = self._db._wall_signer()
         wall = signer.place.organization
         body = {"project": self._db.place().project.wall, "names": [], "proof": proof_body(signer.proof(looked_hash(unit, [])))}
-        return holdings_of(self._front._answered(NAMED_UNIT, path_of(NAMED_UNIT, {"wall": wall, "unit": unit}), {}, json.dumps(body)))
+        return holdings_of(self._front._answered(NAMED_UNIT, self._front.path_of(NAMED_UNIT, {"wall": wall, "unit": unit}), {}, json.dumps(body)))
 
     def balance(self, unit: Id, currency: str) -> int | None:
         """What `unit` holds in `currency`, or None when it never held value in it."""

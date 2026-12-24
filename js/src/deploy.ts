@@ -11,6 +11,7 @@ import { Target } from "./developer.js";
 import { Id, parseId } from "./id.js";
 import { Fields, WireError } from "./json.js";
 import { fromBase64 } from "./octets.js";
+import { targetOf } from "./words.js";
 
 /** An act of the deploy the front applied, with the wall it is of and the transaction that recorded it. */
 export interface AppliedAct {
@@ -78,13 +79,6 @@ export interface DeployAnswer {
   readonly done: boolean;
 }
 
-function targetOf(text: string, where: string): Target {
-  if (text === "sandbox" || text === "production") {
-    return text;
-  }
-  throw new WireError(where, `environment ${JSON.stringify(text)} is neither sandbox nor production`);
-}
-
 function stepOf(fields: Fields): Step {
   const act = fields.text("act");
   const common = { wall: parseId(fields.text("wall")), project: parseId(fields.text("project")), reason: fields.text("reason") };
@@ -150,6 +144,7 @@ export class StepWallForeign extends Error {
 
 /** The act a step asks for, signed by `signer`, which signs for the step's wall (`StepAnswer::command`). */
 export function stepCommand(step: Step, signer: Signer, defined: Defined): SignedCommand {
+  const why = { reason: step.reason };
   const content = emptyContent(step.reason);
   switch (step.case) {
     case "declare_facts":
@@ -162,10 +157,10 @@ export function stepCommand(step: Step, signer: Signer, defined: Defined): Signe
           }
           return { case: "fact" as const, declaration };
         }),
-      });
+      }, why);
     case "declare_kind":
-      return signCommand(signer, { ...content, actionFacts: carriedFacts({ case: "declared" }, { project: step.project, kind: step.kind, version: step.version, class: step.class, body: step.body }) });
+      return signCommand(signer, { ...content, actionFacts: carriedFacts({ case: "declared" }, { project: step.project, kind: step.kind, version: step.version, class: step.class, body: step.body }) }, why);
     case "move":
-      return signCommand(signer, { ...content, actionFacts: carriedFacts({ case: "moved", declaring: step.declaring }, { project: step.project, kind: step.kind, version: step.version, class: step.class, body: step.body }) });
+      return signCommand(signer, { ...content, actionFacts: carriedFacts({ case: "moved", declaring: step.declaring }, { project: step.project, kind: step.kind, version: step.version, class: step.class, body: step.body }) }, why);
   }
 }

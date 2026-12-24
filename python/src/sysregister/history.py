@@ -13,6 +13,8 @@ from typing import Literal
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from . import _sizes
+from ._http import OK
 from .base import SregError
 from .errors import SregTransportError, WireError, checked_code
 from .fact import FactValue, Stance, decode_value, stance_of
@@ -20,8 +22,8 @@ from .fields import Fields, Json
 from .ids import Id, parse_id
 from .octets import from_base64
 
-HASH_BYTES = 32
-SIGNATURE_BYTES = 64
+HASH_BYTES = _sizes.HASH_BYTES
+SIGNATURE_BYTES = _sizes.SIGNATURE_BYTES
 
 
 def _sized(fields: Fields, name: str, length: int) -> bytes:
@@ -110,7 +112,7 @@ class SignedHead:
     """The sealer's Ed25519 signature over the head's message: 64 bytes."""
 
 
-SEALER_KEY_BYTES = 32
+SEALER_KEY_BYTES = _sizes.KEY_BYTES
 """The bytes of the sealer's public key (RFC 8032)."""
 
 
@@ -140,7 +142,7 @@ def read_sealer_key(client: httpx.Client, head_store: str, wall: Id) -> bytes:
         reply = client.get(f"{head_store}/{name}")
     except httpx.HTTPError as failure:
         raise SregTransportError("GET", name, failure) from failure
-    if reply.status_code != 200:
+    if reply.status_code != OK:
         raise SealerKeyUnread(name, reply.status_code)
     key = reply.content
     if len(key) != SEALER_KEY_BYTES:

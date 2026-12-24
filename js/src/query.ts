@@ -6,18 +6,18 @@
 import { Domain, field, leaf } from "./leaf.js";
 import { DeveloperAsked } from "./developer.js";
 import { Defined, DefinedKind, kindOf } from "./definitions.js";
+import { printExact } from "./exactshape.js";
 import { Id } from "./id.js";
 import { Fields } from "./json.js";
 import { bodyValueOf, FactInput } from "./named.js";
 import { KindUnits, kindUnitsOf } from "./reads.js";
+import { READ_TAG } from "./tags.js";
 
 /** The most units one page holds (`MOST` in crates/front/src/query.rs). */
 export const MOST_PER_PAGE = 100;
 
 /** The query pair that carries the query's JSON, after the kind's (`QUERY`). */
 export const QUERY = "query";
-
-const READ_TAG = "jowgik.front.read.1";
 
 /** A bound on a fact: each of the four is a value of the fact's type, and a range is only for number, amount and time facts. */
 export interface Range {
@@ -78,21 +78,6 @@ export class QueryLimitOutside extends Error {
 /** What the query's JSON holds. */
 type Printable = null | boolean | number | bigint | string | readonly Printable[] | { readonly [name: string]: Printable };
 
-/** JSON text with a `bigint` written as its digits, so a value beyond 2^53 is exact. */
-function print(value: Printable): string {
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((each) => print(each)).join(",")}]`;
-  }
-  if (value !== null && typeof value === "object") {
-    const members = Object.entries(value).map(([name, member]) => `${JSON.stringify(name)}:${print(member)}`);
-    return `{${members.join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 function isRange(given: Condition): given is Range {
   return typeof given === "object" && !(given instanceof Uint8Array) && !("case" in given);
 }
@@ -149,7 +134,7 @@ export function queryText(project: Id, kindName: string, query: Query, defined: 
   if (query.after !== undefined) {
     body["after"] = query.after;
   }
-  return print(body);
+  return printExact(body);
 }
 
 /** The hash the proof of a read of a kind's units held to a query signs: the wall, the kind's name and the query's exact text (`Asked::Query.listing`). */

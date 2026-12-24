@@ -4,17 +4,17 @@
 // and the body, and for a move the project's sealed declaring act it carries.
 
 import { ActFactAsk, value } from "./fact.js";
-import { Id, idBytes } from "./id.js";
+import { Id, idBytes, parseId } from "./id.js";
 
 /** The attributes of a kind version an act carries, each a fixed id the engine declares on every wall. */
 export const CARRIED = {
-  act: "01950000-0000-7000-8000-000000000101" as Id,
-  project: "01950000-0000-7000-8000-000000000102" as Id,
-  name: "01950000-0000-7000-8000-000000000103" as Id,
-  version: "01950000-0000-7000-8000-000000000104" as Id,
-  class: "01950000-0000-7000-8000-000000000105" as Id,
-  body: "01950000-0000-7000-8000-000000000106" as Id,
-  declaring: "01950000-0000-7000-8000-000000000107" as Id,
+  act: parseId("01950000-0000-7000-8000-000000000101"),
+  project: parseId("01950000-0000-7000-8000-000000000102"),
+  name: parseId("01950000-0000-7000-8000-000000000103"),
+  version: parseId("01950000-0000-7000-8000-000000000104"),
+  class: parseId("01950000-0000-7000-8000-000000000105"),
+  body: parseId("01950000-0000-7000-8000-000000000106"),
+  declaring: parseId("01950000-0000-7000-8000-000000000107"),
 } as const;
 
 /** Which of the two acts carries the version, by its number (`Act`): the project declares it, or a wall moves to it. */

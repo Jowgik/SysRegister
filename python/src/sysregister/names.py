@@ -7,12 +7,14 @@ gives the same ids on every deploy and no table of names stands beside the recor
 
 from __future__ import annotations
 
+from ._limits import NAME_LONGEST
+from ._sizes import ID_RANDOM_BYTES
 from .base import SregError
 from .ids import Id, id_at
 from .leaf import Domain, f_id, f_text, leaf
 
 _SEED = "fact name of a project"
-LONGEST = 64
+LONGEST = NAME_LONGEST
 
 _LOWER = frozenset("abcdefghijklmnopqrstuvwxyz")
 _REST = _LOWER | frozenset("0123456789_")
@@ -36,4 +38,4 @@ def attribute_of(project: Id, name: str) -> Id:
     if not is_fact_name(name):
         raise FactNameMalformed(name)
     seed = leaf(Domain.ACTION, [f_text(_SEED), f_id(project), f_text(name)])
-    return id_at(0, seed[:10])
+    return id_at(0, seed[:ID_RANDOM_BYTES])
