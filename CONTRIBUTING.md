@@ -84,18 +84,19 @@ Some tests need PostgreSQL, MinIO and the signed front stack. Those are started 
 
 ## Branches and pull requests
 
-The branch model separates integration, testing and release lines:
+The branch flow separates feature work, integration, verification and deployment:
 
 | Branch | Purpose |
 | --- | --- |
-| `main` | Current production and public release history |
-| `development` | Integration line for accepted changes |
-| `qa` | Release-candidate verification |
-| `stable-release` | Stable release maintenance |
-| `nightly-release` | Nightly build line |
-| `feature/<name>` | Focused work branched from `development` |
+| `feature/<feature-name>` | One feature or fix, branched from `development`; the name states the feature exactly |
+| `development` | Integration line for accepted feature branches |
+| `qa` | Release-candidate verification; the full green suite runs here |
+| `deploy/<version>` | Version deployment branch for signed packages, SDKs, MCP and release artifacts |
+| `main` | Latest stable release; always the current stable version |
 
-Open normal pull requests against `development`. Release promotion moves changes from `development` to `qa`, then `stable-release` and `main`. Security fixes can branch from the affected release line and are merged back into `development` and `main` after review.
+Work starts on a `feature/<feature-name>` branch cut from `development`. When the feature is ready and reviewed it merges into `development`. A release candidate moves from `development` to `qa`, where the full green suite runs. When the suite meets its record, the candidate moves to `deploy/<version>` for the release build, SDK and MCP publishing. After the release is published and verified, the deploy branch merges into `main`, which always holds the latest stable version. Security fixes use a feature branch and follow the same path; urgent fixes branch from the affected release in `qa` or `deploy/<version>` and merge back to `development` and `main` after review.
+
+Open normal pull requests against `development`. Do not open feature work directly against `main`.
 
 A useful pull request explains the problem, the shape of the change and the checks that ran. Keep unrelated refactors out of the same change. If compatibility or stored format changes, say so explicitly and link the design or migration notes.
 

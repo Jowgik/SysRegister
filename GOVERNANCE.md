@@ -14,7 +14,7 @@ Security decisions are coordinated privately when a report is involved, then pub
 
 ## Branches and releases
 
-Feature work branches from `development` and is reviewed before merging. Release candidates move from `development` to `qa`, then `stable-release` and `main`. Security fixes may branch from the affected release line and are merged back into `development` and `main` once tested.
+Feature work starts on `feature/<feature-name>` cut from `development`, and merges into `development` after review. Release candidates move from `development` to `qa`, where the full green suite runs. A passing candidate moves to `deploy/<version>` for the release build, signed packages, SDK and MCP publication. The deploy branch then merges into `main`, which always holds the latest stable version. Security fixes may branch from the affected `qa` or `deploy/<version>` line and merge back into `development` and `main` once tested.
 
 Published SDK and MCP versions are built from a clean commit, tested, billed with a CycloneDX SBOM and signed with Cosign. The changelog records every public release.
 

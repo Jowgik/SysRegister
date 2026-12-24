@@ -2,6 +2,16 @@
 
 SysRegister publishes engine packages, SDKs and the local MCP package from a clean commit. A release is complete when its artifacts can be verified from the public key and its registry versions match the changelog.
 
+## Branch flow
+
+SysRegister releases follow one branch path:
+
+1. Start work on `feature/<feature-name>`, cut from `development`, and merge it into `development` after review.
+2. Move the release candidate from `development` to `qa` and run the full green suite there.
+3. When `qa` holds its green record, move the candidate to `deploy/<version>`, for example `deploy/0.1.3`.
+4. Build, sign, publish and verify the release packages, SDK and MCP from `deploy/<version>`.
+5. Merge the released deploy branch into `main`. `main` always holds the latest stable version.
+
 ## Before publishing
 
 | Step | Check |

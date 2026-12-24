@@ -158,6 +158,10 @@ cargo test --locked --workspace
 
 The SDKs have their own test suites under `js/` and `python/`. See the [engine README](engine/README.md) for engine internals.
 
+## Branch flow
+
+Feature work lives on `feature/<feature-name>` and merges into `development`. Release candidates move to `qa` for the full green suite, then to `deploy/<version>` for the release build, signed packages, SDK and MCP publication, and finally to `main`, which always holds the latest stable version. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/releases.md](docs/releases.md).
+
 ## Security and badges
 
 Security reports go through GitHub Security Advisories as described in [SECURITY.md](SECURITY.md). The repository runs CodeQL, dependency review and OpenSSF Scorecard workflows. The [security notes](docs/security.md) map those controls and the gaps that remain. The OpenSSF Best Practices Badge requires project registration at bestpractices.dev; no OpenSSF Best Practices or Baseline badge is displayed until that project exists and its assessment is submitted. The package badges above read live versions from npm and PyPI, and the CodeQL and OpenSSF Scorecard badges read the configured workflows.
