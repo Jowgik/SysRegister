@@ -2,7 +2,7 @@
 
 [![CodeQL](https://github.com/Jowgik/SysRegister/actions/workflows/codeql.yml/badge.svg)](https://github.com/Jowgik/SysRegister/actions/workflows/codeql.yml)
 [![Security policy](https://img.shields.io/badge/security-policy-green)](SECURITY.md)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Jowgik/SysRegister/badge)](https://scorecard.dev/viewer/?uri=github.com/Jowgik/SysRegister)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Jowgik/SysRegister/badge)](https://scorecard.dev/viewer/?uri=github.com/Jowgik/SysRegister)
 [![License: FSL-1.1-Apache-2.0](https://img.shields.io/badge/license-FSL--1.1--Apache--2.0-blue)](LICENSE)
 [![SDK License: Apache-2.0](https://img.shields.io/badge/SDK%20license-Apache--2.0-green)](LICENSING.md)
 [![Rust 1.99.1](https://img.shields.io/badge/Rust-1.99.1-orange)](rust-toolchain.toml)
