@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 impl ClassWord {
     /// The declaration unit's class.
-    const fn class(&self) -> Class {
+    pub(crate) const fn class(&self) -> Class {
         match self {
             Self::Digit => Class::Digit,
             Self::Letter => Class::Letter,
@@ -31,7 +31,7 @@ impl LimitsFile {
             Self::Amount { least, most } => StatedLimits::amount(*least, *most),
             Self::YesNo { low, high } => StatedLimits::yes_no(*low, *high),
             Self::Text { shortest, longest, format, choices } => {
-                let classes: BTreeSet<Class> = format.iter().map(|word| word.class()).collect();
+                let classes: BTreeSet<Class> = format.iter().map(ClassWord::class).collect();
                 match choices {
                     ChoicesWord::Any => StatedLimits::text(*shortest, *longest, classes),
                     ChoicesWord::Only(allowed) => StatedLimits::text_of(*shortest, *longest, classes, &allowed.iter().map(String::as_str).collect::<Vec<_>>()),

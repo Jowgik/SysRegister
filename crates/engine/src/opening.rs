@@ -7,13 +7,17 @@
 
 use crate::keys::{ValueId, WrapKey};
 use crate::kind_rules::act_plan::{AssertedBy, Blocks, Declarer, InMeasure, Indexed, Pinning, Standing, Stated, Unopened};
+use crate::kind_rules::kinds::JudgedUnder;
+use crate::kind_rules::refusal::Rule;
 use crate::memory::Memory;
+use crate::memory::sealed::SealedAs;
 use crate::refusal::Refusal;
 use base::fact::{Fact, FactType, FactValue};
 use base::id::Uuid;
+use operators::rule::Headcount;
 use record::fact::Stance;
 use std::collections::{BTreeMap, BTreeSet};
-use unit::unique::Comparison;
+use unit::unique::{Comparison, UniqueKey};
 
 /// What the writer stands on, read with each sensitive value opened: the plan's `Standing` over the writer's memory, whose `fact` and
 /// `opened_facts_of` give the plaintext a sealed fact states, and the cause when it cannot be opened.
@@ -21,7 +25,6 @@ use unit::unique::Comparison;
 pub struct Opening<'a> {
     memory: &'a Memory,
     wrap: &'a WrapKey,
-    wall: Uuid,
     sensitive: BTreeSet<Uuid>,
 }
 
@@ -29,13 +32,18 @@ impl<'a> Opening<'a> {
     /// The standing of `memory`, a wall of the key `wrap`, with the values of the attributes its kinds in force mark sensitive opened.
     #[must_use]
     pub fn of(memory: &'a Memory, wrap: &'a WrapKey) -> Self {
-        Self { memory, wrap, wall: wrap.wall(), sensitive: memory.kinds().sensitive_attributes() }
+        Self { memory, wrap, sensitive: memory.kinds().sensitive_attributes() }
+    }
+
+    /// The wall whose values are opened: the key's own.
+    const fn wall(&self) -> Uuid {
+        self.wrap.wall()
     }
 
     /// The current assertion of `attribute` of `holder` as the facts the rules read it: its stance and its value, opened when the
     /// attribute is sensitive and the row holds it sealed; the cause when it cannot be opened. None when nothing was ever stated.
     fn read(&self, holder: Uuid, attribute: Uuid) -> Option<(Stance, Result<FactValue, Unopened>)> {
-        let (stance, stored, sealed_as) = self.memory.sealed_as(self.wall, holder, attribute)?;
+        let SealedAs { stance, stored, identity } = self.memory.sealed_as(self.wall(), holder, attribute)?;
         match stance {
             Stance::Retract => return Some((stance, Ok(stored.clone()))),
             Stance::Assert => {}
@@ -52,16 +60,16 @@ impl<'a> Opening<'a> {
         if declared != FactType::Bytes && stored.fact_type() == declared {
             return Some((stance, Ok(stored.clone())));
         }
-        let opened = match self.wrap.opened(&sealed_as, stored) {
+        let opened = match self.wrap.opened(&identity, stored) {
             Ok(opened) => opened,
             Err(refused) => return Some((stance, Err(Self::unopened(&refused)))),
         };
-        Some((stance, opened.fact(declared).map_err(|refused| Self::unopened(&refused))))
+        Some((stance, opened.fact(&declared).map_err(|refused| Self::unopened(&refused))))
     }
 
     /// The type the wall's declaration of `attribute` gives its values.
     fn declared(&self, attribute: Uuid) -> Result<FactType, Unopened> {
-        let terms = self.memory.terms(self.wall, &[attribute], &[]).map_err(|_undeclared| Unopened::Unreadable)?;
+        let terms = self.memory.terms(self.wall(), &[attribute], &[]).map_err(|_undeclared| Unopened::Unreadable)?;
         terms.fact_type_of(attribute).map_err(|_undeclared| Unopened::Unreadable)
     }
 
@@ -179,7 +187,8 @@ impl Opening<'_> {
     /// `ClaimOfAnotherWall` when the role is another wall's; `ValueErased` for the first value whose key the key service no longer
     /// holds; `ValueSealFailed` for the first that cannot be read for another reason.
     pub fn reveal(&self, role: &ServiceRole, unit: Uuid, rows: &[SealedRow]) -> Result<Revealed, Refusal> {
-        let _same = role.for_wall(self.wall)?;
+        let wall = self.wall();
+        let _same = role.for_wall(wall)?;
         let mut values = BTreeMap::new();
         for row in rows {
             match row.stance {
@@ -193,10 +202,10 @@ impl Opening<'_> {
             if declared != FactType::Bytes && row.value.fact_type() == declared {
                 continue;
             }
-            let opened = self.wrap.opened(&ValueId::fact(self.wall, row.tx, unit, row.attribute), &row.value)?;
-            let _first = values.insert((row.tx, row.attribute), opened.fact(declared)?);
+            let opened = self.wrap.opened(&ValueId::fact(wall, row.tx, unit, row.attribute), &row.value)?;
+            let _first = values.insert((row.tx, row.attribute), opened.fact(&declared)?);
         }
-        Ok(Revealed { wall: self.wall, values })
+        Ok(Revealed { wall, values })
     }
 }
 
@@ -240,13 +249,37 @@ impl Standing for Opening<'_> {
         Standing::members_of(self.memory, node, kind)
     }
 
+    fn is_member(&self, node: Uuid, member: Uuid) -> bool {
+        self.memory.is_member(node, member)
+    }
+
+    /// The memory's own count, with each member whose state it holds sealed read opened.
+    fn members_counted(&self, judged: &JudgedUnder<'_>, node: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule> {
+        self.memory.heads_in(self, judged,node, kind, without)
+    }
+
+    /// The memory's own count, with each node whose state it holds sealed read opened.
+    fn nodes_counted(&self, judged: &JudgedUnder<'_>, member: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule> {
+        self.memory.nodes_in(self, judged,member, kind, without)
+    }
+
     fn units_pinned(&self, kind: &str) -> Vec<Uuid> {
         self.memory.units_pinned(kind)
+    }
+
+    fn required_attributes(&self) -> Result<Vec<Uuid>, crate::cause::Cause> {
+        self.memory.required_facts(self.wall())
     }
 
     /// The memory's own index, but of a sensitive attribute, whose values it holds sealed: every unit is read, and each value opened.
     fn indexed(&self, declarer: &Declarer, attribute: Uuid, comparison: &Comparison) -> Indexed<'_> {
         if self.sensitive.contains(&attribute) { Indexed::EveryUnit } else { self.memory.indexed(declarer, attribute, comparison) }
+    }
+
+    /// The memory's own index, but of a key naming a sensitive attribute, whose values it holds sealed: every unit is read, and each
+    /// value opened.
+    fn indexed_key(&self, declarer: &Declarer, key: &UniqueKey) -> Indexed<'_> {
+        if key.attributes().any(|attribute| self.sensitive.contains(&attribute)) { Indexed::EveryUnit } else { self.memory.indexed_key(declarer, key) }
     }
 
     fn nodes_holding(&self, unit: Uuid) -> BTreeSet<Uuid> {

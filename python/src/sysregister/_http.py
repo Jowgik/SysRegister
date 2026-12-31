@@ -15,5 +15,7 @@ JSON_MEDIA = "application/json"
 
 OK = 200
 FORBIDDEN = 403
-CONFLICT = 409
 UNAVAILABLE = 503
+
+GATEWAY_STATUSES = (301, 302, 303, 307, 308, 502, 503, 504)
+"""Gateway and redirect statuses that can answer instead of the front: a body with no contract refusal or outcome is a transport error carrying the status."""

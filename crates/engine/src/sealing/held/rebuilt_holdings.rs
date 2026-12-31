@@ -29,7 +29,7 @@ impl Work {
         let wall = self.wall();
         let sides: BTreeMap<Uuid, Sides> = units.iter().map(|start| (start.unit(), start.sides())).collect();
         let select = Prepared::select(&Query::select().columns(transaction::path::Row::<Read>::columns()).from(PathColumn::Table).and_where(store::wall::holds(wall, PathColumn::Wall)).to_owned())?;
-        let stored: Vec<transaction::path::Row<Read>> = self.select(select).await?;
+        let stored: Vec<transaction::path::Row<'_, Read>> = self.select(select).await?;
         let by_transaction = grouped_of([], stored.into_iter().map(|row| (row.transaction(), row.into_path())).collect(), |(tx, _path)| *tx);
         let mut sums: BTreeMap<(Uuid, Uuid), i128> = BTreeMap::new();
         for (tx, paths) in by_transaction.into_groups() {

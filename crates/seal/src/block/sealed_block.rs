@@ -21,7 +21,7 @@ pub struct Block {
 impl Block {
     /// A new block: its head is made here by the one formula, never given.
     pub(crate) fn made(wall: Uuid, sequence: i64, previous: Previous, wall_root: [u8; 32], entries: BTreeMap<Table, Entry>) -> Result<Self, Refusal> {
-        let head = Self::head_of(wall, sequence, previous.clone(), wall_root, &entries)?;
+        let head = Self::head_of(wall, sequence, &previous, wall_root, &entries)?;
         Ok(Self { wall, sequence, previous, wall_root, entries, head })
     }
 

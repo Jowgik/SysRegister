@@ -21,4 +21,7 @@ pub enum Source {
     /// The front's count of the requests it answered, one line per request of a proven key within its limit. It is a segment of its own,
     /// so a host or a front built before it reads every other segment as it did.
     AnswerLedger,
+    /// The host gate's count of the connections it ended at a deadline (docs/defects.md row 133). It began after usage moved to the
+    /// database, so no segment file of it was ever written.
+    GateTimeouts,
 }

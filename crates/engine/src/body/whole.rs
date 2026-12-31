@@ -8,6 +8,7 @@ use crate::body::erasure::ErasureBody;
 use crate::body::key::KeyBody;
 use crate::body::kind::UnderBody;
 use crate::body::kind_declared::KindDeclaredBody;
+use crate::body::kind_end::KindEndBody;
 use crate::body::link::LinkBody;
 use crate::body::node_begun::NodeBegunBody;
 use crate::body::read::ReadBody;
@@ -40,4 +41,6 @@ pub struct Body {
     /// The erasures the act makes (ADR 0012 step 2). Absent in a body of a contract before 15, which replays as written with no list;
     /// present, even empty, in a body of contract 15 or later.
     pub(super) erasures: Option<Vec<ErasureBody>>,
+    /// The step of a kind's end the act takes (design.md 4.7). Absent in a body that takes none, every body written before the step was.
+    pub(super) kind_end: Option<KindEndBody>,
 }

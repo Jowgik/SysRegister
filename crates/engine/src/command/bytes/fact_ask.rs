@@ -31,7 +31,7 @@ impl Part for FactAsk {
         put.number(self.stance().number());
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         Ok(Self::new(take.id()?, FactValue::take(take)?, Stance::from_number(take.number()?)?))
     }
 }

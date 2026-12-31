@@ -21,12 +21,12 @@ impl Part for Beginning {
         self.under.pinned().put(put);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (wall, tx, position) = (take.id()?, take.id()?, take.count()?);
         let members = Vec::<Member>::take(take)?;
         let facts = Vec::<Ask>::take(take)?;
         let pinned = Pinned::take(take)?;
-        let (first, others) = members.split_first().ok_or(Refusal::BeginningWithoutMember)?;
+        let (first, others) = members.split_first().ok_or_else(|| T::named(Refusal::BeginningWithoutMember, Refusal::SentBeginningWithoutMember))?;
         Self::restored(wall, tx, position, first.clone(), others, facts, Under::of(pinned.name(), pinned.version())?)
     }
 }

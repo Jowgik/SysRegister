@@ -33,18 +33,19 @@ impl<F: Checked> Node<F> {
     /// # Errors
     /// The abstract unit's refusal of the leaf or the id; as `State::following` for a first version.
     pub fn of_act(trigger: &Trigger, time: i64, facts: Vec<F>) -> Result<Self, Refusal> {
-        Self::start(id::derived(ACT_TAG, &[Field::Leaf(trigger.leaf())], trigger.time())?, trigger.wall(), trigger.transaction(), time, Under::of(ACT_KIND, ACT_KIND_VERSION)?, facts)
+        let id = id::derived(ACT_TAG, &[Field::Leaf(trigger.leaf())], trigger.time())?;
+        let header = Header { wall: trigger.wall(), id, under: Under::of(ACT_KIND, ACT_KIND_VERSION)?, mark: PhantomData };
+        Self::start(header, trigger.transaction(), time, facts)
     }
 
-    /// A new node `id` of `wall`, begun by the transaction `tx` at its time `time` (the ids and time of the transaction's own
-    /// header, which the act holds), asserting its facts, each the checked fact the engine's declaration check made. Private:
+    /// The new node whose row is `header`, begun by the transaction `tx` at its time `time` (the id and time of the transaction's
+    /// own header, which the act holds), asserting its facts, each the checked fact the engine's declaration check made. Private:
     /// an act begins its node by `of_act`, a request its nodes by `Asked::admit`.
     ///
     /// # Errors
     /// As `State::following` for a first version.
-    pub(crate) fn start(id: Uuid, wall: Uuid, tx: Uuid, time: i64, under: Under, facts: Vec<F>) -> Result<Self, Refusal> {
-        let header = Header { wall, id, under, mark: PhantomData };
-        let state = State::following(&header, &Last::Never, wall, tx, time, facts.into_iter().map(Statement::assert).collect())?;
+    pub(crate) fn start(header: Header, tx: Uuid, time: i64, facts: Vec<F>) -> Result<Self, Refusal> {
+        let state = State::following(&header, &Last::Never, header.wall, tx, time, facts.into_iter().map(Statement::assert).collect())?;
         Ok(Self { header, state })
     }
 }

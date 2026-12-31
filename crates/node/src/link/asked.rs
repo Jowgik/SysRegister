@@ -53,10 +53,7 @@ impl Asked {
     /// A join or a leave a stored command held (recorded, design.md section 9), added in its place.
     #[must_use]
     pub fn restored_step(mut self, member: Member, node: Uuid, step: Step) -> Self {
-        self.drafts.push(match step {
-            Step::Join => Draft::join(member, node),
-            Step::Leave => Draft::leave(member, node),
-        });
+        self.drafts.push(Draft::restored(member, node, step));
         self
     }
 
@@ -83,7 +80,7 @@ impl Asked {
     /// node the request begins is found only when its id is held already, which `admit` refuses.
     #[must_use]
     pub fn nodes(&self) -> Vec<Uuid> {
-        let named: BTreeSet<Uuid> = self.drafts.iter().map(|draft| draft.node()).chain(self.begun_ids()).collect();
+        let named: BTreeSet<Uuid> = self.drafts.iter().map(Draft::node).chain(self.begun_ids()).collect();
         named.into_iter().collect()
     }
 
@@ -107,7 +104,7 @@ impl Asked {
         let named: BTreeSet<Member> = self
             .drafts
             .iter()
-            .map(|draft| draft.member())
+            .map(Draft::member)
             .chain(self.begun.iter().flat_map(|node| node.members.iter().cloned()))
             .filter(|member| !matches!(member, Member::Node(id) if begun.contains(id)))
             .collect();

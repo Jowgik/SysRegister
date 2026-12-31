@@ -15,6 +15,8 @@ export const JSON_MEDIA = "application/json";
 export const STATUS = {
   ok: 200,
   forbidden: 403,
-  conflict: 409,
   unavailable: 503,
 } as const;
+
+/** Gateway and redirect statuses that can answer instead of the front: a body with no contract refusal or outcome is a transport error carrying the status. */
+export const GATEWAY_STATUSES: readonly number[] = [301, 302, 303, 307, 308, 502, 503, 504];

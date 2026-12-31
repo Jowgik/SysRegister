@@ -5,15 +5,16 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 /// Every program of `named`, each compiled alone by the one driver (`compile_proof::alone`): `("own", file)` of this target's own
 /// programs, `(crate, file)` of the workspace's.
-fn all(item: &str, named: &[(&str, &str)]) -> Result<(), String> {
+fn all(item: &str, named: &[(&str, &str)]) -> Result<(), Failure> {
     alone::all(item, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lane_b/programs"), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("lane-b-programs"), named, &alone::ENGINE)
 }
 
 #[test]
-fn compile_proof_b_a_node_begun_with_no_kind_does_not_compile() -> Result<(), String> {
+fn compile_proof_b_a_node_begun_with_no_kind_does_not_compile() -> Result<(), Failure> {
     all(
         "b",
         &[

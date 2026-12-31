@@ -14,9 +14,9 @@ impl Front {
     ///
     /// # Errors
     /// As `exported`; `StatementMismatch` for an insert whose values do not match its columns; as `history` in format 2.
-    pub(crate) async fn export_dump(&self, wall: Uuid, received: Received, through: i64, format: Format) -> Result<Reply, Refusal> {
+    pub(crate) async fn export_dump(&self, wall: Uuid, received: &Received, through: i64, format: &Format) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let export = self.exported(&opened, &received, Through::At(through)).await?;
+        let export = self.exported(&opened, received,Through::At(through)).await?;
         let history = match format {
             Format::Tables => None,
             Format::SignedHistory => Some(self.history(&opened, &export).await?),

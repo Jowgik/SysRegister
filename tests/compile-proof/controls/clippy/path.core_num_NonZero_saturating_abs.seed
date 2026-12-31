@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::num::NonZero::saturating_abs
+pub fn f(x: core::num::NonZero<i8>) {
+    let _value = x.saturating_abs();
+}

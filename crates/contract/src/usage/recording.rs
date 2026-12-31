@@ -13,8 +13,8 @@ impl Ledger {
     /// # Errors
     /// `InvalidInput` when `entry` does not belong to `source`; the file's own error when the directory or segment
     /// cannot be opened or the line cannot be written.
-    pub fn record(&self, at_micros: i64, source: Source, entry: Entry) -> Result<(), Error> {
-        if source_of(&entry) != source {
+    pub fn record(&self, at_micros: i64, source: &Source, entry: Entry) -> Result<(), Error> {
+        if source_of(&entry) != *source {
             return Err(Error::new(ErrorKind::InvalidInput, "the entry belongs to another usage source"));
         }
         let mut bytes = serde_json::to_vec(&Line { at_micros, entry }).map_err(|err| Error::new(ErrorKind::InvalidData, err))?;

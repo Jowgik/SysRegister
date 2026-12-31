@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: usize::wrapping_shr
+pub fn f(x: usize) {
+    let _value = x.wrapping_shr(1u32);
+}

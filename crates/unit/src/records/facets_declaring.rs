@@ -4,7 +4,7 @@ use crate::records::business_date::BusinessDate;
 use crate::records::facets::Facets;
 use crate::records::sensitivity::Sensitivity;
 use crate::refusal::Refusal;
-use crate::unique::Comparison;
+use crate::unique::UniqueKey;
 use base::id::Uuid;
 use operators::rule::Rule;
 use std::collections::BTreeSet;
@@ -13,6 +13,9 @@ use std::collections::btree_map::Entry;
 impl Facets {
     /// A step from the state `from`, one the kind names, to the state `to`, which the kind names from then on.
     pub(super) fn then(&mut self, from: &str, to: &str) -> Result<(), Refusal> {
+        if self.final_states.contains(from) {
+            return Err(Refusal::FinalStateReopened);
+        }
         let reached = self.steps.get_mut(from).ok_or(Refusal::StateUnknown)?;
         let to = base::text::named(to)?;
         if !reached.insert(to.clone()) {
@@ -38,20 +41,54 @@ impl Facets {
         }
     }
 
-    /// The fact of `attribute` unique among the kind's units, compared exactly: no two of them hold one value of it. The
-    /// attribute must be one the kind describes; the declaration is the kind's, and the writer enforces it over the kind's units
-    /// in the wall.
-    pub(super) fn unique(&mut self, attribute: Uuid) -> Result<(), Refusal> {
-        self.unique_by(attribute, Comparison::exact())
+    /// The ordered list of facts of `key` unique among the kind's units: no two of them hold one value of every fact in the key
+    /// together. Every attribute of the key must be one the kind describes; a key over the same attributes in the same order
+    /// replaces the earlier one in its place, so a comparison changed keeps the declared order.
+    ///
+    /// # Errors
+    /// `AttributeNotInKind` when the kind does not describe one attribute of the key.
+    pub(super) fn unique_key(&mut self, key: UniqueKey) -> Result<(), Refusal> {
+        for attribute in key.attributes() {
+            if !self.attributes.contains_key(&attribute) {
+                return Err(Refusal::AttributeNotInKind);
+            }
+        }
+        for held in &mut self.unique {
+            if held.same_attributes(&key) {
+                *held = key;
+                return Ok(());
+            }
+        }
+        self.unique.push(key);
+        Ok(())
     }
 
-    /// The fact of `attribute` unique among the kind's units, compared by `comparison`: exact, or ignoring case with the folding
-    /// table it pins. The attribute must be one the kind describes.
-    pub(super) fn unique_by(&mut self, attribute: Uuid, comparison: Comparison) -> Result<(), Refusal> {
+    /// The fact of `attribute`, one the kind describes, marked fixed (write once): after a unit first asserts it, no later
+    /// change or retract of that fact is allowed. The mark is the kind's, or a unit's mod's.
+    ///
+    /// # Errors
+    /// `AttributeNotInKind` when the kind does not describe `attribute`.
+    pub(super) fn fixed(&mut self, attribute: Uuid) -> Result<(), Refusal> {
         if !self.attributes.contains_key(&attribute) {
             return Err(Refusal::AttributeNotInKind);
         }
-        let _before = self.unique.insert(attribute, comparison);
+        let _new = self.fixed.insert(attribute);
+        Ok(())
+    }
+
+    /// The state `state`, one the kind names, marked final (settled): it has no outgoing step, and no later version of the kind
+    /// may add one.
+    ///
+    /// # Errors
+    /// `StateUnknown` when the kind does not name the state; `FinalStateReopened` when the state already has an outgoing step.
+    pub(super) fn settled(&mut self, state: &str) -> Result<(), Refusal> {
+        if !self.names_state(state) {
+            return Err(Refusal::StateUnknown);
+        }
+        if self.has_outgoing(state) {
+            return Err(Refusal::FinalStateReopened);
+        }
+        let _new = self.final_states.insert(state.to_owned());
         Ok(())
     }
 

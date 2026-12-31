@@ -7,11 +7,11 @@ use base::mark::Read as Marked;
 use contract::refusal::Refusal;
 use engine::grant::Row;
 use engine::read::Read;
-use node::change::{Change, Step};
+use node::change::Change;
 use node::member::Atom;
 use record::start::Start;
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::collections::btree_map::Entry;
 use store::node::change::Column as ChangeColumn;
 use store::stored::Cell;
@@ -26,9 +26,9 @@ impl Front {
     ///
     /// # Errors
     /// The refusals of `proven` and of the read's scope; `UnitUnknown` for a unit the wall does not hold or the grant does not reach.
-    pub(crate) async fn agent_keys(&self, wall: Uuid, received: Received, agent: Uuid) -> Result<Reply, Refusal> {
+    pub(crate) async fn agent_keys(&self, wall: Uuid, received: &Received, agent: Uuid) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let scope = self.proven(&opened, &received).await?.scope(vec![agent]).await?;
+        let scope = self.proven(&opened, received, &action::operation::Operation::Read).await?.scope(vec![agent]).await?;
         let named = Read::<Start<Marked>>::of()?.equals(store::record::start::StartColumn::Unit, Cell::Id(agent));
         let starts: Vec<Start<Marked>> = self.walls(&opened.environment).select(&opened.writer, &named).await?;
         if starts.is_empty() || !scope.reaches(agent) {
@@ -41,18 +41,25 @@ impl Front {
     /// The keys that sign as `agent` on the wall `opened`, each with its beginning and its end.
     async fn keys_of_agent(&self, opened: &Opened, agent: Uuid) -> Result<Vec<AgentKeyAnswer>, Refusal> {
         let walls = self.walls(&opened.environment);
-        let rows: Vec<KeyRow<Marked>> = walls.select(&opened.writer, &Read::<KeyRow<Marked>>::of()?.equals(KeyColumn::Agent, Cell::Id(agent))).await?;
+        let mut rows: Vec<KeyRow<Marked>> = walls.select(&opened.writer, &Read::<KeyRow<Marked>>::of()?.equals(KeyColumn::Agent, Cell::Id(agent))).await?;
         if rows.is_empty() {
             return Ok(Vec::new());
         }
+        walls.with_key_metas(&opened.writer, &mut rows).await?;
         let ended = Read::<KeyEndRow<Marked>>::of()?.among(EndColumn::Key, rows.iter().map(|row| Cell::Id(row.public().id())).collect());
         let ends: Vec<KeyEndRow<Marked>> = walls.select(&opened.writer, &ended).await?;
         let held = KeySet::of(opened.writer.wall(), &rows, &ends)?;
         let mut keys = Vec::new();
         for row in &rows {
             let key = held.named(row.public().id())?;
+            let meta = key.meta();
             keys.push(AgentKeyAnswer {
                 key: key.id().to_string(),
+                name: meta.map(|each| each.name().to_owned()),
+                reason: meta.map(|each| each.reason().to_owned()),
+                developer: meta.map(|each| each.ordered_by().to_string()),
+                tag: meta.map(|each| each.tag().word().to_owned()),
+                role: meta.map(|each| each.role().word().to_owned()),
                 began: key.validity().start(),
                 ended: match key.validity().end() {
                     KeyEnd::Open => None,
@@ -61,6 +68,14 @@ impl Front {
             });
         }
         Ok(keys)
+    }
+
+    /// The numbers of the operations `agent` holds a grant of on the wall `opened` now, whatever each grant's scope.
+    ///
+    /// # Errors
+    /// The refusals of the reads.
+    pub(crate) async fn operations_held(&self, opened: &Opened, agent: Uuid) -> Result<BTreeSet<i64>, Refusal> {
+        Ok(self.grants_of_agent(opened, agent).await?.iter().filter(|grant| grant.held).map(|grant| grant.operation).collect())
     }
 
     /// The grants `agent` was given on the wall `opened`: each grant node it ever joined, and whether the last row of its membership
@@ -93,10 +108,7 @@ impl Front {
             .map(|(grant, change)| AgentGrantAnswer {
                 node: grant.node().to_string(),
                 operation: grant.operation().number(),
-                held: match change.step() {
-                    Step::Join => true,
-                    Step::Leave => false,
-                },
+                held: change.step().joins(),
             })
             .collect())
     }

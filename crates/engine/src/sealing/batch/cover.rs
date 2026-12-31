@@ -20,10 +20,10 @@ impl Sheet {
         }
         let mut leaves = Vec::new();
         let table = S::sealed();
-        for key in reach.keys(S::REACHED) {
+        for key in reach.keys(&S::REACHED) {
             leaves.extend_from_slice(self.leaves(table.clone(), key)?);
         }
-        leaves.sort();
+        leaves.sort_unstable();
         Ok(leaves)
     }
 }

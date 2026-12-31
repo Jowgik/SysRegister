@@ -39,30 +39,30 @@ impl<C: PartialEq> Cells<C> for Row<'_, C> {
     }
 
     fn id_or_absent(&self, column: &C) -> Result<Option<Uuid>, Refusal> {
-        self.next_of(column)?.held(Kind::Bytes)?.map(Cell::id).transpose()
+        self.next_of(column)?.held(&Kind::Bytes)?.map(Cell::id).transpose()
     }
 
     fn time_or_absent(&self, column: &C) -> Result<Option<i64>, Refusal> {
-        self.next_of(column)?.held(Kind::Int)?.map(|cell| time::parse(cell.int()?)).transpose()
+        self.next_of(column)?.held(&Kind::Int)?.map(|cell| time::parse(cell.int()?)).transpose()
     }
 
     fn int_or_absent(&self, column: &C) -> Result<Option<i64>, Refusal> {
-        self.next_of(column)?.held(Kind::Int)?.map(Cell::int).transpose()
+        self.next_of(column)?.held(&Kind::Int)?.map(Cell::int).transpose()
     }
 
     fn flag_or_absent(&self, column: &C) -> Result<Option<bool>, Refusal> {
-        self.next_of(column)?.held(Kind::Flag)?.map(Cell::flag).transpose()
+        self.next_of(column)?.held(&Kind::Flag)?.map(Cell::flag).transpose()
     }
 
     fn text_or_absent(&self, column: &C) -> Result<Option<&str>, Refusal> {
-        self.next_of(column)?.held(Kind::Text)?.map(Cell::text).transpose()
+        self.next_of(column)?.held(&Kind::Text)?.map(Cell::text).transpose()
     }
 
     fn bytes_or_absent(&self, column: &C) -> Result<Option<&[u8]>, Refusal> {
-        self.next_of(column)?.held(Kind::Bytes)?.map(Cell::bytes).transpose()
+        self.next_of(column)?.held(&Kind::Bytes)?.map(Cell::bytes).transpose()
     }
 
     fn leaf_or_absent(&self, column: &C) -> Result<Option<[u8; 32]>, Refusal> {
-        self.next_of(column)?.held(Kind::Bytes)?.map(|cell| leaf::parse(cell.bytes()?)).transpose()
+        self.next_of(column)?.held(&Kind::Bytes)?.map(|cell| leaf::parse(cell.bytes()?)).transpose()
     }
 }

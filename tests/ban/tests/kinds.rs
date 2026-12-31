@@ -4,7 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use ban::{Failure, Site, indirections_in_dir};
+use ban::indirections_in_dir;
+use support::failure::Failure;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
@@ -17,7 +18,7 @@ fn zero_cost_abstractions_no_dyn_box_rc_arc_or_leak_in_the_kind_crates() -> Resu
     sites.extend(indirections_in_dir(&root.join("crates").join("engine").join("src").join("kinds"), &root)?);
     sites.extend(indirections_in_dir(&root.join("crates").join("engine").join("src").join("kind_rules"), &root)?);
     let timed = std::fs::read_to_string(root.join("crates").join("engine").join("src").join("timed.rs"))
-        .map_err(|why| Failure::new(format!("crates/engine/src/timed.rs: not read: {why}")))?;
+        .map_err(|why| Failure::file(Path::new("crates/engine/src/timed.rs"), why))?;
     sites.extend(ban::indirections_in_source("crates/engine/src/timed.rs", &timed));
     sites.extend(indirections_in_dir(&root.join("crates").join("engine").join("src").join("timed"), &root)?);
     sites.extend(indirections_in_dir(&root.join("crates").join("operators").join("src"), &root)?);
@@ -25,10 +26,5 @@ fn zero_cost_abstractions_no_dyn_box_rc_arc_or_leak_in_the_kind_crates() -> Resu
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "zero-cost abstractions (docs/design/rust-properties.md): {} indirection(s) stand in crates/unit or crates/engine/src/kinds:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("zero-cost abstractions (docs/design/rust-properties.md): indirections in crates/unit or crates/engine/src/kinds", &sites))
 }

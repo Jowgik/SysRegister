@@ -49,12 +49,12 @@ pub fn dated<'a>(
     chain: &'a seal::verify::Intact,
     committed: impl IntoIterator<Item = Commit>,
     sources: impl IntoIterator<Item = DatedSource<'a>>,
-    date: unit::records::BusinessDate,
+    date: impl std::borrow::Borrow<unit::records::BusinessDate>,
     bound: i64,
 ) -> Result<Vec<DatedFact<'a>>, Refusal> {
-    let unit::records::BusinessDate::Marked(attribute) = date else { return Err(Refusal::NoBusinessDateMarked) };
+    let unit::records::BusinessDate::Marked(attribute) = *date.borrow() else { return Err(Refusal::NoBusinessDateMarked) };
     let head = head_at(committed, bound).ok_or(Refusal::NoHeadAtDate)?;
-    let mut held = Vec::new();
+    let mut proven = Vec::new();
     for source in sources {
         let (fact, version, claim) = (source.fact, source.version, source.claim);
         if fact.attribute() != attribute {
@@ -68,10 +68,10 @@ pub fn dated<'a>(
             continue;
         }
         if let Some(dated) = DatedFact::proven(chain, head, version, fact, bound, claim)? {
-            held.push(dated);
+            proven.push(dated);
         }
     }
-    Ok(held)
+    Ok(proven)
 }
 
 #[cfg(test)]
@@ -85,20 +85,21 @@ mod tests {
     use record::fact::{FactRow, Stance};
     use record::state::VersionRow;
     use seal::table::Table;
+    use support::failure::{Failure, same};
     use unit::records::BusinessDate;
 
     /// A fact as the version carries it: of the version's wall, unit and transaction, at line 1.
-    fn fact_on(version: &VersionRow<ReadMark>, attribute: Uuid, value: FactValue, stance: Stance) -> Result<FactRow<ReadMark>, String> {
-        FactRow::stored(version.wall(), version.unit(), version.tx(), 1, attribute, value, stance).map_err(|refusal| format!("a fact refused: {refusal:?}"))
+    fn fact_on(version: &VersionRow<ReadMark>, attribute: Uuid, value: FactValue, stance: Stance) -> Result<FactRow<ReadMark>, Failure> {
+        Ok(FactRow::stored(version.wall(), version.unit(), version.tx(), 1, attribute, value, stance)?)
     }
 
     #[test]
-    fn correct_a_marked_business_date_reads_its_asserted_facts_at_or_before_it() -> Result<(), String> {
+    fn correct_a_marked_business_date_reads_its_asserted_facts_at_or_before_it() -> Result<(), Failure> {
         let (unit, marker, other) = (id::issue(), id::issue(), id::issue());
         let leaf = [9_u8; 32];
         let (chain, proof) = chain_with(leaf)?;
         let claim = Claim::of(1, Table::UnitVersions, &proof);
-        let time = |at: i64| FactValue::time(at).map_err(|refusal| format!("a time refused: {refusal:?}"));
+        let time = FactValue::time;
         let early_version = version_leaf(unit, 1, 100, leaf)?;
         let at_version = version_leaf(unit, 2, 100, leaf)?;
         let late_version = version_leaf(unit, 3, 100, leaf)?;
@@ -110,95 +111,72 @@ mod tests {
         let taken_back = fact_on(&back_version, marker, time(50)?, Stance::Retract)?;
         let unrelated = fact_on(&other_version, other, time(50)?, Stance::Assert)?;
         let entries = [DatedSource::of(&early, &early_version, claim.clone()), DatedSource::of(&at, &at_version, claim.clone()), DatedSource::of(&late, &late_version, claim.clone()), DatedSource::of(&taken_back, &back_version, claim.clone()), DatedSource::of(&unrelated, &other_version, claim)];
-        let held = dated(&chain, [Commit::of(1, 200)], entries, BusinessDate::Marked(marker), 200)
-            .map_err(|refusal| format!("a dated read refused: {refusal:?}"))?;
+        let held = dated(&chain, [Commit::of(1, 200)], entries, BusinessDate::Marked(marker), 200)?;
         let read: Vec<&FactRow<ReadMark>> = held.iter().map(DatedFact::fact).collect();
         let want = vec![&early, &at];
-        if read != want {
-            return Err(format!("the marked date at or before 200: want the early and at-date facts only, got {} facts", read.len()));
-        }
-        Ok(())
+        same("the marked date at or before 200, the early and at-date facts only", &read, &want)
     }
 
     #[test]
-    fn correct_a_kind_with_no_business_date_and_a_non_time_fact_are_refused() -> Result<(), String> {
+    fn correct_a_kind_with_no_business_date_and_a_non_time_fact_are_refused() -> Result<(), Failure> {
         let (unit, marker) = (id::issue(), id::issue());
         let leaf = [5_u8; 32];
         let (chain, proof) = chain_with(leaf)?;
         let version = version_leaf(unit, 1, 10, leaf)?;
-        let not_a_time = fact_on(&version, marker, FactValue::text("not a time").map_err(|refusal| format!("a text refused: {refusal:?}"))?, Stance::Assert)?;
+        let not_a_time = fact_on(&version, marker, FactValue::text("not a time")?, Stance::Assert)?;
         let unmarked = dated(&chain, [Commit::of(1, 10)], [DatedSource::of(&not_a_time, &version, Claim::of(1, Table::UnitVersions, &proof))], BusinessDate::Unmarked, 10);
-        if unmarked != Err(Refusal::NoBusinessDateMarked) {
-            return Err(format!("a kind with no business date want NoBusinessDateMarked, got {unmarked:?}"));
-        }
+        same("a kind with no business date", &unmarked, &Err(Refusal::NoBusinessDateMarked))?;
         let refused = dated(&chain, [Commit::of(1, 10)], [DatedSource::of(&not_a_time, &version, Claim::of(1, Table::UnitVersions, &proof))], BusinessDate::Marked(marker), 10);
-        if refused != Err(Refusal::BusinessDateNotTime) {
-            return Err(format!("a non-time fact marked as a date want BusinessDateNotTime, got {refused:?}"));
-        }
-        Ok(())
+        same("a non-time fact marked as a date", &refused, &Err(Refusal::BusinessDateNotTime))
     }
 
     #[test]
-    fn correct_a_fact_written_after_the_date_is_invisible_and_one_at_the_date_is_read() -> Result<(), String> {
+    fn correct_a_fact_written_after_the_date_is_invisible_and_one_at_the_date_is_read() -> Result<(), Failure> {
         let (unit, marker) = (id::issue(), id::issue());
         let leaf = [2_u8; 32];
         let (chain, proof) = chain_with(leaf)?;
         let claim = Claim::of(1, Table::UnitVersions, &proof);
-        let time = |at: i64| FactValue::time(at).map_err(|refusal| format!("a time refused: {refusal:?}"));
+        let time = FactValue::time;
         let at_version = version_leaf(unit, 1, 200, leaf)?;
         let after_version = version_leaf(unit, 2, 300, leaf)?;
         let at = fact_on(&at_version, marker, time(200)?, Stance::Assert)?;
         let after = fact_on(&after_version, marker, time(200)?, Stance::Assert)?;
-        let held = dated(&chain, [Commit::of(1, 200)], [DatedSource::of(&at, &at_version, claim.clone()), DatedSource::of(&after, &after_version, claim)], BusinessDate::Marked(marker), 200)
-            .map_err(|refusal| format!("a dated read refused: {refusal:?}"))?;
+        let held = dated(&chain, [Commit::of(1, 200)], [DatedSource::of(&at, &at_version, claim.clone()), DatedSource::of(&after, &after_version, claim)], BusinessDate::Marked(marker), 200)?;
         let read: Vec<&FactRow<ReadMark>> = held.iter().map(DatedFact::fact).collect();
         let want = vec![&at];
-        if read != want {
-            return Err(format!("as of 200 want the fact at the date and the fact written after it invisible, got {} facts", read.len()));
-        }
-        Ok(())
+        same("as of 200, the fact at the date, and the fact written after it invisible", &read, &want)
     }
 
     #[test]
-    fn correct_a_date_with_no_head_refuses_the_facts_read() -> Result<(), String> {
+    fn correct_a_date_with_no_head_refuses_the_facts_read() -> Result<(), Failure> {
         let (unit, marker) = (id::issue(), id::issue());
         let leaf = [4_u8; 32];
         let (chain, proof) = chain_with(leaf)?;
         let version = version_leaf(unit, 1, 200, leaf)?;
-        let fact = fact_on(&version, marker, FactValue::time(200).map_err(|refusal| format!("a time refused: {refusal:?}"))?, Stance::Assert)?;
+        let fact = fact_on(&version, marker, FactValue::time(200)?, Stance::Assert)?;
         let none: [Commit; 0] = [];
         let refused = dated(&chain, none, [DatedSource::of(&fact, &version, Claim::of(1, Table::UnitVersions, &proof))], BusinessDate::Marked(marker), 200);
-        if refused != Err(Refusal::NoHeadAtDate) {
-            return Err(format!("a date with no head want NoHeadAtDate, got {refused:?}"));
-        }
-        Ok(())
+        same("a date with no head", &refused, &Err(Refusal::NoHeadAtDate))
     }
 
     #[test]
-    fn correct_the_head_proof_refuses_a_fact_the_head_does_not_include() -> Result<(), String> {
+    fn correct_the_head_proof_refuses_a_fact_the_head_does_not_include() -> Result<(), Failure> {
         let (unit, marker) = (id::issue(), id::issue());
         let (chain, proof) = chain_with([7_u8; 32])?;
         let version = version_leaf(unit, 1, 200, [8_u8; 32])?;
-        let fact = fact_on(&version, marker, FactValue::time(200).map_err(|refusal| format!("a time refused: {refusal:?}"))?, Stance::Assert)?;
+        let fact = fact_on(&version, marker, FactValue::time(200)?, Stance::Assert)?;
         let refused = dated(&chain, [Commit::of(1, 200)], [DatedSource::of(&fact, &version, Claim::of(1, Table::UnitVersions, &proof))], BusinessDate::Marked(marker), 200);
-        match refused {
-            Err(Refusal::Seal(seal::refusal::Refusal::ProofDoesNotReachRoot)) => Ok(()),
-            other => Err(format!("an offered fact the head does not include want ProofDoesNotReachRoot, got {other:?}")),
-        }
+        same("an offered fact the head does not include", &refused, &Err(Refusal::Seal(seal::refusal::Refusal::ProofDoesNotReachRoot)))
     }
 
     #[test]
-    fn correct_a_fact_not_of_its_version_is_refused() -> Result<(), String> {
+    fn correct_a_fact_not_of_its_version_is_refused() -> Result<(), Failure> {
         let (unit, other, marker) = (id::issue(), id::issue(), id::issue());
         let leaf = [6_u8; 32];
         let (chain, proof) = chain_with(leaf)?;
         let version = version_leaf(unit, 1, 200, leaf)?;
-        let foreign = FactRow::stored(version.wall(), other, version.tx(), 1, marker, FactValue::time(200).map_err(|refusal| format!("a time refused: {refusal:?}"))?, Stance::Assert)
-            .map_err(|refusal| format!("a fact refused: {refusal:?}"))?;
+        let foreign = FactRow::stored(version.wall(), other, version.tx(), 1, marker, FactValue::time(200)?, Stance::Assert)?;
         let refused = dated(&chain, [Commit::of(1, 200)], [DatedSource::of(&foreign, &version, Claim::of(1, Table::UnitVersions, &proof))], BusinessDate::Marked(marker), 200);
-        match refused {
-            Err(Refusal::Record(record::refusal::Refusal::RowForeign)) => Ok(()),
-            other => Err(format!("a fact of another unit want RowForeign, got {other:?}")),
-        }
+        same("a fact of another unit", &refused, &Err(Refusal::Record(record::refusal::Refusal::RowForeign)))
     }
 }

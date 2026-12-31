@@ -42,7 +42,8 @@ impl<'a> Stood<'a> {
     /// # Errors
     /// As `at`: `NoHeadAtDate` when no block was committed at or before the date; the seal's `BlockNotInChain`, `SealedAfterHead`
     /// and its refusals of the proof.
-    pub fn on(chain: &'a seal::verify::Intact, committed: impl IntoIterator<Item = Commit>, chosen: Chosen<'a>, claim: Claim<'_>) -> Result<Self, Refusal> {
+    pub fn on(chain: &'a seal::verify::Intact, committed: impl IntoIterator<Item = Commit>, chosen: impl std::borrow::Borrow<Chosen<'a>>, claim: Claim<'_>) -> Result<Self, Refusal> {
+        let chosen: &Chosen<'a> = chosen.borrow();
         let head = head_at(committed, chosen.at).ok_or(Refusal::NoHeadAtDate)?;
         let included = claim.proven(chain, head, chosen.version.leaf())?;
         Ok(Self { included, version: chosen.version })
@@ -56,47 +57,37 @@ mod tests {
     use crate::refusal::Refusal;
     use base::id;
     use seal::table::Table;
+    use support::failure::{Failure, same};
 
     #[test]
-    fn correct_a_date_with_no_head_is_refused() -> Result<(), String> {
+    fn correct_a_date_with_no_head_is_refused() -> Result<(), Failure> {
         let unit = id::issue();
         let leaf = [4_u8; 32];
         let (chain, proof) = chain_with(leaf)?;
         let rows = [version_leaf(unit, 1, 100, leaf)?];
         let none: [Commit; 0] = [];
         let refused = Stood::at(&chain, none.clone(), &rows, 50, Claim::of(1, Table::UnitVersions, &proof));
-        if refused != Err(Refusal::NoHeadAtDate) {
-            return Err(format!("a date with no head want NoHeadAtDate, got {refused:?}"));
-        }
-        if head_at(none, 50).is_some() {
-            return Err(String::from("a head was found where no block was committed"));
-        }
-        Ok(())
+        same("a date with no head", &refused, &Err(Refusal::NoHeadAtDate))?;
+        same("the head where no block was committed", &head_at(none, 50), &None)
     }
 
     #[test]
-    fn correct_a_row_written_after_the_date_is_invisible_and_one_at_the_date_is_read() -> Result<(), String> {
+    fn correct_a_row_written_after_the_date_is_invisible_and_one_at_the_date_is_read() -> Result<(), Failure> {
         let unit = id::issue();
         let leaf_two = [2_u8; 32];
         let (chain, proof) = chain_with(leaf_two)?;
         let rows = [version_leaf(unit, 1, 100, [1_u8; 32])?, version_leaf(unit, 2, 200, leaf_two)?, version_leaf(unit, 3, 300, [3_u8; 32])?];
-        let stood = Stood::at(&chain, [Commit::of(1, 200)], &rows, 200, Claim::of(1, Table::UnitVersions, &proof)).map_err(|refusal| format!("a stood refused: {refusal:?}"))?;
+        let stood = Stood::at(&chain, [Commit::of(1, 200)], &rows, 200, Claim::of(1, Table::UnitVersions, &proof))?;
         let read = stood.as_ref().map(|held| held.version().version());
-        if read != Some(2) {
-            return Err(format!("as of 200 want version 2, and version 3 written after it invisible, got {read:?}"));
-        }
-        Ok(())
+        same("as of 200, version 2, and version 3 written after it invisible", &read, &Some(2))
     }
 
     #[test]
-    fn correct_the_head_proof_refuses_a_row_the_head_does_not_include() -> Result<(), String> {
+    fn correct_the_head_proof_refuses_a_row_the_head_does_not_include() -> Result<(), Failure> {
         let unit = id::issue();
         let (chain, proof) = chain_with([7_u8; 32])?;
         let rows = [version_leaf(unit, 1, 200, [8_u8; 32])?];
         let refused = Stood::at(&chain, [Commit::of(1, 200)], &rows, 200, Claim::of(1, Table::UnitVersions, &proof));
-        match refused {
-            Err(Refusal::Seal(seal::refusal::Refusal::ProofDoesNotReachRoot)) => Ok(()),
-            other => Err(format!("an offered row the head does not include want ProofDoesNotReachRoot, got {other:?}")),
-        }
+        same("an offered row the head does not include", &refused, &Err(Refusal::Seal(seal::refusal::Refusal::ProofDoesNotReachRoot)))
     }
 }

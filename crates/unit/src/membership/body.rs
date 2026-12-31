@@ -2,7 +2,7 @@
 
 use crate::access::Access;
 use crate::membership::count::Count;
-use crate::membership::direction::Direction;
+use crate::membership::direction::{Direction, DirectionCase};
 use crate::membership::duplicates::Duplicates;
 use crate::membership::kind::Membership;
 use crate::membership::member_kinds::MemberKinds;
@@ -37,6 +37,11 @@ impl Body for Membership {
             per_member.put(out);
         }
         out.number(self.direction.number());
+        // A nested kind's inner kind follows its number; a flat kind writes the number alone, the bytes it always wrote.
+        match &self.direction {
+            Direction::Flat => {}
+            Direction::Nested(inner) => out.text(inner),
+        }
         out.number(self.pairs.number());
         out.number(self.duplicates.number());
         out.count(self.facts.len());
@@ -73,10 +78,10 @@ impl Body for Membership {
         Ok(())
     }
 
-    fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let access = Access::from_number(input.number()?)?;
         let state = input.id()?;
-        let read = |input: &mut &[u8]| -> Result<Vec<String>, Refusal> {
+        let read = |input: &mut T| -> Result<Vec<String>, Refusal> {
             let count = input.count()?;
             let mut states = Vec::new();
             for _each in 0..count {
@@ -93,13 +98,16 @@ impl Body for Membership {
                 counts.push((*node, *member, Count::get(input)?, Count::get(input)?));
             }
         }
-        let direction = Direction::from_number(input.number()?)?;
+        let direction = match DirectionCase::from_number(input.number()?)? {
+            DirectionCase::Flat => Direction::Flat,
+            DirectionCase::Nested => Direction::Nested(input.text()?.to_owned()),
+        };
         let pairs = Pairs::from_number(input.number()?)?;
         let duplicates = Duplicates::from_number(input.number()?)?;
         let mut facts = BTreeMap::new();
         for _each in 0..input.count()? {
             let attribute = input.id()?;
-            if facts.insert(attribute, Sensitivity::from_number(input.number()?)?).is_some() {
+            if facts.insert(attribute, Sensitivity::taken::<T>(input.number()?)?).is_some() {
                 return Err(Refusal::AttributeRepeated);
             }
         }
@@ -144,11 +152,12 @@ mod tests {
     use crate::shelf::Body;
     use base::id;
     use std::collections::{BTreeMap, BTreeSet};
+    use support::failure::Failure;
 
     /// A body whose one rule says the node side needs at least one member the member side allows at most none of: no act
     /// could realize it. `satisfiable` is the one door that refuses it, the declaration door among its callers.
     #[test]
-    fn correct_a_body_whose_rule_contradicts_is_refused_by_satisfiable() -> Result<(), String> {
+    fn correct_a_body_whose_rule_contradicts_is_refused_by_satisfiable() -> Result<(), Failure> {
         let mut rules = BTreeMap::new();
         let _none_before = rules.insert((String::from("open"), String::from("member")), (Count::at_least(1), Count::at_most(0)));
         let body = Membership {
@@ -166,7 +175,7 @@ mod tests {
         };
         match body.satisfiable() {
             Err(Refusal::DesignInconsistent) => Ok(()),
-            other => Err(format!("a rule the member side forbids gave {other:?}")),
+            other => Err(Failure::unrefused(&Refusal::DesignInconsistent, &other)),
         }
     }
 }

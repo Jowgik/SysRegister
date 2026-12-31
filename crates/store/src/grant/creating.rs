@@ -27,6 +27,6 @@ impl Column {
                 .from(Column::Table, (Column::Wall, Column::Node))
                 .to(NodeColumn::Table, (NodeColumn::Wall, NodeColumn::Id)),
         );
-        table.to_owned()
+        table
     }
 }

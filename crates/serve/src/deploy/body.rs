@@ -18,5 +18,7 @@ wire_types! {
         project_proof: ProofBody => Kind::Object(ProofBody::schema),
         wall_proof: ProofBody => Kind::Object(ProofBody::schema),
         acts: Vec<DeployAct> => Kind::List(DeployAct::schema),
+        ends_kinds: Option<bool> => Kind::OptionalFlag("true when the caller signs the deprecate and keep steps; left out or false, no such step is asked and the answer's left_out names the kinds"),
+        reason: Option<String> => Kind::OptionalText("why the developer deploys, which every step is signed with; null or left out by a caller written before it was asked, whose acts record that no reason was stated"),
     }
 }

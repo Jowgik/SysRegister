@@ -1,15 +1,15 @@
 // Units written and read by kind and fact names (crates/front/src/byname.rs; ADR 0005 section 5). A developer writes `{ status: "draft", price:
 // 500 }`; the engine states facts by attribute ids. The front turns a body written with names into the body the engine reads
 // (`POST /v1/walls/{wall}/acts/named`), and the developer signs the text it answers, so the front holds no secret and signs nothing. This file
-// writes the body the developer's call stands for, reads the front's translation and checks its hash, and reads a unit's answer by name.
+// writes the body the developer's call stands for and checks the hash of the front's translation; a unit's answer by name is in answers.ts.
 
+import { Translation, translationOf } from "./answers.js";
 import { bodyHash, DeveloperBody, emptyBody } from "./body.js";
 import { Operation } from "./command.js";
 import { declarationOf, Defined } from "./definitions.js";
 import { exactWhole, NUMBER_NOT_EXACT, printExact } from "./exactshape.js";
-import { FactValue, Stance, decodeValue, stanceOf } from "./fact.js";
-import { equal, fromBase64 } from "./octets.js";
-import { Id, parseId } from "./id.js";
+import { equal } from "./octets.js";
+import { Id } from "./id.js";
 import { Fields } from "./json.js";
 import { attributeOf } from "./names.js";
 
@@ -175,12 +175,8 @@ export function changeBody(reason: string, unit: Id, facts: { readonly [name: st
   return { text: printExact(body), operation: Operation.State };
 }
 
-/** The front's translation of a body written with names, read by its fields. */
-export interface Translated {
-  /** The body as the engine reads it: every name an attribute, every start's version stated. The exact text the act is signed over. */
-  readonly body: string;
-  readonly hash: Uint8Array;
-}
+/** The front's translation of a body written with names, its hash checked against its text (`translatedOf`). */
+export type Translated = Translation;
 
 /** The front's translated body does not hash to the hash it answered: the text is not what the front said it was, and it is not signed. */
 export class TranslationHashWrong extends Error {
@@ -192,71 +188,11 @@ export class TranslationHashWrong extends Error {
 
 /** The answer of `POST /v1/walls/{wall}/acts/named`, its hash checked against its text here. */
 export function translatedOf(fields: Fields): Translated {
-  const body = fields.text("body");
-  const hash = fromBase64(fields.text("hash"));
-  if (!equal(hash, bodyHash(body))) {
+  const translated = translationOf(fields);
+  if (!equal(translated.hash, bodyHash(translated.body))) {
     throw new TranslationHashWrong();
   }
-  return { body, hash };
-}
-
-/** A fact asked of a unit by its name: the unit states it now (its value and the transaction that stated it), or it states none. */
-export type NamedFactState =
-  | { readonly case: "stated"; readonly name: string; readonly value: FactValue; readonly transaction: Id }
-  | { readonly case: "unstated"; readonly name: string };
-
-/** One fact a version of the unit states or takes back, by the name it was asked as. */
-export interface NamedVersionFact {
-  readonly name: string;
-  readonly value: FactValue;
-  readonly stance: Stance;
-  readonly line: number;
-}
-
-/** One version of the unit: its number, the transaction that made it, its time in microseconds and the asked facts it states. */
-export interface NamedVersion {
-  readonly version: number;
-  readonly transaction: Id;
-  readonly time: bigint;
-  readonly facts: readonly NamedVersionFact[];
-}
-
-/** A unit read by fact names: its kind and the kind's version, each name asked and every version of the unit. */
-export interface NamedUnit {
-  readonly unit: Id;
-  readonly kind: string;
-  readonly kindVersion: number;
-  readonly facts: readonly NamedFactState[];
-  readonly versions: readonly NamedVersion[];
-}
-
-function namedFactOf(fields: Fields): NamedFactState {
-  const name = fields.text("name");
-  if (!fields.boolean("stated")) {
-    return { case: "unstated", name };
-  }
-  return { case: "stated", name, value: decodeValue(fields.number("value_type"), fromBase64(fields.text("value"))), transaction: parseId(fields.text("transaction")) };
-}
-
-/** The answer of `POST /v1/walls/{wall}/units/{unit}/named`, read by its fields. */
-export function namedUnitOf(fields: Fields): NamedUnit {
-  return {
-    unit: parseId(fields.text("unit")),
-    kind: fields.text("kind"),
-    kindVersion: fields.number("kind_version"),
-    facts: fields.list("facts").map((each) => namedFactOf(each)),
-    versions: fields.list("versions").map((each) => ({
-      version: each.number("version"),
-      transaction: parseId(each.text("transaction")),
-      time: BigInt(each.number("time")),
-      facts: each.list("facts").map((fact) => ({
-        name: fact.text("name"),
-        value: decodeValue(fact.number("value_type"), fromBase64(fact.text("value"))),
-        stance: stanceOf(fact.number("stance")),
-        line: fact.number("line"),
-      })),
-    })),
-  };
+  return translated;
 }
 
 /** No fact names were given for a read and the definitions the client holds name no such kind, so none are known to ask. */

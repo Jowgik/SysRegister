@@ -1,6 +1,7 @@
 //! One key of a set.
 
 use super::key_end::KeyEnd;
+use super::key_meta::KeyMeta;
 use super::length::KEY_BYTES;
 use super::public_key::PublicKey;
 use super::validity::Validity;
@@ -15,6 +16,7 @@ use std::cmp::Ordering;
 pub struct HeldKey {
     public: PublicKey,
     valid: Validity,
+    meta: Option<KeyMeta>,
 }
 
 impl HeldKey {
@@ -23,7 +25,20 @@ impl HeldKey {
     /// # Errors
     /// `KeyEndsBeforeStart` when it ends at or before the time it starts.
     pub fn new(public: PublicKey, start: i64, end: KeyEnd) -> Result<Self, Refusal> {
-        Ok(Self { public, valid: Validity::parse(start, end)? })
+        Ok(Self { public, valid: Validity::parse(start, end)?, meta: None })
+    }
+
+    /// The same key with the metadata its begin act recorded.
+    #[must_use]
+    pub fn with_meta(mut self, meta: Option<KeyMeta>) -> Self {
+        self.meta = meta;
+        self
+    }
+
+    /// The metadata its begin act recorded, none for a key begun before keys carried metadata.
+    #[must_use]
+    pub const fn meta(&self) -> Option<&KeyMeta> {
+        self.meta.as_ref()
     }
 
     /// The origin the key proves for.

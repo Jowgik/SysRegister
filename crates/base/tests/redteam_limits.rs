@@ -8,79 +8,86 @@ use base::blob;
 use base::fact::FactValue;
 use base::refusal::Refusal;
 use base::text;
+use support::failure::Failure;
 
 /// A string of `bytes` bytes, every one an ASCII `a`, so its length and its byte count are the same.
-fn of_bytes(bytes: usize) -> Result<String, String> {
-    String::from_utf8(vec![b'a'; bytes]).map_err(|why| format!("a string of {bytes} bytes could not be made: {why}"))
+fn of_bytes(bytes: usize) -> String {
+    "a".repeat(bytes)
 }
 
 #[test]
-fn redteam_text_at_the_byte_limit_is_taken_and_one_past_it_is_text_too_long() -> Result<(), String> {
-    let at = of_bytes(text::LIMIT)?;
-    if text::parse(&at) != Ok(at.clone()) {
-        return Err(format!("a text of {} bytes, the limit, was refused", text::LIMIT));
+fn redteam_text_at_the_byte_limit_is_taken_and_one_past_it_is_text_too_long() -> Result<(), Failure> {
+    let at = of_bytes(text::LIMIT);
+    let taken = text::parse(&at);
+    if taken != Ok(at.clone()) {
+        return Err(Failure::unequal("a text at the limit", &Ok::<_, Refusal>(at), &taken));
     }
-    let past = text::LIMIT.checked_add(1).ok_or_else(|| String::from("the limit is the most usize"))?;
-    let over = of_bytes(past)?;
+    let past = text::LIMIT.checked_add(1).ok_or_else(|| Failure::overflow("one past the text limit"))?;
+    let over = of_bytes(past);
     match text::parse(&over) {
         Err(Refusal::TextTooLong) => {}
-        other => return Err(format!("a text of {past} bytes, one past the limit, gave {other:?}, not TextTooLong")),
+        other => return Err(Failure::unrefused(&Refusal::TextTooLong, &other)),
     }
     Ok(())
 }
 
 #[test]
-fn redteam_bytes_at_the_byte_limit_are_taken_and_one_past_it_is_blob_too_long() -> Result<(), String> {
+fn redteam_bytes_at_the_byte_limit_are_taken_and_one_past_it_is_blob_too_long() -> Result<(), Failure> {
     let at = vec![7_u8; blob::LIMIT];
-    if blob::parse(&at) != Ok(at.clone()) {
-        return Err(format!("bytes of {} bytes, the limit, were refused", blob::LIMIT));
+    let taken = blob::parse(&at);
+    if taken != Ok(at.clone()) {
+        return Err(Failure::unequal("bytes at the limit", &Ok::<_, Refusal>(at), &taken));
     }
-    let past = blob::LIMIT.checked_add(1).ok_or_else(|| String::from("the limit is the most usize"))?;
+    let past = blob::LIMIT.checked_add(1).ok_or_else(|| Failure::overflow("one past the bytes limit"))?;
     match blob::parse(&vec![7_u8; past]) {
         Err(Refusal::BlobTooLong) => {}
-        other => return Err(format!("bytes of {past} bytes, one past the limit, gave {other:?}, not BlobTooLong")),
+        other => return Err(Failure::unrefused(&Refusal::BlobTooLong, &other)),
     }
     Ok(())
 }
 
 #[test]
-fn redteam_an_amount_at_the_least_i64_is_taken_and_one_below_it_is_out_of_range() -> Result<(), String> {
-    if amount::parse_minor(amount::LEAST) != Ok(amount::LEAST) {
-        return Err(format!("the least amount {} was refused", amount::LEAST));
+fn redteam_an_amount_at_the_least_i64_is_taken_and_one_below_it_is_out_of_range() -> Result<(), Failure> {
+    let least = amount::parse_minor(amount::LEAST);
+    if least != Ok(amount::LEAST) {
+        return Err(Failure::unequal("the least amount", &Ok::<_, Refusal>(amount::LEAST), &least));
     }
     match amount::parse_minor(i64::MIN) {
         Err(Refusal::AmountOutOfRange) => {}
-        other => return Err(format!("the lowest i64 gave {other:?}, not AmountOutOfRange")),
+        other => return Err(Failure::unrefused(&Refusal::AmountOutOfRange, &other)),
     }
     Ok(())
 }
 
 #[test]
-fn redteam_a_text_column_holding_a_nul_is_refused_and_one_without_it_is_taken() -> Result<(), String> {
+fn redteam_a_text_column_holding_a_nul_is_refused_and_one_without_it_is_taken() -> Result<(), Failure> {
     match text::column("a\0b") {
         Err(Refusal::TextHoldsNul) => {}
-        other => return Err(format!("a text column holding a NUL gave {other:?}, not TextHoldsNul")),
+        other => return Err(Failure::unrefused(&Refusal::TextHoldsNul, &other)),
     }
-    if text::column("ab") != Ok("ab") {
-        return Err(String::from("a text column holding no NUL was refused"));
+    let taken = text::column("ab");
+    if taken != Ok("ab") {
+        return Err(Failure::unequal("a text column holding no NUL", &Ok::<_, Refusal>("ab"), &taken));
     }
     Ok(())
 }
 
 #[test]
-fn redteam_a_fact_value_past_the_byte_limit_is_refused_and_one_at_it_is_taken() -> Result<(), String> {
-    let at = of_bytes(text::LIMIT)?;
+fn redteam_a_fact_value_past_the_byte_limit_is_refused_and_one_at_it_is_taken() -> Result<(), Failure> {
+    let at = of_bytes(text::LIMIT);
     match FactValue::text(at.as_str()) {
         Ok(_) => {}
-        Err(refused) => return Err(format!("a fact text of {} bytes, the limit, was refused: {refused:?}", text::LIMIT)),
+        Err(refused) => return Err(Failure::from(refused).within("a fact text at the limit")),
     }
-    let past = text::LIMIT.checked_add(1).ok_or_else(|| String::from("the limit is the most usize"))?;
-    let over = of_bytes(past)?;
-    if FactValue::text(over.as_str()).is_ok() {
-        return Err(format!("a fact text of {past} bytes, one past the limit, was taken"));
+    let past = text::LIMIT.checked_add(1).ok_or_else(|| Failure::overflow("one past the text limit"))?;
+    let over = of_bytes(past);
+    let long = FactValue::text(over.as_str());
+    if long != Err(Refusal::TextTooLong) {
+        return Err(Failure::unrefused(&Refusal::TextTooLong, &long));
     }
-    if FactValue::amount(i64::MIN).is_ok() {
-        return Err(String::from("a fact amount of the lowest i64, no amount, was taken"));
+    let lowest = FactValue::amount(i64::MIN);
+    if lowest != Err(Refusal::AmountOutOfRange) {
+        return Err(Failure::unrefused(&Refusal::AmountOutOfRange, &lowest));
     }
     Ok(())
 }

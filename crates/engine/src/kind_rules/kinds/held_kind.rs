@@ -1,5 +1,6 @@
 //! Reads and judges by a held kind version of any class.
 
+use crate::kind_rules::act_plan::Laid;
 use crate::kind_rules::kinds::began::Began;
 use crate::kind_rules::kinds::held::Held;
 use crate::kind_rules::kinds::stating::Stating;
@@ -84,6 +85,13 @@ pub trait HeldKind {
     /// class does not fit.
     fn checks(&self, subject: &Subject<'_>, time: i64) -> Result<(), Rule>;
 
+    /// Whether the kind describes every attribute of `stated`, the facts a unit or a node of it states: what a version asks of a unit made
+    /// under a version before it, whose rules it does not judge (`WallKinds::held_breaks`).
+    ///
+    /// # Errors
+    /// `AttributeNotInKind`, as `Rule::Unit`.
+    fn describes(&self, stated: &[Uuid]) -> Result<(), Rule>;
+
     /// Whether the kind names the step from the state `from` to the state `to`. An entity or an agent answers by its own step rule
     /// (`moves`); a membership kind names a node's states and no step between them, and a kind with no state names none.
     ///
@@ -95,6 +103,18 @@ pub trait HeldKind {
     /// The class of the kind, as the unit crate numbers it once (`Class`).
     #[must_use]
     fn class(&self) -> Class;
+
+    /// The facts the kind marks fixed (write once), in the order of their ids: an entity's or an agent's; none for another class.
+    #[must_use]
+    fn fixed_attributes(&self) -> Vec<Uuid>;
+
+    /// The states the kind marks final (settled), in the order of their names: an entity's or an agent's; none for another class.
+    #[must_use]
+    fn final_states(&self) -> Vec<String>;
+
+    /// Whether the kind names a step that leaves `state`: an entity's or an agent's; false for another class.
+    #[must_use]
+    fn has_outgoing(&self, state: &str) -> bool;
 }
 
 impl HeldKind for Held {
@@ -181,6 +201,7 @@ impl HeldKind for Held {
             (Self::Entity(kind), Subject::Unit { unit, facts, began, acting }) => {
                 match began {
                     Began::Started => kind.body().begins(facts),
+                    Began::StartedThenChanged(begun) => kind.body().begins(begun).and_then(|()| kind.body().stays(facts)),
                     Began::Changed => kind.body().describes(facts.keys()),
                 }
                 .map_err(Rule::Unit)?;
@@ -190,6 +211,7 @@ impl HeldKind for Held {
             (Self::Agent(kind), Subject::Unit { unit, facts, began, acting }) => {
                 match began {
                     Began::Started => kind.body().begins(facts),
+                    Began::StartedThenChanged(begun) => kind.body().begins(begun).and_then(|()| kind.body().stays(facts)),
                     Began::Changed => kind.body().describes(facts.keys()),
                 }
                 .map_err(Rule::Unit)?;
@@ -205,36 +227,52 @@ impl HeldKind for Held {
                 kind.body().decide(acting.reason(), &parts).map_err(Rule::Unit)
             }
             (Self::Operation(kind), Subject::NoUnit) => kind.body().guarded(&Context::of_no_unit(time).map_err(KindRefusal::from).map_err(Rule::Unit)?).map_err(Rule::Unit),
-            (Self::Agent(_) | Self::Entity(_) | Self::Membership(_) | Self::Transaction(_) | Self::Trigger(_), Subject::NoUnit) => Err(Rule::UnitOfNoKindInForce),
             (Self::Membership(_), Subject::Unit { .. }) => Ok(()),
-            (Self::Trigger(_), Subject::Unit { .. }) => Err(Rule::UnitOfNoKindInForce),
-            (Self::Agent(_) | Self::Entity(_) | Self::Membership(_) | Self::Operation(_) | Self::Trigger(_), Subject::Effects { .. }) => Err(Rule::UnitOfNoKindInForce),
             (Self::Membership(kind), Subject::Nodes(block)) => {
                 for seen in block.seen().values() {
-                    let stated: Vec<Uuid> = seen.facts().iter().map(|fact| fact.attribute()).collect();
+                    let stated: Vec<Uuid> = seen.facts().iter().map(base::fact::Fact::attribute).collect();
                     kind.body().describes(&stated).map_err(Rule::Unit)?;
                 }
-                kind.body().admits(block.held()).map_err(Rule::Unit)?;
-                for seen in block.seen().values() {
-                    for member in seen.members() {
-                        kind.body().admits_kind(member.kind()).map_err(Rule::Unit)?;
+                match block.laid() {
+                    Laid::Whole(held) => kind.body().admits(held),
+                    Laid::Settling(after) => kind.body().settles(after),
+                }
+                .map_err(Rule::Unit)?;
+                for node in block.seen().keys() {
+                    for (member_kind, _state, _count) in block.heads_of(*node)?.each() {
+                        kind.body().admits_kind(member_kind).map_err(Rule::Unit)?;
                     }
                 }
                 for (node, seen) in block.seen() {
-                    let members: Vec<NodeMember<'_>> = seen.members().iter().map(|member| NodeMember::of(member.id(), member.kind(), member.state(), member.facts())).collect();
-                    kind.body().judged(*node, seen.facts(), &members, time).map_err(Rule::Unit)?;
+                    let listed: Option<Vec<NodeMember<'_>>> =
+                        seen.members().map(|members| members.iter().map(|member| NodeMember::of(member.id(), member.kind(), member.state(), member.facts())).collect());
+                    kind.body().judged_counted(*node, seen.facts(), block.heads_of(*node)?.as_ref(), listed.as_deref(), time).map_err(Rule::Unit)?;
                 }
                 Ok(())
             }
-            (Self::Agent(_) | Self::Entity(_) | Self::Operation(_) | Self::Transaction(_) | Self::Trigger(_), Subject::Nodes(_)) => Err(Rule::UnitOfNoKindInForce),
             (Self::Operation(kind), Subject::Stated { stating: Stating::Action, attributes }) => kind.body().describes(attributes.iter()).map_err(Rule::Unit),
             (Self::Transaction(kind), Subject::Stated { stating: Stating::Transaction, attributes }) => kind.body().describes(attributes.iter()).map_err(Rule::Unit),
             (Self::Trigger(kind), Subject::Stated { stating: Stating::Trigger, attributes }) => kind.body().describes(attributes.iter()).map_err(Rule::Unit),
-            (Self::Operation(_), Subject::Stated { stating: Stating::Transaction | Stating::Trigger, .. })
+            (Self::Agent(_) | Self::Entity(_) | Self::Membership(_) | Self::Transaction(_) | Self::Trigger(_), Subject::NoUnit)
+            | (Self::Trigger(_), Subject::Unit { .. } | Subject::Stated { stating: Stating::Action | Stating::Transaction, .. })
+            | (Self::Agent(_) | Self::Entity(_) | Self::Membership(_) | Self::Operation(_) | Self::Trigger(_), Subject::Effects { .. })
+            | (Self::Agent(_) | Self::Entity(_) | Self::Operation(_) | Self::Transaction(_) | Self::Trigger(_), Subject::Nodes(_))
+            | (Self::Operation(_), Subject::Stated { stating: Stating::Transaction | Stating::Trigger, .. })
             | (Self::Transaction(_), Subject::Stated { stating: Stating::Action | Stating::Trigger, .. })
-            | (Self::Trigger(_), Subject::Stated { stating: Stating::Action | Stating::Transaction, .. })
             | (Self::Agent(_) | Self::Entity(_) | Self::Membership(_), Subject::Stated { .. }) => Err(Rule::UnitOfNoKindInForce),
         }
+    }
+
+    fn describes(&self, stated: &[Uuid]) -> Result<(), Rule> {
+        match self {
+            Self::Entity(kind) => kind.body().describes(stated),
+            Self::Agent(kind) => kind.body().describes(stated),
+            Self::Membership(kind) => kind.body().describes(stated),
+            Self::Operation(kind) => kind.body().describes(stated),
+            Self::Transaction(kind) => kind.body().describes(stated),
+            Self::Trigger(kind) => kind.body().describes(stated),
+        }
+        .map_err(Rule::Unit)
     }
 
     fn step(&self, from: &str, to: &str) -> Result<(), Rule> {
@@ -254,6 +292,30 @@ impl HeldKind for Held {
             Self::Operation(_) => Class::Operation,
             Self::Transaction(_) => Class::Transaction,
             Self::Trigger(_) => Class::Trigger,
+        }
+    }
+
+    fn fixed_attributes(&self) -> Vec<Uuid> {
+        match self {
+            Self::Entity(kind) => kind.body().fixed_attributes().collect(),
+            Self::Agent(kind) => kind.body().fixed_attributes().collect(),
+            Self::Membership(_) | Self::Operation(_) | Self::Transaction(_) | Self::Trigger(_) => Vec::new(),
+        }
+    }
+
+    fn final_states(&self) -> Vec<String> {
+        match self {
+            Self::Entity(kind) => kind.body().final_states().map(str::to_owned).collect(),
+            Self::Agent(kind) => kind.body().final_states().map(str::to_owned).collect(),
+            Self::Membership(_) | Self::Operation(_) | Self::Transaction(_) | Self::Trigger(_) => Vec::new(),
+        }
+    }
+
+    fn has_outgoing(&self, state: &str) -> bool {
+        match self {
+            Self::Entity(kind) => kind.body().steps().any(|(from, _to)| from == state),
+            Self::Agent(kind) => kind.body().steps().any(|(from, _to)| from == state),
+            Self::Membership(_) | Self::Operation(_) | Self::Transaction(_) | Self::Trigger(_) => false,
         }
     }
 }

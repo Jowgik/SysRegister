@@ -4,7 +4,7 @@
 //! judged against the version moved to, and is refused naming every unit or node that blocks it. Item 3: a unit's mod may add,
 //! tighten or loosen, judged against every block that contains the unit.
 //! Bar 12 (compatibility) is N/A before a first release (core-rules.md row 12). Bar 13 (mutant) is out by the founder's word ("keep
-//! mutation test out till I allow"). No assert macro (clippy.toml): each check returns `Result<(), String>`.
+//! mutation test out till I allow"). No assert macro (clippy.toml): each check returns `Result<(), Failure>` (`support::failure`).
 
 mod common;
 mod fixture;

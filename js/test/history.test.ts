@@ -82,7 +82,12 @@ test("the Sreg history calls sign the read hash of each route on the environment
   const secretText = `${SECRET_PREFIX}${toBase64(secretBytes).split("+").join("-").split("/").join("_").split("=").join("")}`;
   const place = {
     key: file.id,
-    name: keyNameOf("sandbox", file.id),
+    name: "dev service",
+    key_name: keyNameOf("sandbox", file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write",
     environment: "sandbox",
     origin: file.origin,
     project: { wall: project, agent: issueId() },
@@ -96,7 +101,11 @@ test("the Sreg history calls sign the read hash of each route on the environment
     time: 1700000000000000,
     trigger,
     agent: envAgent,
+    key_name: null,
+    tag: null,
+    role: null,
     action,
+    changed: [], facts: [], grants: [], kind: "Transaction", kindVersion: 1, leaf: toBase64(new Uint8Array(32)), level: null, memberships: [], moved: [], narrowed: false, operation: null, operations: [],
   };
   const replayAnswer = {
     wall,
@@ -212,6 +221,7 @@ test("the Sreg history calls sign the read hash of each route on the environment
       trigger,
       agent: envAgent,
       action,
+      block: null, call: null, changed: [], facts: [], grant: null, grants: [], key: null, keyName: null, tag: null, role: null, kind: "Transaction", kindVersion: 1, leaf: new Uint8Array(32), level: null, memberships: [], moved: [], narrowed: false, next: null, operation: null, operations: [], says: null,
     });
     assert.deepEqual(replay, { organization: wall, acts: 3, findings: [{ act: action, sequence: 2, difference: { case: "no_act" } }] });
     assert.equal(head.organization, wall);

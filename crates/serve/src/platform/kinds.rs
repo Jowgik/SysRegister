@@ -1,6 +1,6 @@
 //! The kinds the platform wall declares, each at the version the wall holds.
 
-use super::attributes::{KEEPER_SECRET, KEYHOLDER, OPERATOR_SECRET, PRODUCTION_KEY, SANDBOX_KEY, TOKEN_AGENT, TOKEN_KEY, TOKEN_MAKER, TOKEN_ORIGIN, TOKEN_PUBLISHABLE, TOKEN_SECRET, TOKEN_SETTINGS, TOKEN_WALL};
+use super::attributes::{ADMINISTERED_WALL, ADMINISTRATION_AGENT, ADMINISTRATION_SECRET, ISSUED_ENVIRONMENT, ISSUED_WALL, KEEPER_SECRET, KEYHOLDER, OPERATOR_SECRET, PRODUCTION_KEY, PRODUCT_PLAN, READINESS_CHECKS, READINESS_CLOSED, READINESS_MAKER, READINESS_OPENED, READINESS_VERSION, READINESS_WALL, SANDBOX_KEY, TOKEN_AGENT, TOKEN_ISSUER_KEY, TOKEN_KEY, TOKEN_MAKER, TOKEN_ORIGIN, TOKEN_PUBLISHABLE, TOKEN_SECRET, TOKEN_SETTINGS, TOKEN_WALL, WEBHOOK_ENABLED_AFTER, WEBHOOK_MAKER, WEBHOOK_SIGNING_KEY, WEBHOOK_URL, WEBHOOK_WALL};
 use base::id::Uuid;
 use contract::attributes::{ACCOUNT, DEVELOPER, LIVE_WALL, MEMBERS, NAME, ORGANIZATION, PRODUCT, PROJECT_WALL, SANDBOX_WALL};
 use contract::refusal::Refusal;
@@ -19,18 +19,32 @@ pub struct Kinds {
     pub(super) membership: Version<Membership>,
     /// The Product kind's first version, which states no step: every platform wall takes it first, at its founding.
     pub(super) product_first: Version<Entity>,
-    /// The Product kind's version in force: active, then closing, then closed (ADR 0011), and stopped by its owner and restored (ADR
-    /// 0017). Each platform wall takes it by its own move after the first (design.md 4.7: "A move may skip versions"), at its founding
-    /// or, for a wall founded before it, when the front reopens the wall.
+    /// The Product kind's version in force: active, then closing, then closed (ADR 0011), stopped and restored (ADR 0017), and restored
+    /// after its delete (ADR 0017:31), with the plan it was ordered on (ADR 0023, Shape C). Each platform wall takes it by its own move after the first (design.md 4.7: "A move may skip
+    /// versions"), at its founding or, for a wall founded before it, when the front reopens the wall.
     pub(super) product: Version<Entity>,
+    /// The Administration kind: one unit for each product wall, its platform administration agent and that agent's seed, a sensitive
+    /// fact the engine seals (ADR 0017; founder, 2026-12-21: "then C"). A platform wall founded before it takes it when the front
+    /// reopens the wall.
+    pub(super) administration: Version<Entity>,
     /// The Sandbox kind's version in force: active, then removed, when its developer is removed from the product. A platform wall takes
     /// it as it takes the Product kind's.
     pub(super) sandbox: Version<Entity>,
     pub(super) operator: Version<Entity>,
     pub(super) keeper: Version<Entity>,
     pub(super) key: Version<Entity>,
-    /// The TokenKey kind (ADR 0005:71). A platform wall founded before it takes it when the front reopens the wall.
+    /// The `TokenKey` kind's version in force (ADR 0005:71). A platform wall founded before it takes it when the front reopens the wall.
     pub(super) token_key: Version<Entity>,
+    /// The `WebhookEndpoint` kind (ADR 0023, Shape C): one unit for each endpoint, under the endpoint's id, active. It states no disabled
+    /// state: whether an endpoint stands disabled is folded from its deliveries and its enables (`control::delivery::endpoints`), their one
+    /// home. A platform wall founded before it takes it when the front reopens the wall.
+    pub(super) webhook_endpoint: Version<Entity>,
+    /// The `ReadinessRun` kind (ADR 0023, Shape C): one unit for each run, under the run's id, started once its checks are measured. A
+    /// platform wall founded before it takes it when the front reopens the wall.
+    pub(super) readiness_run: Version<Entity>,
+    /// The `WallIssue` kind (ADR 0023, Shape C): one unit for each wall issued, started before the wall's founding act. A platform wall
+    /// founded before it takes it when the front reopens the wall.
+    pub(super) wall_issue: Version<Entity>,
 }
 
 impl Kinds {
@@ -48,17 +62,29 @@ impl Kinds {
         Ok(body)
     }
 
-    /// The Product kind of `wall`: its first version, and the one in force, the third. The second adds the steps active to closing and
-    /// closing to closed (ADR 0011); the third adds active to stopped, stopped to active and stopped to closing (ADR 0017, point 1). Each
-    /// changes nothing else, so every product an earlier version holds holds the next.
+    /// The Product kind of `wall`: its first version, and the one in force, the fifth. The second adds the steps active to closing and
+    /// closing to closed (ADR 0011); the third adds active to stopped, stopped to active and stopped to closing (ADR 0017, point 1); the
+    /// fourth adds closing to active and closed to active, a restore after a delete (ADR 0017, point 1: "left by a restore"); the fifth
+    /// adds the plan, a fact a product may state (ADR 0023, Shape C). Each changes nothing else, so every product an earlier version holds
+    /// holds the next.
     fn product(wall: Uuid) -> Result<(Version<Entity>, Version<Entity>), Refusal> {
         let first = Self::entity_body(&[NAME, ORGANIZATION, PROJECT_WALL, LIVE_WALL])?;
         let (active, closing, closed, stopped) = (State::Active.text(), State::Closing.text(), State::Closed.text(), State::Stopped.text());
-        let closes = first.clone().then(active, closing)?.then(closing, closed)?;
-        let stops = closes.clone().then(active, stopped)?.then(stopped, active)?.then(stopped, closing)?;
+        let ending = first.clone().then(active, closing)?.then(closing, closed)?;
+        let stops = ending.clone().then(active, stopped)?.then(stopped, active)?.then(stopped, closing)?;
+        let restores = stops.clone().then(closing, active)?.then(closed, active)?;
+        let planned = restores.clone().with(PRODUCT_PLAN, Sensitivity::NotSensitive)?;
         let (shelf, product_first) = Shelf::<Entity>::of(wall).declared("Product", first)?;
-        let (shelf, _closes) = shelf.declared("Product", closes)?;
-        Ok((product_first, shelf.declared("Product", stops)?.1))
+        let (shelf, _ending) = shelf.declared("Product", ending)?;
+        let (shelf, _stops) = shelf.declared("Product", stops)?;
+        let (shelf, _restores) = shelf.declared("Product", restores)?;
+        Ok((product_first, shelf.declared("Product", planned)?.1))
+    }
+
+    /// The Administration kind of `wall`: the product wall, its administration agent, and the seed of that agent's key, sealed.
+    fn administration(wall: Uuid) -> Result<Version<Entity>, Refusal> {
+        let body = Self::entity_body(&[PRODUCT, ADMINISTERED_WALL, ADMINISTRATION_AGENT])?.with(ADMINISTRATION_SECRET, Sensitivity::Sensitive)?;
+        Ok(Shelf::<Entity>::of(wall).declared("Administration", body)?.1)
     }
 
     /// The Sandbox kind of `wall` in force, the second: the first states no step, and the second adds the step active to removed and
@@ -85,11 +111,14 @@ impl Kinds {
         Ok(Shelf::<Entity>::of(wall).declared("Keeper", body)?.1)
     }
 
-    /// The TokenKey kind of `wall`: one unit for each token key of a wall, its settings, and the seed of the front's own key for it, a
-    /// sensitive fact the engine seals.
+    /// The `TokenKey` kind of `wall` in force, the second: one unit for each token key of a wall, its settings, and the seed of the front's
+    /// own key for it, a sensitive fact the engine seals. The second version adds the issuer's public key and changes nothing else, so
+    /// every token key the first version holds holds it.
     fn token_key(wall: Uuid) -> Result<Version<Entity>, Refusal> {
-        let body = Self::entity_body(&[TOKEN_WALL, TOKEN_PUBLISHABLE, TOKEN_SETTINGS, TOKEN_AGENT, TOKEN_ORIGIN, TOKEN_KEY, TOKEN_MAKER])?.with(TOKEN_SECRET, Sensitivity::Sensitive)?;
-        Ok(Shelf::<Entity>::of(wall).declared("TokenKey", body)?.1)
+        let first = Self::entity_body(&[TOKEN_WALL, TOKEN_PUBLISHABLE, TOKEN_SETTINGS, TOKEN_AGENT, TOKEN_ORIGIN, TOKEN_KEY, TOKEN_MAKER])?.with(TOKEN_SECRET, Sensitivity::Sensitive)?;
+        let keeps = first.clone().with(TOKEN_ISSUER_KEY, Sensitivity::NotSensitive)?;
+        let (shelf, _first) = Shelf::<Entity>::of(wall).declared("TokenKey", first)?;
+        Ok(shelf.declared("TokenKey", keeps)?.1)
     }
 
     /// The platform's kinds of `wall`, which is its own project.
@@ -115,6 +144,10 @@ impl Kinds {
             keeper: Self::keeper(wall)?,
             key: Self::entity(wall, "Key", &[PRODUCT, SANDBOX_KEY, PRODUCTION_KEY])?,
             token_key: Self::token_key(wall)?,
+            administration: Self::administration(wall)?,
+            webhook_endpoint: Self::entity(wall, "WebhookEndpoint", &[WEBHOOK_WALL, WEBHOOK_URL, WEBHOOK_SIGNING_KEY, WEBHOOK_ENABLED_AFTER, WEBHOOK_MAKER])?,
+            readiness_run: Self::entity(wall, "ReadinessRun", &[READINESS_WALL, READINESS_VERSION, READINESS_OPENED, READINESS_CLOSED, READINESS_CHECKS, READINESS_MAKER])?,
+            wall_issue: Self::entity(wall, "WallIssue", &[ISSUED_WALL, ISSUED_ENVIRONMENT])?,
         })
     }
 }

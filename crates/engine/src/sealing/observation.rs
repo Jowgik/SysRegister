@@ -4,7 +4,7 @@ use super::recomputed::Recomputed;
 use crate::refusal::Refusal;
 use base::id::Uuid;
 use seal::verify::Observed;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// A version a commit made, as the seal remade it: the unit, the leaf its row stores, and what its rows recompute to.
 #[derive(Debug)]
@@ -21,5 +21,5 @@ pub struct Remade {
 pub struct Observation {
     pub(super) observed: Vec<Observed<Refusal>>,
     pub(super) unsealed: Vec<Uuid>,
-    pub(super) made: HashMap<Uuid, Vec<Remade>>,
+    pub(super) made: BTreeMap<Uuid, Vec<Remade>>,
 }

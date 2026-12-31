@@ -1,19 +1,16 @@
 //! A proof a request presented, as the proof door found it.
 
 use super::used::Used;
+use crate::caller::Caller;
 use base::id::Uuid;
 
 /// A proof a request presented, as the proof door found it.
 #[derive(Debug)]
 pub enum Proof {
-    /// It held: the wall, key and agent it proved, and the use of the key's limit.
+    /// It held: the caller it proved, and the use of the key's limit.
     Proven {
-        /// The wall it proved on.
-        wall: Uuid,
-        /// The key it proved with.
-        key: Uuid,
-        /// The agent its claim names.
-        agent: Uuid,
+        /// The caller: the key it proved with, the agent its claim names and the wall it proved on.
+        caller: Caller,
         /// The use of the key's limit in the second.
         used: Used,
     },

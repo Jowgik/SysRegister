@@ -18,12 +18,12 @@ use node::change::Change;
 
 
 impl Work {
-    fn last_of_node(wall: Uuid, node: Uuid) -> Result<Selected, Refusal> {
+    fn last_of_node(&self, node: Uuid) -> Result<Selected, Refusal> {
         Prepared::select(
             &Query::select()
                 .columns(Change::<Read>::columns())
                 .from(Column::Table)
-                .and_where(wall::holds(wall, Column::Wall))
+                .and_where(wall::holds(self.wall(), Column::Wall))
                 .and_where(Expr::col(Column::Node).eq(Expr::val(Cell::Id(node).value())))
                 .order_by(Column::Place, Order::Desc)
                 .limit(1)
@@ -31,12 +31,12 @@ impl Work {
         )
     }
 
-    fn last_of_member(wall: Uuid, node: Uuid, member: Member) -> Result<Selected, Refusal> {
+    fn last_of_member(&self, node: Uuid, member: &Member) -> Result<Selected, Refusal> {
         Prepared::select(
             &Query::select()
                 .columns(Change::<Read>::columns())
                 .from(Column::Table)
-                .and_where(wall::holds(wall, Column::Wall))
+                .and_where(wall::holds(self.wall(), Column::Wall))
                 .and_where(Expr::col(Column::Node).eq(Expr::val(Cell::Id(node).value())))
                 .and_where(Expr::col(Column::Reference(member.atom())).eq(Expr::val(Cell::Id(member.id()).value())))
                 .order_by(Column::Sequence, Order::Desc)
@@ -50,14 +50,13 @@ impl Work {
     /// # Errors
     /// The database's refusal, or the node unit's refusal of a stored row.
     pub(crate) async fn roster_of(&mut self, nodes: &[Uuid], pairs: &[(Uuid, Member)]) -> Result<Roster, Refusal> {
-        let wall = self.wall();
         let mut last: Vec<Change<Read>> = Vec::new();
         for node in nodes {
-            last.extend(self.select::<Change<Read>>(Self::last_of_node(wall, *node)?).await?);
+            last.extend(self.select::<Change<Read>>(self.last_of_node(*node)?).await?);
         }
         for (node, member) in pairs {
-            last.extend(self.select::<Change<Read>>(Self::last_of_member(wall, *node, member.clone())?).await?);
+            last.extend(self.select::<Change<Read>>(self.last_of_member(*node, member)?).await?);
         }
-        Ok(Roster::from_latest(wall, &last)?)
+        Ok(Roster::from_latest(self.wall(), &last)?)
     }
 }

@@ -119,7 +119,8 @@ function putOperand(put: Put, operand: Operand): void {
   }
 }
 
-function putRule(put: Put, rule: Rule): void {
+/** One rule: its left operand, its operator and its right operand, as a kind's body and a scope's holds clause hold it. */
+export function putRule(put: Put, rule: Rule): void {
   putOperand(put, rule.left);
   put.number(OPERATOR_NUMBER[rule.operator]);
   putOperand(put, rule.right);

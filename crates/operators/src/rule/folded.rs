@@ -12,10 +12,10 @@ use base::id::Uuid;
 impl Context<'_> {
     /// The sum, the lowest or the highest of the fact `attribute` of the members `filter` takes: a member that lacks the fact
     /// refuses the whole; a sum is in checked arithmetic and over no member is 0; the lowest and the highest over none refuse.
-    pub(super) fn fold(&self, function: Fold, attribute: Uuid, fact_type: FactType, filter: &Filter) -> Result<Value, Refusal> {
+    pub(super) fn fold(&self, function: &Fold, attribute: Uuid, fact_type: &FactType, filter: &Filter) -> Result<Value, Refusal> {
         let mut values = Vec::new();
         for member in self.members()?.iter().filter(|member| filter.takes(member)) {
-            let value = Self::value_of(held(&member.facts, attribute)?, fact_type.clone())?;
+            let value = Self::value_of(held(&member.facts, attribute)?, fact_type)?;
             values.push(*value.int()?);
         }
         let folded = match function {

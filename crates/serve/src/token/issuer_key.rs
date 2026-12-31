@@ -1,9 +1,11 @@
 //! One key of an issuer's key set.
 
 use super::public::Public;
+use serde::{Deserialize, Serialize};
 
-/// One key of an issuer's key set: its id, when it names one, and its public key.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One key of an issuer's key set: its id, when it names one, and its public key. Its written form is what the platform wall keeps of it
+/// (`KeptKey`), so a field is added and never renamed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssuerKey {
     pub(super) kid: Option<String>,
     pub(super) public: Public,

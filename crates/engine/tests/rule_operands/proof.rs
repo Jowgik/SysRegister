@@ -5,10 +5,11 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 /// Every program of `names`, each `own/<file>` of this target's own programs or `<crate>/<file>` of the workspace's, compiled alone
 /// by the one driver (`compile_proof::alone`): the item's compile proof.
-pub(crate) fn run_programs(item: &str, names: &[&str]) -> Result<(), String> {
-    let named: Vec<(&str, &str)> = names.iter().map(|name| name.split_once('/').ok_or_else(|| format!("{name}: no folder"))).collect::<Result<_, _>>()?;
-    alone::all(item, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/rule_operands/programs"), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("rule-operands-programs"), &named, &alone::ENGINE)
+pub(crate) fn run_programs(item: &str, names: &[&str]) -> Result<(), Failure> {
+    let programs: Vec<(&str, &str)> = names.iter().map(|name| name.split_once('/').ok_or_else(|| Failure::missing("folder", name))).collect::<Result<_, _>>()?;
+    alone::all(item, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/rule_operands/programs"), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("rule-operands-programs"), &programs, &alone::ENGINE)
 }

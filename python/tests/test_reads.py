@@ -37,6 +37,10 @@ def place_answer() -> dict[str, object]:
         "origin": ORIGIN,
         "project": {"wall": WALL, "agent": PROJECT_AGENT},
         "environment_wall": {"wall": ENV_WALL, "agent": ENV_AGENT},
+        "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+        "reason": None,
+        "tag": None,
+        "role": None,
     }
 
 

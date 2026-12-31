@@ -16,7 +16,7 @@ pub enum Key {
 impl Key {
     /// The key of a fact type, none for bytes and a decimal, whose values no filter or order names.
     #[must_use]
-    pub const fn of(fact_type: FactType) -> Option<Self> {
+    pub const fn of(fact_type: &FactType) -> Option<Self> {
         match fact_type {
             FactType::Time | FactType::Amount | FactType::Number => Some(Self::Whole),
             FactType::YesNo => Some(Self::Flag),

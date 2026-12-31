@@ -3,6 +3,7 @@
 use super::closing::Closing;
 use super::stands::stands;
 use crate::Front;
+use crate::wall_keys::WallKeys;
 use contract::refusal::Refusal;
 use trigger::key::KeyNamed;
 
@@ -20,23 +21,29 @@ impl Front {
             Closing::Seated { keeper, seats } => (keeper, seats),
         };
         for (opened, seat) in seats {
-            let own = seat.ids.named(KeyNamed::Id);
+            let own = seat.ids.named(&KeyNamed::Id);
+            // The platform administration agent's key does not end: it is the key a restore begins the keeper's new key with
+            // (ADR 0017:31; founder, 2026-12-21: "then C").
+            let administration = match self.administrator_of(opened.writer.wall()).await? {
+                Some(administrator) => self.administrator_seat(opened, &administrator).await?.map(|seat| seat.ids.named(&KeyNamed::Id)),
+                None => None,
+            };
             loop {
-                let (held, begun) = self.wall_key_ids(opened).await?;
+                let WallKeys { held, begun } = self.wall_key_ids(opened).await?;
                 if !stands(held.named(own)?) {
                     break;
                 }
                 let mut others = Vec::new();
                 for key in begun {
-                    if key != own && stands(held.named(key)?) {
+                    if key != own && Some(key) != administration && stands(held.named(key)?) {
                         others.push(key);
                     }
                 }
                 if others.is_empty() {
-                    let _own = Refusal::applied(&opened.writer.apply(keeper.ends(seat.clone(), "ends the keeper's own key: the product is closed", &[own])?).await?)?;
+                    let _own = Refusal::applied(&opened.writer.apply(keeper.ends(seat,"ends the keeper's own key: the product is closed", &[own])?).await?)?;
                     break;
                 }
-                let _ended = Refusal::applied(&opened.writer.apply(keeper.ends(seat.clone(), "ends the product's keys: the product is closing", &others)?).await?)?;
+                let _ended = Refusal::applied(&opened.writer.apply(keeper.ends(seat,"ends the product's keys: the product is closing", &others)?).await?)?;
             }
         }
         Ok(())

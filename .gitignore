@@ -1,6 +1,8 @@
 node_modules/
 dist/
-__pycache__/
-*.tgz
 .venv/
+__pycache__/
+build-reports/
+/target/
+*.tgz
 mcp/

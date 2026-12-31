@@ -28,25 +28,22 @@ impl Address {
         if authority.contains('@') {
             return Err(AddressRefused::UserInfo);
         }
-        let host = match authority.strip_prefix('[') {
-            Some(bracketed) => {
-                let (inside, after) = bracketed.split_once(']').ok_or(AddressRefused::Ipv6Malformed)?;
-                let ip: Ipv6Addr = inside.parse().map_err(|_malformed| AddressRefused::Ipv6Malformed)?;
-                if !after.is_empty() {
-                    let _port = port(after.strip_prefix(':').ok_or(AddressRefused::PortMalformed)?)?;
+        let host = if let Some(bracketed) = authority.strip_prefix('[') {
+            let (inside, after) = bracketed.split_once(']').ok_or(AddressRefused::Ipv6Malformed)?;
+            let ip: Ipv6Addr = inside.parse().map_err(|_malformed| AddressRefused::Ipv6Malformed)?;
+            if !after.is_empty() {
+                let _port = port(after.strip_prefix(':').ok_or(AddressRefused::PortMalformed)?)?;
+            }
+            Host::Ip(Self::public(IpAddr::V6(ip))?)
+        } else {
+            let host = match authority.rsplit_once(':') {
+                Some((host, number)) => {
+                    let _port = port(number)?;
+                    host
                 }
-                Host::Ip(Self::public(IpAddr::V6(ip))?)
-            }
-            None => {
-                let host = match authority.rsplit_once(':') {
-                    Some((host, number)) => {
-                        let _port = port(number)?;
-                        host
-                    }
-                    None => authority,
-                };
-                named(host)?
-            }
+                None => authority,
+            };
+            named(host)?
         };
         Ok(Self { text: String::from(text), host })
     }
@@ -73,8 +70,10 @@ fn named(host: &str) -> Result<Host, AddressRefused> {
     if !host.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'-') {
         return Err(AddressRefused::HostCharacter);
     }
-    if let Ok(four) = host.parse::<Ipv4Addr>() {
-        return Ok(Host::Ip(Address::public(IpAddr::V4(four))?));
+    match host.parse::<Ipv4Addr>() {
+        Ok(four) => return Ok(Host::Ip(Address::public(IpAddr::V4(four))?)),
+        // Not dotted IPv4: judged below as a name.
+        Err(_not_dotted) => {}
     }
     let trimmed = match host.strip_suffix('.') {
         Some(without) => without,

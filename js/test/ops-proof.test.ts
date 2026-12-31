@@ -162,15 +162,15 @@ function caseOf(at: number): Case {
   return each;
 }
 
-const ACT_ROW = { id: SUBJECT, at: "2026-12-16T00:00:00Z", agent: PLACE.agent, outcome: "refused", code: "JG1213", words: "w", next: "n" };
+const ACT_ROW = { id: SUBJECT, at: "2026-12-16T00:00:00Z", agent: PLACE.agent, outcome: "refused", code: "JG1213", words: "w", next: "n", called: null, operation: null, operations: [] };
 
 test("actsOf sends the filtered target with its proof and reads each act", async () => {
-  const { seen, result } = await scripted(200, { acts: [ACT_ROW, { ...ACT_ROW, outcome: "accepted", code: null, words: "", next: "" }] }, (front) =>
+  const { seen, result } = await scripted(200, { acts: [ACT_ROW, { ...ACT_ROW, outcome: "accepted", code: null, words: "", next: "" }], next: "" }, (front) =>
     front.actsOf(SIGNER, { agent: SUBJECT, code: "JG1213", from: "2026-12-01T00:00:00Z", to: "2026-12-31T23:59:59Z" }),
   );
   sentAs(seen, caseOf(1));
   assert.deepEqual(result.acts.map((act) => [act.outcome, act.code]), [["refused", "JG1213"], ["accepted", null]]);
-  const plain = await scripted(200, { acts: [] }, (front) => front.actsOf(SIGNER, {}));
+  const plain = await scripted(200, { acts: [], next: "" },(front) => front.actsOf(SIGNER, {}));
   sentAs(plain.seen, caseOf(0));
   await assert.rejects(scripted(200, { acts: [{ ...ACT_ROW, outcome: "applied" }] }, (front) => front.actsOf(SIGNER, {})), WireError);
 });

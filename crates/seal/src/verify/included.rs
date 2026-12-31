@@ -16,11 +16,11 @@ impl Intact {
     /// `sealing` is above `head`.
     pub fn included(&self, sealing: i64, head: i64) -> Result<Included<'_>, Refusal> {
         let sealed = self.block(sealing).ok_or(Refusal::BlockNotInChain)?;
-        let held = self.block(head).ok_or(Refusal::BlockNotInChain)?;
+        let under = self.block(head).ok_or(Refusal::BlockNotInChain)?;
         if sealing > head {
             return Err(Refusal::SealedAfterHead);
         }
-        Ok(Included { sealing: sealed, head: held })
+        Ok(Included { sealing: sealed, head: under })
     }
 }
 

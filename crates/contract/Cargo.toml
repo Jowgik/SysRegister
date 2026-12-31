@@ -11,6 +11,12 @@ publish.workspace = true
 # touches a database through an engine's walls. A client takes this crate alone to make and prove its requests. The HTTP server that
 # dispatches these shapes over hyper lives in `serve`, which depends on this crate; the front's two binaries live in `crates/front`.
 
+# The program that writes the SDKs' code tables from `base::Code` (src/sdk_codes.rs) and the definitions file's words from the types
+# that read the file (src/sdk_words.rs).
+[[bin]]
+name = "sdk-codes"
+path = "src/bin/sdk_codes.rs"
+
 [dependencies]
 base = { path = "../base" }
 engine = { path = "../engine", default-features = false }
@@ -28,8 +34,12 @@ serde.workspace = true
 serde_json.workspace = true
 # The replay-database error a refusal carries; the replay itself is the server's.
 sqlx.workspace = true
-# A key file's secret is wiped when its one owner drops it.
-zeroize.workspace = true
+# A key file's secret and an ID token are wiped when their one owner drops them; serde reads and writes a wire type's secret as its text.
+zeroize = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+# The failure every test returns (tests/support/src/failure.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
 
 [lints]
 workspace = true

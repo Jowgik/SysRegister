@@ -2,8 +2,9 @@
 //! a path of the wall's root and a repeat among them, neither stops the wall from opening nor is passed over: what it touches is
 //! held out and named (design.md E4 and section 11). The attacker holds the master login and gives a row another row's tag.
 
-use crate::common::{Mounting as _, Lane, World, denied, ok, one, recorded, rows, run, shown, unsigned};
+use crate::common::{Mounting as _, Lane, World, denied, ok, one, recorded, rows, run, unsigned};
 use crate::tamper::Attacker;
+use support::failure::Failure;
 use base::id::Uuid;
 use engine::cause::{Cause, Held};
 use engine::command::Starting;
@@ -27,9 +28,9 @@ use store::transaction::Column as TransactionColumn;
 use transaction::Header;
 
 /// The row of `S` whose cells are `target` given the tag of the row whose cells are `donor`, outside the engine.
-async fn swap_tag<S: Stored>(lane: &Lane, target: &[Cell], donor: &[Cell]) -> Result<(), String> {
+async fn swap_tag<S: Stored>(lane: &Lane, target: &[Cell], donor: &[Cell]) -> Result<(), Failure> {
     let tag = Attacker::connect(&lane.url).await?.tag_of::<S>(donor).await?;
-    let table = S::table().get_table_name().cloned().ok_or_else(|| String::from("a unit with no table"))?;
+    let table = S::table().get_table_name().cloned().ok_or_else(|| Failure::missing("name of the unit's table", "its create statement"))?;
     let mut condition = Condition::all();
     for (column, cell) in S::columns().into_iter().zip(target) {
         condition = match cell {
@@ -40,43 +41,43 @@ async fn swap_tag<S: Stored>(lane: &Lane, target: &[Cell], donor: &[Cell]) -> Re
         };
     }
     let (sql, values) = Query::update().table(table).value(RowColumn::Tag, Expr::val(tag.value())).cond_where(condition).build(PostgresQueryBuilder);
-    let pool = PgPoolOptions::new().max_connections(1).connect(&lane.url).await.map_err(shown)?;
-    let mut query = sqlx::query(&sql);
+    let pool = PgPoolOptions::new().max_connections(1).connect(&lane.url).await?;
+    let mut query = sqlx::query(engine::store::Prepared::checked(sql));
     for value in values.0 {
-        query = Param::of(value).map_err(shown)?.bind(query);
+        query = Param::of(value)?.bind(query);
     }
-    match query.execute(&pool).await.map_err(shown)?.rows_affected() {
+    match query.execute(&pool).await?.rows_affected() {
         1 => Ok(()),
-        touched => Err(format!("the new tag touched {touched} rows, not one")),
+        touched => Err(Failure::unequal("the rows the new tag touched", &1_i32, &touched)),
     }
 }
 
 /// Two rows of `S` among `held` by `pick`: the target and the donor of its tag.
-fn two<S: Stored>(held: &[S], pick: impl Fn(&S) -> bool) -> Result<(Vec<Cell>, Vec<Cell>), String> {
-    let target = held.iter().find(|row| pick(row)).ok_or_else(|| String::from("no row to attack"))?;
-    let donor = held.iter().find(|row| !pick(row)).ok_or_else(|| String::from("no other row to take a tag from"))?;
-    Ok((target.cells().map_err(shown)?, donor.cells().map_err(shown)?))
+fn two<S: Stored>(held: &[S], pick: impl Fn(&S) -> bool) -> Result<(Vec<Cell>, Vec<Cell>), Failure> {
+    let target = held.iter().find(|row| pick(row)).ok_or_else(|| Failure::missing("row to attack among these many", &held.len()))?;
+    let donor = held.iter().find(|row| !pick(row)).ok_or_else(|| Failure::missing("other row to take a tag from among these many", &held.len()))?;
+    Ok((target.cells()?, donor.cells()?))
 }
 
 /// The wall of `header` opened by a second engine, as a restart opens it: it must open, and what it holds out is given back.
-async fn reopened(lane: &Lane, header: &Header<engine::cause::Cause, base::mark::Read>) -> Result<(Walls, Writer, Vec<HeldUnit>), String> {
+async fn reopened(lane: &Lane, header: &Header<Cause, base::mark::Read>) -> Result<(Walls, Writer, Vec<HeldUnit>), Failure> {
     let keys: Arc<dyn engine::keys::KeyService> = lane.keys.clone();
-    let engine = Walls::connect(&lane.url, 4, keys, unsigned()).await.map_err(shown)?;
-    let again = engine.open(header, Clock::System).await.map_err(|refused| format!("FAULT: the wall did not open: {refused:?}"))?;
-    let held = again.held().await.map_err(shown)?;
+    let engine = Walls::connect(&lane.url, 4, keys, unsigned()).await?;
+    let again = engine.open(header, Clock::System).await.map_err(|refused| Failure::from(refused).within("FAULT: the wall did not open"))?;
+    let held = again.held().await?;
     Ok((engine, again, held))
 }
 
 /// `unit` is held out and named by `act`.
-fn names(held: &[HeldUnit], unit: Uuid, act: Uuid, what: &str) -> Result<(), String> {
+fn names(held: &[HeldUnit], unit: Uuid, act: Uuid, what: &str) -> Result<(), Failure> {
     if held.iter().any(|named| named.unit() == unit && named.act() == act) {
         Ok(())
     } else {
-        Err(format!("FAULT: {what}: want {unit} held out and named by {act}, held {held:?}"))
+        Err(Failure::unequal("FAULT: the unit held out and the act that names it", &(unit, act), held).within(what))
     }
 }
 
-async fn funded(world: &World, writer: &Writer) -> Result<Starting, String> {
+async fn funded(world: &World, writer: &Writer) -> Result<Starting, Failure> {
     let a = world.valued_starting(World::sides(false, true))?;
     ok(writer.apply(world.starts(&a)?).await, "a is started")?;
     ok(writer.apply(world.change(a.unit(), 100)?).await, "a holds 100")?;
@@ -84,32 +85,32 @@ async fn funded(world: &World, writer: &Writer) -> Result<Starting, String> {
 }
 
 #[test]
-fn enforced_a_transaction_header_whose_tag_fails_does_not_stop_the_wall_and_its_units_are_held_out() -> Result<(), String> {
+fn enforced_a_transaction_header_whose_tag_fails_does_not_stop_the_wall_and_its_units_are_held_out() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
         let a = funded(&world, &writer).await?;
         let header = recorded(&lane.walls, &writer).await?;
-        let headers: Vec<Header<engine::cause::Cause, base::mark::Read>> = rows(&lane.walls, &writer, TransactionColumn::Table).await?;
-        let last = headers.iter().max_by_key(|header| header.time()).ok_or_else(|| String::from("no header"))?.id();
+        let headers: Vec<Header<Cause, base::mark::Read>> = rows(&lane.walls, &writer, TransactionColumn::Table).await?;
+        let last = headers.iter().max_by_key(|header| header.time()).ok_or_else(|| Failure::missing("header", &headers))?.id();
         let (target, donor) = two(&headers, |header| header.id() == last)?;
-        swap_tag::<Header<engine::cause::Cause, base::mark::Lent>>(&lane, &target, &donor).await?;
+        swap_tag::<Header<Cause, base::mark::Lent>>(&lane, &target, &donor).await?;
         let (_engine, again, held) = reopened(&lane, &header).await?;
         names(&held, a.unit(), last, "a header whose tag fails")?;
-        denied(again.apply(world.change(a.unit(), 1)?).await, Cause::Held(Held::UnitHeldOut), "a command on the held unit")?;
+        denied(again.apply(world.change(a.unit(), 1)?).await, &Cause::Held(Held::UnitHeldOut), "a command on the held unit")?;
         ok(again.apply(world.starts(&world.valued_starting(World::sides(true, true))?)?).await, "the rest of the wall writes")
     })
 }
 
 #[test]
-fn enforced_a_holding_row_whose_tag_fails_holds_out_its_unit_by_its_transaction() -> Result<(), String> {
+fn enforced_a_holding_row_whose_tag_fails_holds_out_its_unit_by_its_transaction() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
         let a = funded(&world, &writer).await?;
         let header = recorded(&lane.walls, &writer).await?;
         let held_rows: Vec<HoldingRow<base::mark::Read>> = rows(&lane.walls, &writer, HoldingColumn::Table).await?;
-        let act = held_rows.iter().find(|row| row.unit() == a.unit()).ok_or_else(|| String::from("a holds nothing"))?.tx();
+        let act = held_rows.iter().find(|row| row.unit() == a.unit()).ok_or_else(|| Failure::missing("holding of this unit", &a.unit()))?.tx();
         let (target, donor) = two(&held_rows, |row| row.unit() == a.unit())?;
         swap_tag::<HoldingRow>(&lane, &target, &donor).await?;
         let (_engine, _again, held) = reopened(&lane, &header).await?;
@@ -118,17 +119,17 @@ fn enforced_a_holding_row_whose_tag_fails_holds_out_its_unit_by_its_transaction(
 }
 
 #[test]
-fn enforced_a_nodes_current_row_whose_tag_fails_holds_out_its_node() -> Result<(), String> {
+fn enforced_a_nodes_current_row_whose_tag_fails_holds_out_its_node() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
         let a = funded(&world, &writer).await?;
         let header = recorded(&lane.walls, &writer).await?;
         let begins = world.command("a node", Vec::new())?;
-        let node = Beginning::by(world.wall, begins.transaction(), 0, &a, crate::common::node_under()?).map_err(shown)?.stating(crate::common::node_open()?);
+        let node = Beginning::by(world.wall, begins.transaction(), 0, &a, crate::common::node_under()?)?.stating(crate::common::node_open()?);
         ok(writer.apply(begins.beginning(node.clone())).await, "a node begun")?;
         let current: Vec<NodeCurrent<base::mark::Read>> = rows(&lane.walls, &writer, NodeCurrentColumn::Table).await?;
-        let act = current.iter().find(|row| row.node() == node.id()).ok_or_else(|| String::from("the node has no current row"))?.tx();
+        let act = current.iter().find(|row| row.node() == node.id()).ok_or_else(|| Failure::missing("current row of this node", &node.id()))?.tx();
         let (target, donor) = two(&current, |row| row.node() == node.id())?;
         swap_tag::<NodeCurrent>(&lane, &target, &donor).await?;
         let (_engine, _again, held) = reopened(&lane, &header).await?;
@@ -137,7 +138,7 @@ fn enforced_a_nodes_current_row_whose_tag_fails_holds_out_its_node() -> Result<(
 }
 
 #[test]
-fn enforced_a_path_of_the_wall_root_whose_tag_fails_holds_out_the_units_it_stands_for() -> Result<(), String> {
+fn enforced_a_path_of_the_wall_root_whose_tag_fails_holds_out_the_units_it_stands_for() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
@@ -145,7 +146,7 @@ fn enforced_a_path_of_the_wall_root_whose_tag_fails_holds_out_the_units_it_stand
         let header = recorded(&lane.walls, &writer).await?;
         let paths: Vec<WallPathRow<base::mark::Read>> = rows(&lane.walls, &writer, WallPathColumn::Table).await?;
         let mine = |row: &WallPathRow<base::mark::Read>| row.node().0 == 0 && row.node().1 == a.unit().as_u128();
-        let act = paths.iter().filter(|row| mine(row)).map(WallPathRow::tx).next_back().ok_or_else(|| String::from("a has no leaf in the wall's root"))?;
+        let act = paths.iter().filter(|row| mine(row)).map(WallPathRow::tx).next_back().ok_or_else(|| Failure::missing("leaf of this unit in the wall's root", &a.unit()))?;
         let (target, donor) = two(&paths, |row| mine(row) && row.tx() == act)?;
         swap_tag::<WallPathRow>(&lane, &target, &donor).await?;
         let (_engine, _again, held) = reopened(&lane, &header).await?;
@@ -154,7 +155,7 @@ fn enforced_a_path_of_the_wall_root_whose_tag_fails_holds_out_the_units_it_stand
 }
 
 #[test]
-fn enforced_a_repeat_whose_tag_fails_holds_out_the_units_its_command_touches() -> Result<(), String> {
+fn enforced_a_repeat_whose_tag_fails_holds_out_the_units_its_command_touches() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
@@ -163,10 +164,10 @@ fn enforced_a_repeat_whose_tag_fails_holds_out_the_units_its_command_touches() -
         let payee = world.valued_starting(World::sides(true, true))?;
         ok(writer.apply(world.starts(&payee)?).await, "a payee")?;
         for attempt in ["more than a holds", "more than a holds, again", "more than a holds, a third time"] {
-            denied(writer.apply(world.command(attempt, vec![world.path(500, a.unit(), payee.unit())?])?).await, Cause::Record(RecordRefusal::HoldingBelowZero), attempt)?;
+            denied(writer.apply(world.command(attempt, vec![world.path(500, a.unit(), payee.unit())?])?).await, &Cause::Record(RecordRefusal::HoldingBelowZero), attempt)?;
         }
         let repeats: Vec<RepeatRow<base::mark::Read>> = rows(&lane.walls, &writer, RepeatColumn::Table).await?;
-        let first = repeats.first().ok_or_else(|| String::from("no repeat was written"))?.trigger();
+        let first = repeats.first().ok_or_else(|| Failure::missing("repeat written", &repeats))?.trigger();
         let (target, donor) = two(&repeats, |row| row.trigger() == first)?;
         swap_tag::<RepeatRow>(&lane, &target, &donor).await?;
         let (_engine, _again, held) = reopened(&lane, &header).await?;

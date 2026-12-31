@@ -14,8 +14,8 @@ impl Part for Member {
         put.id(self.id());
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
-        let atom = Atom::from_number(take.number()?)?;
-        Ok(Self::of(atom, take.id()?))
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
+        let atom = Atom::taken::<T>(take.number()?)?;
+        Ok(Self::of(&atom, take.id()?))
     }
 }

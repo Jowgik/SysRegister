@@ -27,9 +27,8 @@ impl Publication {
             (Self::Latest(_head), Last::Nothing) => Standing::Behind,
             (Self::Latest(head), Last::Sealed { sequence, head: stored }) => match sequence.cmp(&head.sequence()) {
                 Ordering::Less => Standing::Behind,
-                Ordering::Greater => Standing::Mismatch,
                 Ordering::Equal if stored == head.head() => Standing::Matched,
-                Ordering::Equal => Standing::Mismatch,
+                Ordering::Greater | Ordering::Equal => Standing::Mismatch,
             },
         }
     }

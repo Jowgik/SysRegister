@@ -6,7 +6,7 @@ use operators::rule::{Condition, Filter, Operand, Rule};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use unit::membership::MemberKinds;
-use unit::operations::Bound;
+use unit::operations::{Action, Bound, ParameterType, Step};
 use unit::triggers::Origin;
 
 /// The kinds the kind version `held` names, by name, each with every way it names it, once each, in the order the kind's body holds them,
@@ -39,11 +39,20 @@ pub fn named_kinds(held: &Held) -> BTreeMap<&str, Vec<&'static str>> {
             for (_parameter, unit) in kind.body().unit_parameters() {
                 add(&mut named, unit, "parameter");
             }
-            for step in kind.body().steps() {
-                match step {
-                    Bound::Start { kind, .. } => add(&mut named, kind, "start"),
-                    Bound::Join { kind, .. } => add(&mut named, kind, "join"),
-                    Bound::Path { .. } | Bound::State { .. } | Bound::Retract { .. } | Bound::Leave { .. } => {}
+            let optional = kind.body().optional_parameters().map(|(_name, typed)| typed);
+            for typed in optional.chain(kind.body().list_parameters().flat_map(|(_name, fields)| fields.values())) {
+                match typed {
+                    ParameterType::Unit(unit) => add(&mut named, unit, "parameter"),
+                    ParameterType::Fact(_) => {}
+                }
+            }
+            for once in kind.body().steps().iter().flat_map(Step::inner) {
+                match once.action() {
+                    Action::Primitive(Bound::Start { kind, .. }) => add(&mut named, kind, "start"),
+                    Action::Primitive(Bound::Join { kind, .. }) => add(&mut named, kind, "join"),
+                    // The kind of a node that stands is its parameter's, named above.
+                    Action::Primitive(Bound::JoinInto { .. } | Bound::Path { .. } | Bound::State { .. } | Bound::Retract { .. } | Bound::Leave { .. }) => {}
+                    Action::Call(nested) => add(&mut named, nested.operation(), "calls"),
                 }
             }
         }
@@ -103,10 +112,15 @@ fn add_operand<'k>(named: &mut BTreeMap<&'k str, Vec<&'static str>>, operand: &'
     }
 }
 
-/// The one kind `filter` keeps, when it keeps one, among `named`.
+/// The kinds `filter` keeps, when it names any, among `named`.
 fn add_filter<'k>(named: &mut BTreeMap<&'k str, Vec<&'static str>>, filter: &'k Filter) {
     match filter.kind() {
         Condition::Any => {}
         Condition::Only { 0: name, .. } => add(named, name, "rule"),
+        Condition::OneOf { 0: states, .. } => {
+            for name in states {
+                add(named, name, "rule");
+            }
+        }
     }
 }

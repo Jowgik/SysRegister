@@ -28,6 +28,12 @@ impl Draft {
         self.step.clone()
     }
 
+    /// `member` takes `step` at `node`, as a stored command held it (`link::Asked::restored_step`).
+    #[must_use]
+    pub(crate) const fn restored(member: Member, node: Uuid, step: Step) -> Self {
+        Self { member, node, step }
+    }
+
     /// `member` joins `node`. Made only by a request's typed part (`link::Asked`), from a unit the caller holds.
     #[must_use]
     pub(crate) const fn join(member: Member, node: Uuid) -> Self {

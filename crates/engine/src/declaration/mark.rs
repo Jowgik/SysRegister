@@ -5,10 +5,16 @@
 //! follow them. The table is the ranges of Unicode 15.1, written out so the class does not move with a library: a symbol, a
 //! digit or a space is no mark, so `a€` is refused by the letter class.
 
-/// Whether `character` is a combining mark: one pattern of every range, from its first to its last character, in order, none
-/// touching another. The one home of the table, matched by the compiler, so no list is stored or searched.
+/// Whether `character` is a combining mark: a pattern of every range, from its first to its last character, in order, none
+/// touching another, in four parts each named by its first character. The one home of the table, matched by the compiler, so no
+/// list is stored or searched.
 #[must_use]
 pub(crate) const fn is_mark(character: char) -> bool {
+    mark_from_0300(character) || mark_from_0cd5(character) || mark_from_a66f(character) || mark_from_114b0(character)
+}
+
+/// The ranges of `is_mark` from U+0300 to U+0CCD.
+const fn mark_from_0300(character: char) -> bool {
     matches!(
         character,
         '\u{0300}'..='\u{036f}'
@@ -89,7 +95,14 @@ pub(crate) const fn is_mark(character: char) -> bool {
         | '\u{0cbe}'..='\u{0cc4}'
         | '\u{0cc6}'..='\u{0cc8}'
         | '\u{0cca}'..='\u{0ccd}'
-        | '\u{0cd5}'..='\u{0cd6}'
+    )
+}
+
+/// The ranges of `is_mark` from U+0CD5 to U+309A.
+const fn mark_from_0cd5(character: char) -> bool {
+    matches!(
+        character,
+        '\u{0cd5}'..='\u{0cd6}'
         | '\u{0ce2}'..='\u{0ce3}'
         | '\u{0cf3}'..='\u{0cf3}'
         | '\u{0d00}'..='\u{0d03}'
@@ -167,7 +180,14 @@ pub(crate) const fn is_mark(character: char) -> bool {
         | '\u{2de0}'..='\u{2dff}'
         | '\u{302a}'..='\u{302f}'
         | '\u{3099}'..='\u{309a}'
-        | '\u{a66f}'..='\u{a672}'
+    )
+}
+
+/// The ranges of `is_mark` from U+A66F to U+1145E.
+const fn mark_from_a66f(character: char) -> bool {
+    matches!(
+        character,
+        '\u{a66f}'..='\u{a672}'
         | '\u{a674}'..='\u{a67d}'
         | '\u{a69e}'..='\u{a69f}'
         | '\u{a6f0}'..='\u{a6f1}'
@@ -245,7 +265,14 @@ pub(crate) const fn is_mark(character: char) -> bool {
         | '\u{11370}'..='\u{11374}'
         | '\u{11435}'..='\u{11446}'
         | '\u{1145e}'..='\u{1145e}'
-        | '\u{114b0}'..='\u{114c3}'
+    )
+}
+
+/// The ranges of `is_mark` from U+114B0 on.
+const fn mark_from_114b0(character: char) -> bool {
+    matches!(
+        character,
+        '\u{114b0}'..='\u{114c3}'
         | '\u{115af}'..='\u{115b5}'
         | '\u{115b8}'..='\u{115c0}'
         | '\u{115dc}'..='\u{115dd}'

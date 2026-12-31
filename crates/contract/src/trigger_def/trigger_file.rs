@@ -43,8 +43,9 @@ pub struct CallFile {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum OriginFile {
-    /// A key signs the trigger.
-    Signed,
+    /// A key signs the trigger. Written with braces, because serde reads a unit case of a tagged enum past any field beside its tag,
+    /// whatever `deny_unknown_fields` says.
+    Signed {},
     /// The writer starts it for each unit of the kind `follows` whose due time has come.
     Scheduled { follows: String, due: DueFile, calls: CallFile },
     /// The writer starts it after an applied act changed a unit of the kind `follows`.

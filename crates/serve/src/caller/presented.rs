@@ -2,6 +2,7 @@
 
 use crate::app_users::SignInAsk;
 use crate::keys::PlaceAsk;
+use action::operation::Operation;
 use base::id::Uuid;
 use trigger::claim::Received;
 
@@ -9,11 +10,21 @@ use trigger::claim::Received;
 /// wall (the read names only the key).
 #[derive(Debug)]
 pub enum Presented<'a> {
-    /// A claim on `wall`.
+    /// A claim on `wall` of a route that calls one operation there.
     On {
         /// The wall the claim names.
         wall: Uuid,
         /// The claim and its proof, boxed: it is the largest by far and a presented proof is moved by value.
+        received: Box<Received>,
+        /// The operation the route calls on the wall.
+        calls: Operation,
+    },
+    /// The claim of an act on `wall`. What the act calls is in its command, which the wall's writer reads: the writer alone holds the key's
+    /// role and the agent's grants to it, and records its refusal. The front proves here only that a current key of the wall signed it.
+    Act {
+        /// The wall the claim names.
+        wall: Uuid,
+        /// The claim and its proof.
         received: Box<Received>,
     },
     /// A key's place read.
@@ -35,7 +46,7 @@ impl Presented<'_> {
     #[must_use]
     pub const fn wall(&self) -> Option<Uuid> {
         match self {
-            Self::On { wall, .. } | Self::SigningIn { wall, .. } => Some(*wall),
+            Self::On { wall, .. } | Self::Act { wall, .. } | Self::SigningIn { wall, .. } => Some(*wall),
             Self::Placed { .. } => None,
         }
     }

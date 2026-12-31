@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u16::overflowing_div
+pub fn f(x: u16, y: u16) {
+    let _value = x.overflowing_div(y);
+}

@@ -3,8 +3,9 @@
 //! leaf still holds, because the seal derives the holding from the paths and never takes the stored row for it; a path changed
 //! in place is named in the transaction and in the versions that hold what it made.
 
-use crate::common::{path, ValueWorld, Lane, World, applied, one, run, shown};
+use crate::common::{path, ValueWorld, Lane, World, applied, one, run};
 use base::id::Uuid;
+use support::failure::Failure;
 use store::record::value::HoldingColumn;
 use store::stored::Cell;
 use store::transaction::path::Column as PathColumn;
@@ -29,7 +30,7 @@ struct Scene {
     transfer: Uuid,
 }
 
-async fn built() -> Result<Scene, String> {
+async fn built() -> Result<Scene, Failure> {
     let mut world = World::new();
     let (lane, writer) = one(&mut world).await?;
     let (a, b) = (world.began(&writer, World::sides(true, true), "a").await?, world.began(&writer, World::sides(false, true), "b").await?);
@@ -38,20 +39,20 @@ async fn built() -> Result<Scene, String> {
 }
 
 impl Scene {
-    async fn verify(&self) -> Result<Report<engine::refusal::Refusal>, String> {
-        self.lane.walls.verify(&self.writer, &Publication::Nothing).await.map_err(shown)
+    async fn verify(&self) -> Result<Report<engine::refusal::Refusal>, Failure> {
+        Ok(self.lane.walls.verify(&self.writer, &Publication::Nothing).await?)
     }
 
     /// A statement run as a superuser, outside the engine; it must touch a row.
-    async fn tamper(&self, statement: &mut sea_query::UpdateStatement) -> Result<(), String> {
-        let pool = PgPoolOptions::new().max_connections(1).connect(&self.lane.url).await.map_err(shown)?;
+    async fn tamper(&self, statement: &mut sea_query::UpdateStatement) -> Result<(), Failure> {
+        let pool = PgPoolOptions::new().max_connections(1).connect(&self.lane.url).await?;
         let (sql, values) = statement.build(PostgresQueryBuilder);
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(engine::store::Prepared::checked(sql.clone()));
         for value in values.0 {
-            query = Param::of(value).map_err(shown)?.bind(query);
+            query = Param::of(value)?.bind(query);
         }
-        let done = query.execute(&pool).await.map_err(shown)?;
-        if done.rows_affected() == 0 { Err(format!("the tampering touched no row: {sql}")) } else { Ok(()) }
+        let done = query.execute(&pool).await?;
+        if done.rows_affected() == 0 { Err(Failure::missing("row the tampering touched", &sql)) } else { Ok(()) }
     }
 }
 
@@ -59,12 +60,13 @@ fn transfer_is(id: Uuid) -> sea_query::SimpleExpr {
     Expr::val(Cell::Id(id).value())
 }
 
-fn exactly(what: &str, report: &Report<engine::refusal::Refusal>, want: &[Finding<engine::refusal::Refusal>]) -> Result<(), String> {
-    if report.findings() == want { Ok(()) } else { Err(format!("{what}: want exactly {want:?}, found {:?}", report.findings())) }
+#[track_caller]
+fn exactly(what: &str, report: &Report<engine::refusal::Refusal>, want: &[Finding<engine::refusal::Refusal>]) -> Result<(), Failure> {
+    if report.findings() == want { Ok(()) } else { Err(Failure::unequal("the findings, exactly", want, report.findings()).within(what)) }
 }
 
 #[test]
-fn value_a_wall_that_moved_value_verifies_clean() -> Result<(), String> {
+fn value_a_wall_that_moved_value_verifies_clean() -> Result<(), Failure> {
     run(async {
         let scene = built().await?;
         exactly("a clean wall", &scene.verify().await?, &[])
@@ -72,7 +74,7 @@ fn value_a_wall_that_moved_value_verifies_clean() -> Result<(), String> {
 }
 
 #[test]
-fn value_a_stored_holding_that_is_not_what_the_paths_make_is_named_changed_beside_the_clean_wall() -> Result<(), String> {
+fn value_a_stored_holding_that_is_not_what_the_paths_make_is_named_changed_beside_the_clean_wall() -> Result<(), Failure> {
     run(async {
         let scene = built().await?;
         exactly("before the tampering", &scene.verify().await?, &[])?;
@@ -87,13 +89,13 @@ fn value_a_stored_holding_that_is_not_what_the_paths_make_is_named_changed_besid
         exactly(
             "a holding balance changed in place",
             &scene.verify().await?,
-            &[Finding::<engine::refusal::Refusal>::RowChanged { commit: sequence::parse(TRANSFER).map_err(shown)?, table: SealTable::UnitVersions }],
+            &[Finding::<engine::refusal::Refusal>::RowChanged { commit: sequence::parse(TRANSFER)?, table: SealTable::UnitVersions }],
         )
     })
 }
 
 #[test]
-fn value_a_path_changed_in_place_is_named_in_the_transaction_and_in_the_holdings_it_made() -> Result<(), String> {
+fn value_a_path_changed_in_place_is_named_in_the_transaction_and_in_the_holdings_it_made() -> Result<(), Failure> {
     run(async {
         let scene = built().await?;
         scene
@@ -104,7 +106,7 @@ fn value_a_path_changed_in_place_is_named_in_the_transaction_and_in_the_holdings
                     .and_where(Expr::col(PathColumn::Transaction).eq(transfer_is(scene.transfer))),
             )
             .await?;
-        let commit = sequence::parse(TRANSFER).map_err(shown)?;
+        let commit = sequence::parse(TRANSFER)?;
         exactly(
             "a path amount changed in place",
             &scene.verify().await?,

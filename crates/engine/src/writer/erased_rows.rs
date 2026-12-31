@@ -1,6 +1,5 @@
 //! Reads the fact rows an erasure names.
 
-use super::applying::Applying;
 use crate::refusal::Refusal;
 use crate::store::{Prepared, Work};
 use base::id::Uuid;
@@ -11,13 +10,11 @@ use store::record::fact::FactColumn;
 use store::stored::{Cell, Stored};
 use store::wall;
 
-impl Applying {
-    /// The fact rows of `erasure`'s unit, of every fact it names, that `wall` holds. They are read through the engine's own reader, so
-    /// each row's tag is checked before it is used (design.md E4): a row changed outside the engine is never destroyed as if it were
-    /// the value.
+impl super::applying::Applying {
+    /// The fact rows of `erasure`'s unit and facts in the wall.
     ///
     /// # Errors
-    /// The database's refusal of the select; `RowTagFailed` for a row whose tag fails.
+    /// The database's refusal; `RowTagFailed`.
     pub(super) async fn erased_rows(work: &mut Work, wall: Uuid, erasure: &crate::keys::SensitiveErasure) -> Result<Vec<FactRow<Read>>, Refusal> {
         let select = Query::select()
             .columns(<FactRow<Read>>::columns())

@@ -3,6 +3,7 @@
 //! are asked of the transaction (`crate::Transaction`).
 
 use record::path::Path;
+use crate::body::Body;
 use crate::refusal::Refusal;
 use base::id::Uuid;
 use std::borrow::Cow;
@@ -19,9 +20,9 @@ pub struct Row<'a, M = Lent> {
 }
 
 impl<'a> Row<'a> {
-    /// The path of `transaction` in `wall`, as its row, lending the path its transaction holds.
-    pub(crate) const fn of(wall: Uuid, transaction: Uuid, path: &'a Path) -> Self {
-        Self { wall, transaction, path: Cow::Borrowed(path), mark: PhantomData }
+    /// The path of the transaction whose fields are `body`, as its row, lending the path its transaction holds.
+    pub(crate) const fn of<C>(body: &Body<C>, path: &'a Path) -> Self {
+        Self { wall: body.wall, transaction: body.id, path: Cow::Borrowed(path), mark: PhantomData }
     }
 }
 

@@ -1,5 +1,6 @@
 //! Which certificates the store trusts.
 
+use super::settings::Setting;
 use super::unconfigured::Unconfigured;
 use aws_smithy_http_client::tls::TrustStore;
 
@@ -16,10 +17,10 @@ impl Trust {
     /// The PEM file `HEAD_STORE_CA_FILE` names when it is set, the operating system's roots when it is not.
     ///
     /// # Errors
-    /// `CaFileUnreadable` when the variable is set and its file cannot be read.
+    /// `Unreadable` when the variable is set and its file cannot be read.
     pub fn from_env() -> Result<Self, Unconfigured> {
-        match std::env::var_os("HEAD_STORE_CA_FILE") {
-            Some(path) => Ok(Self::Pem(std::fs::read(path).map_err(|_unreadable| Unconfigured::CaFileUnreadable)?)),
+        match crate::s3::settings::ca_file() {
+            Some(path) => Ok(Self::Pem(std::fs::read(path).map_err(|why| Unconfigured::Unreadable(Setting::CaFile, why.kind()))?)),
             None => Ok(Self::NativeRoots),
         }
     }

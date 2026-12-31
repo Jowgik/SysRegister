@@ -9,6 +9,7 @@ use crate::command::whole::Command;
 use base::id::Uuid;
 use node::fact::Ask;
 use record::path::Move;
+use std::borrow::Borrow;
 
 /// What a later command of the same transaction takes from an earlier one: the id the engine issued to it and its act.
 pub trait Beside {
@@ -45,7 +46,7 @@ impl Command {
     ///
     /// # Errors
     /// The one check of a reason (`transaction::stated_reason`).
-    pub fn beside(like: &impl Beside, origination: impl Into<Origination>, reason: String, moves: Vec<Move>) -> Result<Self, crate::refusal::Refusal> {
-        Ok(Self { origination: origination.into(), trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: like.node_facts(), content: Content::of_transaction(like.issued(), transaction::stated_reason(&reason)?, moves) })
+    pub fn beside(like: &impl Beside, origination: impl Into<Origination>, reason: impl Borrow<str>, moves: Vec<Move>) -> Result<Self, crate::refusal::Refusal> {
+        Ok(Self { origination: origination.into(), trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: like.node_facts(), content: Content::of_transaction(like.issued(), transaction::stated_reason(reason.borrow())?, moves), stored: None })
     }
 }

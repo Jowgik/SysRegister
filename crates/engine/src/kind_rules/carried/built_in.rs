@@ -5,16 +5,15 @@ use crate::kind_rules::carried::act::Act;
 use crate::kind_rules::carried::attributes::Carrying;
 use crate::kind_rules::carried::version::Carried;
 use base::id::Uuid;
+use base::limits::CARRIED_VERSION_MOST;
 use base::mark::Read;
 use unit::shelf::Class;
 
 /// The bytes of an id: the project is stated as its sixteen bytes, never as text.
 const ID_BYTES: i64 = 16;
-/// The most a version number states.
-const NUMBER_MOST: i64 = 1_000_000_000;
 
 impl Carried {
-    /// The seven declarations the engine holds for the wall so that its acts can carry a version, with no act to declare them. They
+    /// The eight declarations the engine holds for the wall so that its acts can carry a version, with no act to declare them. They
     /// are of these constants and limits alone, so they are no row and no second source (`Memory::terms` reads them beside the
     /// wall's own). The act number and the class number are held to the numbers their cases have (`Act`, `Class`).
     ///
@@ -26,7 +25,7 @@ impl Carried {
         let bytes_most = i64::try_from(base::blob::LIMIT).map_err(|_too_large| crate::declaration::refusal::FactRefusal::LimitOutOfType)?;
         let text = StatedLimits::text(1, text_most, crate::declaration::format::first());
         let id = StatedLimits::bytes(ID_BYTES, ID_BYTES);
-        let version = StatedLimits::number(1, NUMBER_MOST);
+        let version = StatedLimits::number(1, CARRIED_VERSION_MOST);
         let class = StatedLimits::number(Class::LOWEST, Class::HIGHEST);
         let bytes = StatedLimits::bytes(1, bytes_most);
         let act = StatedLimits::number(Act::Declared.number(), Act::Moved.number());
@@ -37,7 +36,7 @@ impl Carried {
                     Carrying::Act => &act,
                     Carrying::Project => &id,
                     Carrying::Name => &text,
-                    Carrying::Version => &version,
+                    Carrying::Version | Carrying::Restores => &version,
                     Carrying::Class => &class,
                     Carrying::Body | Carrying::Declaring => &bytes,
                 };

@@ -25,19 +25,16 @@ use sqlx::migrate::MigrateDatabase;
 use sqlx::postgres::Postgres;
 use std::future::Future;
 use std::sync::Arc;
+use support::failure::Failure;
 
-fn shown<T: std::fmt::Debug>(failure: T) -> String {
-    format!("{failure:?}")
-}
-
-fn run<T>(future: impl Future<Output = Result<T, String>>) -> Result<T, String> {
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(shown)?;
+fn run<T>(future: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     runtime.block_on(future)
 }
 
 /// The sealer whose key every wall of these tests is anchored to (`anchor`), and which signs the heads of the blocks a move carries
 /// (`support::declared_by`).
-fn sealer(wall: base::id::Uuid) -> sealer::signing::Sealer {
+fn sealer(wall: Uuid) -> sealer::signing::Sealer {
     sealer::signing::Sealer::for_wall(wall, [7_u8; 32])
 }
 
@@ -45,20 +42,20 @@ fn sealer(wall: base::id::Uuid) -> sealer::signing::Sealer {
 /// store holds no head, so a wall opens as it was founded.
 fn anchor() -> engine::walls::Anchor {
     // The key only: this sealer never signs, so any wall does.
-    let key = sealer(base::id::Uuid::nil()).key();
+    let key = sealer(Uuid::nil()).key();
     engine::walls::Anchor::new(Arc::new(sealer::store::MemoryHeads::signed_by(key)), key)
 }
 
 /// A database of its own, migrated, under an engine whose wall keys a key service of its own holds.
-async fn fresh() -> Result<(Walls, String, Arc<dyn engine::keys::KeyService>), String> {
-    let base = std::env::var("DATABASE_URL").map_err(|failure| format!("DATABASE_URL is not set: {failure}"))?;
-    let (server, _database) = base.rsplit_once('/').ok_or_else(|| String::from("DATABASE_URL has no database name"))?;
+async fn fresh() -> Result<(Walls, String, Arc<dyn engine::keys::KeyService>), Failure> {
+    let base = std::env::var("DATABASE_URL").map_err(|why| Failure::variable("DATABASE_URL", why))?;
+    let (server, _database) = base.rsplit_once('/').ok_or_else(|| Failure::missing("database name", "DATABASE_URL"))?;
     let url = format!("{server}/origin_{}", id::issue()).replace('-', "");
-    Postgres::create_database(&url).await.map_err(shown)?;
+    Postgres::create_database(&url).await?;
     let keys = engine::keys::empty();
     let service: Arc<dyn engine::keys::KeyService> = keys.clone();
-    let walls = Walls::connect(&url, 4, service, anchor()).await.map_err(shown)?;
-    walls.migrate().await.map_err(shown)?;
+    let walls = Walls::connect(&url, 4, service, anchor()).await?;
+    walls.migrate().await?;
     Ok((walls, url, keys))
 }
 
@@ -67,7 +64,7 @@ const STATE: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0a02);
 
 /// One origin: its ids and the secret of its key. The secret stays here; the engine is given the public key only.
 struct Origin {
-    origin: Uuid,
+    id: Uuid,
     key: Uuid,
     secret: [u8; 32],
     /// The first agent of the walls: the unit their founding act starts; every trigger of the origin names it.
@@ -82,47 +79,46 @@ struct Origin {
 
 impl Origin {
     fn new(byte: u8) -> Self {
-        Self { origin: id::issue(), key: id::issue(), secret: [byte; 32], first: std::sync::Mutex::new(None), project: std::sync::Mutex::new(id::issue()), unfounded: id::issue(), action: id::issue(), attribute: attribute::issue() }
+        Self { id: id::issue(), key: id::issue(), secret: [byte; 32], first: std::sync::Mutex::new(None), project: std::sync::Mutex::new(id::issue()), unfounded: id::issue(), action: id::issue(), attribute: attribute::issue() }
     }
 
     /// The unit the founding act of the origin's wall starts as its first agent: every trigger of the origin names it.
-    fn agent(&self) -> Result<Uuid, String> {
-        match self.first.lock().map_err(shown)?.as_ref() {
+    fn agent(&self) -> Result<Uuid, Failure> {
+        match self.first.lock()?.as_ref() {
             Some((_wall, first)) => Ok(first.unit()),
             None => Ok(self.unfounded),
         }
     }
 
     /// The project wall of the kinds this origin's walls move to.
-    fn project(&self) -> Result<Uuid, String> {
-        Ok(*self.project.lock().map_err(shown)?)
+    fn project(&self) -> Result<Uuid, Failure> {
+        Ok(*self.project.lock()?)
     }
 
     /// The version of the agent kind the founding act carries: its state, and the one attribute the commands state, not sensitive.
-    fn agent_kind(&self) -> Result<unit::shelf::Version<unit::agent::Agent>, String> {
+    fn agent_kind(&self) -> Result<unit::shelf::Version<unit::agent::Agent>, Failure> {
         let body = unit::agent::Agent::new(STATE, "active", unit::records::Sensitivity::NotSensitive, unit::access::Access::Open)
-            .and_then(|body| body.with(self.attribute, unit::records::Sensitivity::NotSensitive))
-            .map_err(shown)?;
-        Ok(unit::shelf::Shelf::<unit::agent::Agent>::of(self.project()?).declared("Agent", body).map_err(shown)?.1)
+            .and_then(|body| body.with(self.attribute, unit::records::Sensitivity::NotSensitive))?;
+        Ok(unit::shelf::Shelf::<unit::agent::Agent>::of(self.project()?).declared("Agent", body)?.1)
     }
 
-    fn key_of(&self, key: Uuid, secret: &[u8]) -> Result<OriginKey, String> {
+    fn key_of(&self, key: Uuid, secret: &[u8]) -> Result<OriginKey, Failure> {
         let agent = self.agent()?;
-        OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => key, KeyNamed::Agent => agent }, secret).map_err(shown)
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => self.id, KeyNamed::Id => key, KeyNamed::Agent => agent }, secret)?)
     }
 
     /// The origin's own private key.
-    fn own(&self) -> Result<OriginKey, String> {
+    fn own(&self) -> Result<OriginKey, Failure> {
         self.key_of(self.key, &self.secret)
     }
 
     /// The signer of `key` for a trigger of `wall`: it signs the hash of the command it is given.
-    fn signed(&self, wall: Uuid, key: OriginKey) -> Result<Signer, String> {
+    fn signed(&self, wall: Uuid, key: OriginKey) -> Result<Signer, Failure> {
         self.signed_under(wall, key, None)
     }
 
     /// The signer of `key` for a trigger of `wall` that carries the custom key `custom`, when one is given.
-    fn signed_under(&self, wall: Uuid, key: OriginKey, custom: Option<&str>) -> Result<Signer, String> {
+    fn signed_under(&self, wall: Uuid, key: OriginKey, custom: Option<&str>) -> Result<Signer, Failure> {
         let id = id::issue();
         let agent = self.agent()?;
         let named = |name: Named| match name {
@@ -131,11 +127,11 @@ impl Origin {
             Named::Agent => agent,
             Named::Action => self.action,
         };
-        Signer::new(key, named, trigger::claim::Custom::stored(custom)).map_err(shown)
+        Ok(Signer::new(key, named, trigger::claim::Custom::stored(custom))?)
     }
 
     /// The signer of `key` for a trigger of `wall` that names `agent`, whatever agent the key's row belongs to.
-    fn signed_naming(&self, wall: Uuid, key: OriginKey, agent: Uuid) -> Result<Signer, String> {
+    fn signed_naming(&self, wall: Uuid, key: OriginKey, agent: Uuid) -> Result<Signer, Failure> {
         let id = id::issue();
         let named = |name: Named| match name {
             Named::Wall => wall,
@@ -143,110 +139,109 @@ impl Origin {
             Named::Agent => agent,
             Named::Action => self.action,
         };
-        Signer::new(key, named, trigger::claim::Custom::Absent).map_err(shown)
+        Ok(Signer::new(key, named, trigger::claim::Custom::Absent)?)
     }
 
     /// The fact that puts a unit in its agent kind's one state.
-    fn active(&self) -> Result<FactAsk, String> {
-        Ok(FactAsk::new(STATE, FactValue::text(text::parse("active").map_err(shown)?).map_err(shown)?, Stance::Assert))
+    fn active() -> Result<FactAsk, Failure> {
+        Ok(FactAsk::new(STATE, FactValue::text(text::parse("active")?)?, Stance::Assert))
     }
 
     /// The two declarations the founding act makes, each one its agent kind names: the attribute the later commands state and the
     /// agent state, so the one source of the declarations is here.
-    fn declarations(&self) -> Result<[FactDeclaration; 2], String> {
+    fn declarations(&self) -> Result<[FactDeclaration; 2], Failure> {
         let limits = StatedLimits::text(0, 1_048_576, engine::declaration::format::every());
-        let declaration = FactDeclaration::parse(&self.attribute.to_string(), &limits).map_err(shown)?;
-        let state = FactDeclaration::parse(&STATE.to_string(), &limits).map_err(shown)?;
+        let declaration = FactDeclaration::parse(&self.attribute.to_string(), &limits)?;
+        let state = FactDeclaration::parse(&STATE.to_string(), &limits)?;
         Ok([declaration, state])
     }
 
     /// `founding`, declaring what `declarations` holds.
-    fn declared_at(&self, founding: Founding) -> Result<Founding, String> {
+    fn declared_at(&self, founding: Founding) -> Result<Founding, Failure> {
         let [declaration, state] = self.declarations()?;
         Ok(founding.declaring(declaration).declaring(state))
     }
 
     /// The agent kind version as a project wall declares it, or as a wall moves to it carrying the project's declaring act sealed
     /// (`declaring`), with the declarations the founding act makes.
-    fn carried(&self, declaring: Option<Declaring>) -> Result<engine::kind_rules::carried::Carried, String> {
-        match declaring {
+    fn carried(&self, declaring: Option<Declaring>) -> Result<engine::kind_rules::carried::Carried, Failure> {
+        Ok(match declaring {
             None => engine::kind_rules::carried::Carried::declared(self.project()?, &self.agent_kind()?, &self.declarations()?),
             Some(sealed) => engine::kind_rules::carried::Carried::moved(self.project()?, &self.agent_kind()?, sealed, &self.declarations()?),
-        }
-        .map_err(shown)
+        }?)
     }
 
     /// A command of `signer` that starts one unit stating `name`.
-    fn starting_as(&self, signer: Signer, reason: &str, name: &str) -> Result<Command, String> {
-        let name = FactValue::text(text::parse(name).map_err(shown)?).map_err(shown)?;
-        let starting = Starting::of_version(&self.agent_kind()?).map_err(shown)?.stating(self.active()?).stating(FactAsk::new(self.attribute, name, Stance::Assert));
-        Ok(Command::new(signer, String::from(reason), Vec::new()).map_err(shown)?.starting(starting))
+    fn starting_as(&self, signer: Signer, reason: &str, name: &str) -> Result<Command, Failure> {
+        let name = FactValue::text(text::parse(name)?)?;
+        let starting = Starting::of_version(&self.agent_kind()?)?.stating(Self::active()?).stating(FactAsk::new(self.attribute, name, Stance::Assert));
+        Ok(Command::new(signer, String::from(reason), Vec::new())?.starting(starting))
     }
 
     /// A wall of this origin: a project wall of its own declares the agent kind, and the wall's first key and its founding act, which
     /// moves to that kind carrying the project's founding act sealed and grants the first agent every operation, are written in one
     /// transaction, and nothing after it.
-    async fn founded(&self, walls: &Walls) -> Result<Writer, String> {
+    async fn founded(&self, walls: &Walls) -> Result<Writer, Failure> {
         let project = Self { attribute: self.attribute, ..Self::new(0x50) };
         let (declared, act) = project.opened(walls, None).await?;
-        *self.project.lock().map_err(shown)? = declared.wall();
+        *self.project.lock()? = declared.wall();
         let declaring = support::declared_by(walls, &declared, act, &sealer(declared.wall())).await?;
         Ok(self.opened(walls, Some(declaring)).await?.0)
     }
 
     /// A wall of this origin founded with its founding act, which declares the agent kind when `declaring` is none (the origin's wall
     /// is then its own project) and moves to it as the project declared it otherwise; the writer and the founding transaction.
-    async fn opened(&self, walls: &Walls, declaring: Option<Declaring>) -> Result<(Writer, Uuid), String> {
-        let foundation = walls.foundation(Clock::System).await.map_err(shown)?;
+    async fn opened(&self, walls: &Walls, declaring: Option<Declaring>) -> Result<(Writer, Uuid), Failure> {
+        let foundation = walls.foundation(Clock::System).await?;
         let wall = foundation.wall();
         if declaring.is_none() {
-            *self.project.lock().map_err(shown)? = wall;
+            *self.project.lock()? = wall;
         }
-        let first = Starting::of_version(&self.agent_kind()?).map_err(shown)?;
-        *self.first.lock().map_err(shown)? = Some((wall, first.clone()));
+        let first = Starting::of_version(&self.agent_kind()?)?;
+        *self.first.lock()? = Some((wall, first.clone()));
         let carried = self.carried(declaring)?;
-        let mut founding = self.declared_at(Founding::new(self.signed(wall, self.own()?)?, String::from("founds the wall"), first, &carried).map_err(shown)?)?;
+        let mut founding = self.declared_at(Founding::new(self.signed(wall, self.own()?)?, String::from("founds the wall"), first, &carried)?)?;
         for operation in engine::grant::operations() {
             founding = founding.granting(operation);
         }
-        let (writer, outcome) = walls.found(foundation, self.own()?.public(), Command::try_from(founding).map_err(shown)?).await.map_err(shown)?;
+        let (writer, outcome) = walls.found(foundation, self.own()?.public(), Command::try_from(founding)?).await?;
         let act = applied_act(Ok(outcome), "the founding act")?;
         Ok((writer, act))
     }
 }
 
 /// How many triggers the wall holds: what a command refused before it is written leaves unchanged.
-async fn triggers_held(walls: &Walls, by: &Writer) -> Result<usize, String> {
-    let select = &Read::<TriggerRow<'static, base::mark::Read>>::of().map_err(shown)?;
-    Ok(walls.select::<TriggerRow<base::mark::Read>>(by, select).await.map_err(shown)?.len())
+async fn triggers_held(walls: &Walls, by: &Writer) -> Result<usize, Failure> {
+    let select = &Read::<TriggerRow<'static, base::mark::Read>>::of()?;
+    Ok(walls.select::<TriggerRow<'_, base::mark::Read>>(by, select).await?.len())
 }
 
-fn applied(got: Result<Outcome, Refusal>, what: &str) -> Result<(), String> {
+fn applied(got: Result<Outcome, Refusal>, what: &str) -> Result<(), Failure> {
     applied_act(got, what).map(|_act| ())
 }
 
 /// The outcome must be an applied command; the transaction that applied it is returned.
-fn applied_act(got: Result<Outcome, Refusal>, what: &str) -> Result<Uuid, String> {
+fn applied_act(got: Result<Outcome, Refusal>, what: &str) -> Result<Uuid, Failure> {
     match got {
         Ok(Outcome::Applied(done)) => Ok(done.transaction()),
-        other => Err(format!("{what}: want Applied, got {other:?}")),
+        other => Err(Failure::unequal("the outcome", "Applied", &other).within(what)),
     }
 }
 
-fn unproven(got: Result<Outcome, Refusal>, why: TriggerRefusal, what: &str) -> Result<(), String> {
+fn unproven(got: Result<Outcome, Refusal>, why: &TriggerRefusal, what: &str) -> Result<(), Failure> {
     match got {
-        Ok(Outcome::Unproven(found)) if found == why => Ok(()),
-        other => Err(format!("{what}: want Unproven({why:?}, {}), got {other:?}", why.code())),
+        Ok(Outcome::Unproven(found)) if found == *why => Ok(()),
+        other => Err(Failure::unrefused(why, &other).within(what)),
     }
 }
 
-async fn key_rows(walls: &Walls, by: &Writer) -> Result<Vec<KeyRow<base::mark::Read>>, String> {
-    let select = &Read::<KeyRow<base::mark::Read>>::of().map_err(shown)?;
-    walls.select::<KeyRow<base::mark::Read>>(by, select).await.map_err(shown)
+async fn key_rows(walls: &Walls, by: &Writer) -> Result<Vec<KeyRow<base::mark::Read>>, Failure> {
+    let select = &Read::<KeyRow<base::mark::Read>>::of()?;
+    Ok(walls.select::<KeyRow<base::mark::Read>>(by, select).await?)
 }
 
 #[test]
-fn enforced_a_claim_names_only_the_agent_its_key_belongs_to_beside_its_good_case() -> Result<(), String> {
+fn enforced_a_claim_names_only_the_agent_its_key_belongs_to_beside_its_good_case() -> Result<(), Failure> {
     run(async {
         let (walls, _url, _keys) = fresh().await?;
         let origin = Origin::new(7);
@@ -258,26 +253,27 @@ fn enforced_a_claim_names_only_the_agent_its_key_belongs_to_beside_its_good_case
         applied(writer.apply(command).await, "a claim naming the agent its key belongs to")?;
         let after_good = triggers_held(&walls, &writer).await?;
         if Some(after_good) != held.checked_add(1) {
-            return Err(String::from("the good claim wrote no trigger"));
+            return Err(Failure::unequal("the count of triggers after the good claim, one more", &held.checked_add(1), &Some(after_good)));
         }
         // The same key, validly signing a claim that names another agent: refused with its own code, and nothing is written.
         let other_agent = id::issue();
         let command = origin.starting_as(origin.signed_naming(wall, origin.own()?, other_agent)?, "another agent", "a name")?;
-        unproven(writer.apply(command).await, TriggerRefusal::AgentOfAnotherKey, "a claim naming another agent than its key's")?;
-        if triggers_held(&walls, &writer).await? != after_good {
-            return Err(String::from("a claim of another agent wrote a trigger"));
+        unproven(writer.apply(command).await, &TriggerRefusal::AgentOfAnotherKey, "a claim naming another agent than its key's")?;
+        let after_bad = triggers_held(&walls, &writer).await?;
+        if after_bad != after_good {
+            return Err(Failure::unequal("the count of triggers after a claim of another agent", &after_good, &after_bad));
         }
         let rows = key_rows(&walls, &writer).await?;
         let own_agent = origin.agent()?;
         if !rows.iter().any(|row| row.public().agent() == own_agent) {
-            return Err(String::from("the key row does not name its agent"));
+            return Err(Failure::missing("key row that names its agent", &rows));
         }
         Ok(())
     })
 }
 
 #[test]
-fn enforced_the_action_a_claim_names_is_the_operation_the_command_calls_beside_its_good_case() -> Result<(), String> {
+fn enforced_the_action_a_claim_names_is_the_operation_the_command_calls_beside_its_good_case() -> Result<(), Failure> {
     run(async {
         let (walls, _url, _keys) = fresh().await?;
         let origin = Origin::new(7);
@@ -286,10 +282,10 @@ fn enforced_the_action_a_claim_names_is_the_operation_the_command_calls_beside_i
         let key = origin.own()?;
         let agent = origin.agent()?;
         let command = origin.starting_as(origin.signed(wall, origin.own()?)?, "an act", "a name")?;
-        let hash = command.hash().map_err(shown)?;
+        let hash = command.hash()?;
         // A trigger signed elsewhere over this command's hash, naming the action of the given operation.
-        let delivered = |operation: Operation| -> Result<Command, String> {
-            let action = operation.action().map_err(shown)?;
+        let delivered = |operation: Operation| -> Result<Command, Failure> {
+            let action = operation.action()?;
             let id = id::issue();
             let named = |name: Named| match name {
                 Named::Wall => wall,
@@ -297,15 +293,16 @@ fn enforced_the_action_a_claim_names_is_the_operation_the_command_calls_beside_i
                 Named::Agent => agent,
                 Named::Action => action,
             };
-            let claim = trigger::claim::Claim::new(&key, named, hash, trigger::claim::Custom::Absent).map_err(shown)?;
-            Ok(command.clone().delivered(claim.sign(&key).map_err(shown)?))
+            let claim = trigger::claim::Claim::new(&key, named, hash, trigger::claim::Custom::Absent)?;
+            Ok(command.clone().delivered(claim.sign(&key)?))
         };
         let held = triggers_held(&walls, &writer).await?;
         // The command starts a unit: a claim naming the action of another operation is refused, writing nothing.
-        unproven(writer.apply(delivered(Operation::Move)?).await, TriggerRefusal::ActionNotOperation, "a claim naming the action of Move over a Start")?;
-        unproven(writer.apply(delivered(Operation::Found)?).await, TriggerRefusal::ActionNotOperation, "a claim naming the action of Found over a Start")?;
-        if triggers_held(&walls, &writer).await? != held {
-            return Err(String::from("a claim of another action wrote a trigger"));
+        unproven(writer.apply(delivered(Operation::Move)?).await, &TriggerRefusal::ActionNotOperation, "a claim naming the action of Move over a Start")?;
+        unproven(writer.apply(delivered(Operation::Found)?).await, &TriggerRefusal::ActionNotOperation, "a claim naming the action of Found over a Start")?;
+        let after = triggers_held(&walls, &writer).await?;
+        if after != held {
+            return Err(Failure::unequal("the count of triggers after a claim of another action", &held, &after));
         }
         applied(writer.apply(delivered(Operation::Start)?).await, "a claim naming the action of the operation the command calls")?;
         // The origin's own signer names the operation's action itself.

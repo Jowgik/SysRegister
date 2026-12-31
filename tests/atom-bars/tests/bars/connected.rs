@@ -6,11 +6,11 @@
 //! table's own reference (SQLSTATE 23503), are not in this file, because the engine issues every id a row names and no typed
 //! call can name one it did not write. The reference columns are steps 27 and 28 of the schema.
 
-use crate::common::{World, acts, applied, one, run};
+use crate::common::{Failure, World, acts, applied, one, run};
 use node::member::Member;
 
 #[test]
-fn connected_a_record_unit_an_act_starts_or_changes_meets_at_the_acts_node() -> Result<(), String> {
+fn connected_a_record_unit_an_act_starts_or_changes_meets_at_the_acts_node() -> Result<(), Failure> {
     run(async {
         let mut world = World::new();
         let (lane, writer) = one(&mut world).await?;
@@ -20,10 +20,10 @@ fn connected_a_record_unit_an_act_starts_or_changes_meets_at_the_acts_node() -> 
         let held = acts(&lane.walls, &writer).await?;
         for (done, what) in [(&began, "the start"), (&changed, "the change")] {
             // The members of an act node are derived from the rows of its transaction (design.md section 3), read through the engine.
-            let node = held.act_nodes.iter().find(|row| row.transaction() == done.transaction()).map(action::node::Row::node).ok_or_else(|| String::from("the act has no node row"))?;
-            let members = lane.walls.act_members(&writer, node).await.map_err(crate::common::shown)?;
+            let node = held.act_nodes.iter().find(|row| row.transaction() == done.transaction()).map(action::node::Row::node).ok_or_else(|| Failure::missing("node row of the act", &done.transaction()).within(what))?;
+            let members = lane.walls.act_members(&writer, node).await?;
             if !members.contains(&Member::Record(unit)) {
-                return Err(format!("{what} moved the unit's value, but the unit is no member of the act's node: its members are {members:?}"));
+                return Err(Failure::missing("unit whose value the act moved among the members of the act's node", &members).within(what));
             }
         }
         Ok(())

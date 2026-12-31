@@ -1,5 +1,6 @@
 //! Sends the writer a caller's commands.
 
+use super::arrived::Arrived;
 use super::door::Writer;
 use super::message::{Control, Envelope, Pending};
 use super::time::Arrival;
@@ -34,7 +35,7 @@ impl Writer {
         let ticket = self.time.ticket()?;
         let keys = Arc::clone(&self.origin.borrow());
         let command: Sent = command.into();
-        let (command, checked) = command.arrived(&keys);
+        let Arrived { command, checked } = command.arrived(&keys);
         self.running.inbox.send(Envelope::Command { command: Box::new(command), arrival: Box::new(Arrival::of(checked, ticket)), answer }).await.map_err(|_closed| self.running.gone())?;
         Ok(heard)
     }

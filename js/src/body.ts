@@ -4,10 +4,10 @@
 // engine's parser, and the SDK writes no binary form of them. The claim signs the leaf of the body's exact bytes (`Written::hash_of`),
 // and the act is sent as the same text.
 
-import { CARRIED } from "./carried.js";
 import { Operation } from "./command.js";
 import type { ClassWord } from "./definition_words.js";
 import { Id } from "./id.js";
+import { changesKinds } from "./kind_end.js";
 import { Domain, field, leaf } from "./leaf.js";
 import { attributeOf } from "./names.js";
 import { utf8 } from "./octets.js";
@@ -80,21 +80,25 @@ export type BodyCall =
       };
     };
 
-/** An erasure as the body writes it (`ErasureBody`, ADR 0012 step 2): the unit and the attribute ids of the sensitive facts whose values' keys are destroyed. */
+/** An erasure as the body writes it (`ErasureBody`, ADR 0012 step 2): the unit, the attribute ids of the sensitive facts whose
+ * values' keys are destroyed, and the developer's confirmations for the dangerous erasure. */
 export interface BodyErasure {
   readonly unit: string;
   readonly facts: readonly string[];
+  readonly confirmations: readonly string[];
 }
 
-/** An erasure as a developer asks it: the unit and the names of its sensitive facts, at least one, so an erasure that names none does not compile (the engine's JG1707). */
+/** An erasure as a developer asks it: the unit, the names of its sensitive facts, at least one, so an erasure that names none does not
+ * compile (the engine's JG1707), and the developer's confirmations, at least one, which the engine requires. */
 export interface Erasing {
   readonly unit: Id;
   readonly facts: readonly [string, ...string[]];
+  readonly confirmations: readonly [string, ...string[]];
 }
 
-/** The body part of `erasures`, each fact name turned into the attribute the project `project` gives it (`attributeOf`). */
+/** The body part of `erasures`, each fact name turned into the attribute the project `project` gives it (`attributeOf`) and its confirmations carried. */
 export function erasuresOf(project: Id, erasures: readonly Erasing[]): BodyErasure[] {
-  return erasures.map((each) => ({ unit: each.unit, facts: each.facts.map((name) => attributeOf(project, name)) }));
+  return erasures.map((each) => ({ unit: each.unit, facts: each.facts.map((name) => attributeOf(project, name)), confirmations: each.confirmations }));
 }
 
 /** Every part of a body, in the order the engine's parser lists them (`Body`). */
@@ -161,7 +165,7 @@ export class BodyOperationNotOne extends Error {
 /** Every operation the body's parts do (`Content::used`): one, or a mixed set across units, in ascending order. */
 export function bodyOperation(body: DeveloperBody): Operation[] {
   const named = new Set<Operation>();
-  const carriesKind = body.action_facts.some((each) => each.attribute === CARRIED.act);
+  const carriesKind = changesKinds(body.action_facts);
   if (body.starts.length > 0) {
     named.add(Operation.Start);
   }

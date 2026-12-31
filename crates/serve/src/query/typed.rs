@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// A value of a filter on the wire: its type's name and its content, the types a filter may name.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[serde(tag = "type", content = "value", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Typed {
     Time(i64),
     Amount(i64),

@@ -27,7 +27,7 @@ use record::start::Start;
 use record::state::VersionRow;
 use record::value::HoldingRow;
 use record::version;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use store::stored::Cells;
 use transaction::Header;
 use transaction::path::Row;
@@ -38,7 +38,7 @@ impl Rows {
     /// The versions of each transaction in the order its commit sealed them (`VersionRow::in_sealed_order`), never the order
     /// the store gave them.
     /// Every transaction of `txs` seeded, a transaction with no version an empty group.
-    fn sealed_versions(txs: &[Uuid], versions: Vec<VersionRow<Read>>) -> HashMap<Uuid, Vec<VersionRow<Read>>> {
+    fn sealed_versions(txs: &[Uuid], versions: Vec<VersionRow<Read>>) -> BTreeMap<Uuid, Vec<VersionRow<Read>>> {
         let mut by_transaction = grouped_of(txs.iter().copied(), versions, VersionRow::<Read>::tx);
         for rows in by_transaction.values_mut() {
             VersionRow::<Read>::in_sealed_order(rows);
@@ -53,15 +53,27 @@ impl Rows {
         Refusal: From<S::Refusal>,
     {
         let key_column = S::REACH.key();
-        let (read, unread) = work.select_carrying::<S>(select, key_column.clone()).await?;
-        for row in unread {
+        let rows = work.select_carrying::<S>(select, key_column.clone()).await?;
+        for row in rows.unread {
             let key = match row.carried(key_column.clone()).and_then(|after| after.id(&key_column)) {
                 Ok(key) => Carried::Key(key),
                 Err(unreadable) => Carried::Unreadable(Refusal::Unit(unreadable)),
             };
             let _new = lost.insert(Lost { reached: S::REACHED, key, table: S::sealed(), refusal: row.into_refusal() });
         }
-        Ok(read)
+        Ok(rows.read)
+    }
+
+    /// Every row of `S` the wall holds, read as `fetch` reads.
+    ///
+    /// # Errors
+    /// The database's refusal.
+    async fn all_of<S: Hangs>(work: &mut Work, lost: &mut BTreeSet<Lost>) -> Result<Vec<S>, Refusal>
+    where
+        Refusal: From<S::Refusal>,
+    {
+        let select = Prepared::reached::<S>(work.wall())?;
+        Self::fetch(work, select, lost).await
     }
 
     /// Every row of the wall, each group seeded with every key its readers ask for: the transactions and the triggers the
@@ -73,76 +85,43 @@ impl Rows {
     pub(super) async fn read(work: &mut Work, blocks: &Blocks) -> Result<Self, Refusal> {
         let wall = work.wall();
         let mut lost: BTreeSet<Lost> = BTreeSet::new();
-        let headers: Vec<Header<crate::cause::Cause, Read>> = Self::fetch(work, Prepared::reached::<Header<crate::cause::Cause, Read>>(wall)?, &mut lost).await?;
+        let headers = Self::all_of::<Header<crate::cause::Cause, Read>>(work, &mut lost).await?;
         let txs: Vec<Uuid> = headers.iter().map(Header::<crate::cause::Cause, Read>::id).collect();
         let named: Vec<Uuid> = headers.iter().map(Header::<crate::cause::Cause, Read>::trigger).collect();
-        let triggers = grouped_of(
-            named.iter().copied(),
-            Self::fetch::<trigger::Row<Read>>(work, Prepared::reached::<trigger::Row<Read>>(wall)?, &mut lost).await?,
-            trigger::Row::<Read>::id,
-        );
-        let paths = grouped_of(txs.iter().copied(), Self::fetch::<Row<'static, Read>>(work, Prepared::reached::<Row<'static, Read>>(wall)?, &mut lost).await?, |row| row.transaction());
-        let transaction_facts = grouped_of(
-            txs.iter().copied(),
-            Self::fetch::<transaction::fact::Row<Read>>(work, Prepared::reached::<transaction::fact::Row<Read>>(wall)?, &mut lost).await?,
-            transaction::fact::Row::<Read>::transaction,
-        );
-        let versions: Vec<VersionRow<Read>> = Self::fetch(work, Prepared::reached::<VersionRow<Read>>(wall)?, &mut lost).await?;
+        let triggers = grouped_of(named.iter().copied(), Self::all_of::<trigger::Row<'_, Read>>(work, &mut lost).await?, trigger::Row::<Read>::id);
+        let paths = grouped_of(txs.iter().copied(), Self::all_of::<Row<'static, Read>>(work, &mut lost).await?, Row::<Read>::transaction);
+        let transaction_facts = grouped_of(txs.iter().copied(), Self::all_of::<transaction::fact::Row<'_, Read>>(work, &mut lost).await?, transaction::fact::Row::<Read>::transaction);
+        let versions = Self::all_of::<VersionRow<Read>>(work, &mut lost).await?;
         let versioned: Vec<(Uuid, Uuid)> = versions.iter().map(|row| (row.tx(), row.unit())).collect();
         let by_unit = versions.iter().map(|row| ((row.unit(), row.version()), row.clone())).collect();
-        let mut facts = grouped_of(
-            versioned.iter().copied(),
-            Self::fetch::<FactRow<Read>>(work, Prepared::reached::<FactRow<Read>>(wall)?, &mut lost).await?,
-            |fact| (fact.tx(), fact.unit()),
-        );
+        let mut facts = grouped_of(versioned.iter().copied(), Self::all_of::<FactRow<Read>>(work, &mut lost).await?, |fact| (fact.tx(), fact.unit()));
         for rows in facts.values_mut() {
             FactRow::<Read>::in_sealed_order(rows);
         }
-        let holdings = grouped_of(
-            versioned.iter().copied(),
-            Self::fetch::<HoldingRow<Read>>(work, Prepared::reached::<HoldingRow<Read>>(wall)?, &mut lost).await?,
-            |holding| (holding.tx(), holding.unit()),
-        );
-        let starts: Vec<Start<Read>> = Self::fetch(work, Prepared::reached::<Start<Read>>(wall)?, &mut lost).await?;
+        let holdings = grouped_of(versioned.iter().copied(), Self::all_of::<HoldingRow<Read>>(work, &mut lost).await?, |holding| (holding.tx(), holding.unit()));
+        let starts = Self::all_of::<Start<Read>>(work, &mut lost).await?;
         let Derived { holdings: derived, refused: derived_refused } = Self::derive_holdings(&headers, &starts, &versions, &paths, &holdings)?;
-        let unders: HashMap<Uuid, record::start::Under> = starts.iter().map(|start| (start.unit(), start.under().clone())).collect();
+        let unders: BTreeMap<Uuid, record::start::Under> = starts.iter().map(|start| (start.unit(), start.under().clone())).collect();
         let starts = grouped_of(txs.iter().copied(), starts, Start::<Read>::tx);
-        let node_headers: Vec<node::Header<Read>> = Self::fetch(work, Prepared::reached::<node::Header<Read>>(wall)?, &mut lost).await?;
-        let stored_node_versions: Vec<node::VersionRow<Read>> =
-            Self::fetch(work, Prepared::reached::<node::VersionRow<Read>>(wall)?, &mut lost).await?;
+        let node_headers = Self::all_of::<node::Header<Read>>(work, &mut lost).await?;
+        let stored_node_versions = Self::all_of::<node::VersionRow<Read>>(work, &mut lost).await?;
         let begun = Reach::begun(&stored_node_versions);
         let nodes = grouped_of(begun.iter().copied(), node_headers, node::Header::<Read>::id);
         let node_versions_by_transaction = grouped_of(txs.iter().copied(), stored_node_versions, node::VersionRow::<Read>::tx);
-        let node_facts = grouped_of(
-            begun.iter().map(|node| (*node, version::FIRST)),
-            Self::fetch::<node::FactRow<Read>>(work, Prepared::reached::<node::FactRow<Read>>(wall)?, &mut lost).await?,
-            |row| (row.node(), row.version()),
-        );
-        let trigger_facts = grouped_of(
-            named.iter().copied(),
-            Self::fetch::<trigger::fact::Row<Read>>(work, Prepared::reached::<trigger::fact::Row<Read>>(wall)?, &mut lost).await?,
-            trigger::fact::Row::<Read>::trigger,
-        );
-        let stored_action_facts: Vec<action::fact::Row<Read>> = Self::fetch(work, Prepared::reached::<action::fact::Row<Read>>(wall)?, &mut lost).await?;
-        let stored_actions: Vec<action::Row<Read>> = Self::fetch(work, Prepared::reached::<action::Row<Read>>(wall)?, &mut lost).await?;
+        let node_facts = grouped_of(begun.iter().map(|node| (*node, version::FIRST)), Self::all_of::<node::FactRow<Read>>(work, &mut lost).await?, |row| (row.node(), row.version()));
+        let trigger_facts = grouped_of(named.iter().copied(), Self::all_of::<trigger::fact::Row<'_, Read>>(work, &mut lost).await?, trigger::fact::Row::<Read>::trigger);
+        let stored_action_facts = Self::all_of::<action::fact::Row<'_, Read>>(work, &mut lost).await?;
+        let stored_actions = Self::all_of::<action::Row<Read>>(work, &mut lost).await?;
         let acted: Vec<Uuid> = stored_actions.iter().map(action::Row::<Read>::id).collect();
         let action_facts = grouped_of(acted.iter().copied(), stored_action_facts, action::fact::Row::<Read>::action);
         let actions = grouped_of(txs.iter().copied(), stored_actions, action::Row::<Read>::transaction);
-        let memberships = grouped_of(
-            txs.iter().copied(),
-            Self::fetch::<node::change::Change<Read>>(work, Prepared::reached::<node::change::Change<Read>>(wall)?, &mut lost).await?,
-            node::change::Change::<Read>::transaction,
-        );
-        let repeats = grouped_of(
-            blocks.repeats.keys().copied(),
-            Self::fetch::<RepeatRow<Read>>(work, Prepared::reached::<RepeatRow<Read>>(wall)?, &mut lost).await?,
-            RepeatRow::<Read>::trigger,
-        );
+        let memberships = grouped_of(txs.iter().copied(), Self::all_of::<node::change::Change<Read>>(work, &mut lost).await?, node::change::Change::<Read>::transaction);
+        let repeats = grouped_of(blocks.repeats.keys().copied(), Self::all_of::<RepeatRow<Read>>(work, &mut lost).await?, RepeatRow::<Read>::trigger);
         // The wall root's paths are derived rows: one that cannot be read is left out, so the path it stood for is named as a path
         // that differs from the units' hashes (`paths`), and the row itself by its unit's refusal (`orphans`).
-        let (stored_paths, unread_paths): (Vec<PathRow<Read>>, _) = work.select_readable(Prepared::of_wall::<PathRow<Read>>(WallPathColumn::Wall, wall)?).await?;
-        let wall_paths_unread = unread_paths.into_iter().map(crate::store::Unread::into_refusal).collect();
-        let wall_paths = grouped_of(txs.iter().copied(), stored_paths, PathRow::<Read>::tx);
+        let stored_paths = work.select_readable::<PathRow<Read>>(Prepared::of_wall::<PathRow<Read>>(WallPathColumn::Wall, wall)?).await?;
+        let wall_paths_unread = stored_paths.unread.into_iter().map(crate::store::Unread::into_refusal).collect();
+        let wall_paths = grouped_of(txs.iter().copied(), stored_paths.read, PathRow::<Read>::tx);
         // The keys the commits reach a covered table's rows by: the keys `Reach` gives, of every transaction.
         let reached = |reach: Reached| -> Vec<Uuid> {
             match reach {
@@ -153,7 +132,7 @@ impl Rows {
                 Reached::Repeat => Vec::new(),
             }
         };
-        let mut covered = HashMap::new();
+        let mut covered = BTreeMap::new();
         macro_rules! load {
             ($row:ty) => {
                 let _first = covered.insert(<$row as Hangs>::sealed(), Self::cover::<$row>(work, wall, &mut lost, reached(<$row as Hangs>::REACHED)).await?);

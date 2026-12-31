@@ -17,7 +17,7 @@ impl Timed {
     ///
     /// # Errors
     /// `FiringsBeyondCount`, `NoAutomationAgent` for a wall with none, or the trigger unit's refusal of a name.
-    pub fn reactions(&self, act: base::id::Uuid, changed: &[base::id::Uuid], at: i64, standing: &impl Standing) -> Result<Vec<Firing>, EngineRefusal> {
+    pub fn reactions(&self, act: Uuid, changed: &[Uuid], at: i64, standing: &impl Standing) -> Result<Vec<Firing>, EngineRefusal> {
         let mut made = Vec::new();
         for kind in self.triggers.each() {
             let Origin::Reacting { follows, calls } = kind.body().origin() else { continue };

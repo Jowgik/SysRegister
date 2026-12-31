@@ -26,7 +26,7 @@ impl Part for Action<Read> {
         self.facts.put(put);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (wall, id, trigger, node) = (take.id()?, take.id()?, take.id()?, take.id()?);
         let (time, transaction) = (take.number()?, take.id()?);
         let pinned = record::start::Pinned::take(take)?;

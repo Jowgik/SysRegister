@@ -3,7 +3,7 @@
 //! the kinds"): a setting of that transaction alone, and the one home of its name, its value and the statement that begins a
 //! transaction held to its wall.
 //!
-//! PostgreSQL 17, 9.28.1 (`set_config`): "If is_local is true, the new value will only apply during the current transaction." A two-part
+//! PostgreSQL 17, 9.28.1 (`set_config`): "If `is_local` is true, the new value will only apply during the current transaction." A two-part
 //! name is a custom option, accepted "for any two-part parameter name" (19.16), so no extension is needed.
 
 //!
@@ -81,4 +81,70 @@ pub fn held_to(sees: &Sees, wall: Uuid) -> String {
 #[must_use]
 pub fn serving() -> String {
     format!("SELECT current_setting('{SETTING}', true)")
+}
+
+/// The fixed statements of the protected tables' roles (design.md E6; `crate::authority`): the store's one place for their text, as
+/// `secured` and `held_to` are for the row security. Every name in a statement is built from a product's id, a table of the protected
+/// set or a closed word; the verification queries carry their closed names in the text and no outside value.
+#[must_use]
+pub fn authority(statement: &crate::authority::Statement) -> String {
+    use crate::authority::Statement;
+    match statement {
+        Statement::CreateRole { product, role } => {
+            format!("CREATE ROLE {} WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE", quoted_identifier(&role.name(*product)))
+        }
+        Statement::DropRole { product, role } => format!("DROP ROLE {}", quoted_identifier(&role.name(*product))),
+        Statement::RevokeTable { table, product, role } => {
+            format!("REVOKE ALL ON TABLE {} FROM {}", quoted_identifier(table), quoted_identifier(&role.name(*product)))
+        }
+        Statement::GrantRead { table, product, role } => {
+            format!("GRANT SELECT ON TABLE {} TO {}", quoted_identifier(table), quoted_identifier(&role.name(*product)))
+        }
+        Statement::RevokeDefault { product, role } => format!(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public REVOKE ALL ON TABLES FROM {}",
+            quoted_identifier(&crate::authority::owner(*product)),
+            quoted_identifier(&role.name(*product))
+        ),
+        Statement::GrantReadDefault { product, role } => format!(
+            "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT SELECT ON TABLES TO {}",
+            quoted_identifier(&crate::authority::owner(*product)),
+            quoted_identifier(&role.name(*product))
+        ),
+        Statement::PublicTables => String::from("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"),
+        Statement::RoleExists { product, role } => format!(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{}')",
+            quoted_literal(&role.name(*product))
+        ),
+        Statement::RoleHolds { product, role, table, privilege } => {
+            format!(
+                "SELECT has_table_privilege('{}', '{}', '{}')",
+                quoted_literal(&role.name(*product)),
+                quoted_literal(table),
+                privilege.word()
+            )
+        }
+        Statement::OwnerHolds { product, table, privilege } => {
+            format!(
+                "SELECT has_table_privilege('{}', '{}', '{}')",
+                quoted_literal(&crate::authority::owner(*product)),
+                quoted_literal(table),
+                privilege.word()
+            )
+        }
+        Statement::TableOwner { table } => format!(
+            "SELECT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = '{}' AND c.relkind = 'r'",
+            quoted_literal(table)
+        ),
+        Statement::DatabaseOwner => String::from("SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()"),
+    }
+}
+
+/// `name` as a quoted identifier, for the closed names of the protected tables and roles.
+fn quoted_identifier(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// `text` as a quoted literal, for the closed names the verification queries read.
+fn quoted_literal(text: &str) -> String {
+    text.replace('\'', "''")
 }

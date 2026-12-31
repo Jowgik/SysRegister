@@ -57,6 +57,6 @@ impl<B: Body> Shelf<B> {
     /// # Errors
     /// `VersionOverflow` of the record unit when the version in force is the highest a number holds.
     pub fn next_of(&self, name: &str) -> Result<i64, Refusal> {
-        Ok(version::next_after(self.in_force.get(name).map(|was| was.version()))?)
+        Ok(version::next_after(self.in_force.get(name).map(Version::version))?)
     }
 }

@@ -12,7 +12,7 @@ impl Kept {
             Standing::Moved => Standing::Moved,
             Standing::Agent => Standing::Agent,
         };
-        Self { held: self.held.clone(), standing }
+        Self { held: self.held.clone(), standing, ends: self.ends, closed: self.closed.clone() }
     }
 }
 

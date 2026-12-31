@@ -18,7 +18,7 @@ impl<C: Cause, M> Transaction<C, M> {
     /// `RefusedMovesValue` for rows under a refused header; `LineOutOfOrder` and the record unit's
     /// `AmountOverflow` as for a new transaction; `FactAttributeRepeated`; `LeafMismatch` when the stored leaf is not the
     /// leaf of the header, the paths and the facts.
-    pub fn assemble(header: Header<C, M>, by: Trigged, rows: Vec<Path>, facts: Vec<Fact>) -> Result<Self, Refusal> {
+    pub fn assemble(header: Header<C, M>, by: &Trigged, rows: Vec<Path>, facts: Vec<Fact>) -> Result<Self, Refusal> {
         header.agrees_with(by.wall, by.trigger)?;
         let paths = match header.body.outcome {
             Outcome::Applied => Self::ordered(rows)?,

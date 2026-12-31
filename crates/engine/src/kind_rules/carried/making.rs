@@ -21,6 +21,25 @@ impl Carried {
         Self::of(Source::Declared, project, version, None, declarations)
     }
 
+    /// The body of `earlier`, a version the project declared, as the project declares it again under the number `next`, with the sealed act
+    /// that declared `earlier` (`declaring`) and the declarations that stand for its attributes: the declaration of a rollback.
+    ///
+    /// # Errors
+    /// As `declared`.
+    pub fn redeclared<'a>(project: Uuid, earlier: &Held, next: i64, declaring: Declaring, declarations: impl IntoIterator<Item = &'a FactDeclaration>) -> Result<Self, Cause> {
+        let held = Held::stored(earlier.class().number(), earlier.name(), next, &earlier.encoded()).map_err(Cause::Kind)?;
+        Self::standing(Source::Redeclared(earlier.version()), project, Some(declaring), held, declarations)
+    }
+
+    /// `held`, a version the project declared to restore its version `restored`, as a wall moves to it, with the project's sealed act that
+    /// declared `held` (`declaring`): the move of a rollback.
+    ///
+    /// # Errors
+    /// As `moved`.
+    pub fn moved_back<'a>(project: Uuid, held: Held, restored: i64, declaring: Declaring, declarations: impl IntoIterator<Item = &'a FactDeclaration>) -> Result<Self, Cause> {
+        Self::standing(Source::MovedBack(restored), project, Some(declaring), held, declarations)
+    }
+
     /// `version`, as the project `project` declared it, as a wall moves to it, with the declarations that stand for its attributes and
     /// the project's act that declared it, sealed (`declaring`): the wall judges the move by it alone (`traced`).
     ///

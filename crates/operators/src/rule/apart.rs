@@ -19,9 +19,9 @@ impl Context<'_> {
         let mut times = Vec::new();
         let mut amounts = Vec::new();
         for each in self.members()? {
-            let from = Self::value_of(held(&each.facts, *start)?, Self::point(span.clone()))?;
-            let to = Self::value_of(held(&each.facts, *end)?, Self::point(span.clone()))?;
-            match Self::span_of(span.clone(), &from, &to)? {
+            let from = Self::value_of(held(&each.facts, *start)?, &Self::point(span))?;
+            let to = Self::value_of(held(&each.facts, *end)?, &Self::point(span))?;
+            match Self::span_of(span, &from, &to)? {
                 Value::TimeSpan(held) => times.push(held),
                 Value::AmountSpan(held) => amounts.push(held),
                 Value::Fact(_) | Value::Id(_) => {

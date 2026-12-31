@@ -1,11 +1,7 @@
 //! The check of an ID token under its issuer's keys.
 
-use super::algorithm::Algorithm;
-use super::der;
 use super::issuer_key::IssuerKey;
 use super::named::named;
-use super::nonce::nonce_of;
-use super::public::Public;
 use super::signed_in::SignedIn;
 use super::trusted::Trusted;
 use contract::refusal::Refusal;
@@ -20,15 +16,7 @@ impl Trusted<'_> {
     pub fn verified(self, keys: &[IssuerKey], device: &[u8; 32], now: i64) -> Result<SignedIn, Refusal> {
         let token = self.token;
         let key = named(keys, token.kid.as_deref())?;
-        let (public, signature) = match (token.algorithm, &key.public) {
-            (Algorithm::Rs256, Public::Rsa(der)) => (der.clone(), token.signature.clone()),
-            (Algorithm::Es256, Public::P256(point)) => (point.clone(), der::ecdsa_signature(&token.signature)?),
-            (Algorithm::EdDsa, Public::Ed25519(public)) => (public.to_vec(), token.signature.clone()),
-            (Algorithm::Rs256 | Algorithm::Es256 | Algorithm::EdDsa, Public::Rsa(_) | Public::P256(_) | Public::Ed25519(_) | Public::Other) => {
-                return Err(Refusal::IssuerKeyWrongType);
-            }
-        };
-        token.algorithm.verifier()?.verify_signature(&public, &token.signed, &signature).map_err(|_fails| Refusal::TokenSignatureFails)?;
+        token.holds_under(key)?;
         if !token.claims.aud.names(&self.issuer.audience) {
             return Err(Refusal::AudienceWrong);
         }
@@ -40,9 +28,7 @@ impl Trusted<'_> {
         {
             return Err(Refusal::TokenNotYetValid);
         }
-        if token.claims.nonce.as_deref() != Some(nonce_of(device).as_str()) {
-            return Err(Refusal::TokenNonceWrong);
-        }
+        token.asked_for(device)?;
         let subject = match token.claims.sub {
             Some(subject) if !subject.is_empty() => subject,
             Some(_empty) => return Err(Refusal::TokenSubjectMissing),

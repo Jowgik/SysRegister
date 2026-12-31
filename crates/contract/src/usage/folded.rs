@@ -1,6 +1,7 @@
 //! Is what one period of the ledger folds to.
 
 use crate::usage::day_spans::day_spans;
+use crate::usage::last_at::LastAt;
 use crate::usage::totals::Totals;
 use std::io::Error;
 
@@ -20,10 +21,10 @@ pub struct Day {
 pub struct Folded {
     /// What the whole period sums to.
     pub(crate) totals: Totals,
-    /// The latest wake time at or before the end of the period; the outer `None` means the awake ledger is absent.
-    pub(crate) last_wake_at: Option<Option<i64>>,
-    /// The latest pause time at or before the end of the period; the outer `None` means the awake ledger is absent.
-    pub(crate) last_pause_at: Option<Option<i64>>,
+    /// The latest wake at or before the end of the period; `Unknown` means the awake ledger is absent.
+    pub(crate) last_wake_at: LastAt,
+    /// The latest pause at or before the end of the period; `Unknown` means the awake ledger is absent.
+    pub(crate) last_pause_at: LastAt,
     /// Each UTC day of the period, from the day that holds its start, each folded alone.
     pub(crate) days: Vec<Day>,
 }
@@ -35,13 +36,29 @@ impl Folded {
     /// As `day_spans`.
     pub fn unknown(start_micros: i64, end_micros: i64) -> Result<Self, Error> {
         let days = day_spans(start_micros, end_micros)?.into_iter().map(|(start, end)| Day { start_micros: start, end_micros: end, totals: Totals::unknown() }).collect();
-        Ok(Self { totals: Totals::unknown(), last_wake_at: None, last_pause_at: None, days })
+        Ok(Self { totals: Totals::unknown(), last_wake_at: LastAt::Unknown, last_pause_at: LastAt::Unknown, days })
     }
 
     /// Bytes the sealer uploaded to the head store in the period, or `None` when the head store segment is absent, so the meter is
     /// unknown and never a zero.
     #[must_use]
     pub const fn head_store_bytes(&self) -> Option<u64> {
-        self.totals.head_store_bytes
+        match &self.totals.head_store {
+            Some(uploaded) => Some(*uploaded),
+            None => None,
+        }
+    }
+
+    /// Connections the host's gate ended at a deadline in the period, or `None` when the gate counted none, so the meter is unknown and
+    /// never a zero.
+    #[must_use]
+    pub const fn gate_timeouts(&self) -> Option<u64> {
+        self.totals.gate_timeouts
+    }
+
+    /// What the product sent its clients in the period, or `None` when the net egress segment is absent.
+    #[must_use]
+    pub const fn egress(&self) -> Option<u64> {
+        self.totals.egress
     }
 }

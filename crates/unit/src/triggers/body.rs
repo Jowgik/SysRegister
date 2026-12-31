@@ -19,12 +19,12 @@ impl Body for Trigger {
         }
     }
 
-    fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let mut kind = Self::new(Origin::get(input)?);
         let count = input.count()?;
         for _each in 0..count {
             let attribute = input.id()?;
-            kind = kind.with(attribute, Sensitivity::from_number(input.number()?)?)?;
+            kind = kind.with(attribute, Sensitivity::taken::<T>(input.number()?)?)?;
         }
         Ok(kind)
     }

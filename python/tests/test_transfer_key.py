@@ -55,13 +55,17 @@ def bank(commands: list[bytes]) -> Ledger:
         "origin": ORIGIN,
         "project": {"wall": WALL, "agent": issue_id()},
         "environment_wall": {"wall": issue_id(), "agent": issue_id()},
+        "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+        "reason": None,
+        "tag": None,
+        "role": None,
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method != "POST":
             return httpx.Response(200, json=place)
         commands.append(from_base64(str(json.loads(request.content)["command"])))
-        return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1})
+        return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1, "units": [], "started": []})
 
     return ledger("http://front.test", SECRET_TEXT, client=httpx.Client(transport=httpx.MockTransport(handler)))
 

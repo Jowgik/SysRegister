@@ -4,9 +4,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 #[test]
-fn compile_proof_a_judged_mod_is_made_only_by_the_judge_and_every_cause_of_a_mod_is_named_where_it_is_read() -> Result<(), String> {
+fn compile_proof_a_judged_mod_is_made_only_by_the_judge_and_every_cause_of_a_mod_is_named_where_it_is_read() -> Result<(), Failure> {
     alone::all(
         "mods",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/mods/programs"),

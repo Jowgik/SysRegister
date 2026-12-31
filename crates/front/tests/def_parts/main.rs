@@ -1,11 +1,12 @@
 //! Parts Hisaab's kinds, written as a developer writes them in the definitions file (founder, 2026-11-28: the codebase must model
 //! the whole of Yardik and Parts Hisaab with the kinds and atoms): a part, a party (customer or supplier), an invoice, the line that
 //! joins an invoice to its part, and the operation that adds a line. No block: the relation is a membership node and the action an
-//! operation kind. Tests use no assert macro (clippy.toml): each returns `Result<(), String>`.
+//! operation kind. Tests use no assert macro (clippy.toml): each returns `Result<(), Failure>`.
 
 use base::id;
 use contract::definitions::{Declared, Definitions};
 use contract::names::Names;
+use support::failure::Failure;
 
 /// Parts Hisaab's model of 2026-11-28, five kinds: the part and the parties it is sold to, the invoice, the line joining them, and
 /// the operation that adds a line to an invoice.
@@ -97,14 +98,14 @@ const PARTS: &str = r#"{
   ]
 }"#;
 
-fn compiled() -> Result<contract::definitions::Compiled, String> {
+fn compiled() -> Result<contract::definitions::Compiled, Failure> {
     let names = Names::of(id::issue());
-    Definitions::parse(PARTS).map_err(|refused| format!("parse: {refused:?}"))?.compile(&names, PARTS).map_err(|refused| format!("compile: {refused:?}"))
+    Definitions::parse(PARTS).map_err(|refused| Failure::from(refused).within("parse"))?.compile(&names, PARTS).map_err(|refused| Failure::from(refused).within("compile"))
 }
 
 /// Parts Hisaab's five kinds are built from one file, with the line as its one node and the line's maker as its one operation.
 #[test]
-fn correct_parts_hisaabs_kinds_are_built_from_one_file() -> Result<(), String> {
+fn correct_parts_hisaabs_kinds_are_built_from_one_file() -> Result<(), Failure> {
     let compiled = compiled()?;
     let names: Vec<&str> = compiled.kinds().iter().map(Declared::name).collect();
     let classes: Vec<String> = compiled.kinds().iter().map(|kind| format!("{:?}", kind.class())).collect();
@@ -113,6 +114,6 @@ fn correct_parts_hisaabs_kinds_are_built_from_one_file() -> Result<(), String> {
     if names == want && classes == want_classes {
         Ok(())
     } else {
-        Err(format!("kinds: {names:?} classes: {classes:?}"))
+        Err(Failure::unequal("the kinds and their classes", &(want, want_classes), &(names, classes)))
     }
 }

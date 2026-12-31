@@ -24,7 +24,7 @@ impl<R: Ord> Observed<R> {
     /// `SequenceNotPositive` when the number is below 1.
     pub fn of(commit: i64, written: Written) -> Result<Self, Refusal> {
         let mut observed = Self::at(commit)?;
-        for (table, leaves) in written.tables() {
+        for (table, leaves) in written.into_tables() {
             for leaf in leaves.iter() {
                 observed.leaf(table.clone(), *leaf);
             }

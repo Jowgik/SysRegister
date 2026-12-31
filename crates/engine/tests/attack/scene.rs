@@ -1,7 +1,8 @@
 //! The wall every attack on rows is made against: built by the engine's typed path only, so that every table of the record
 //! holds a row, and every commit is known by its number.
 
-use crate::common::{Attack as _, Mounting as _, Lane, SIGNING, STATED, World, applied, founded, ok, rows, shown};
+use crate::common::{Attack as _, Mounting as _, Lane, SIGNING, STATED, World, applied, founded, ok, rows};
+use support::failure::Failure;
 use action::fact::Row as ActionFactRow;
 use action::operation::Operation as Primitive;
 use store::action::fact::Column as ActionFactColumn;
@@ -51,7 +52,7 @@ pub(crate) struct Scene {
 }
 
 /// The commits of the wall, by transaction, as the blocks number them.
-async fn numbered(lane: &Lane, writer: &Writer) -> Result<BTreeMap<Uuid, i64>, String> {
+async fn numbered(lane: &Lane, writer: &Writer) -> Result<BTreeMap<Uuid, i64>, Failure> {
     let blocks: Vec<BlockRow<base::mark::Read>> = rows(&lane.walls, writer, BlockColumn::Table).await?;
     Ok(blocks
         .iter()
@@ -62,27 +63,27 @@ async fn numbered(lane: &Lane, writer: &Writer) -> Result<BTreeMap<Uuid, i64>, S
         .collect())
 }
 
-pub(crate) async fn built() -> Result<Scene, String> {
+pub(crate) async fn built() -> Result<Scene, Failure> {
     let mut world = World::mounting().with_nodes().approving().treasured_by(OWNER);
     let (lane, writer) = founded(&mut world, Clock::System).await?;
     world.boot(&writer).await?;
     ok(writer.apply(world.moves_to("moves to the kind of a unit that holds only", HOLDER, world.valued_kind(World::sides(false, true))?, &[]).await?).await, "the wall moves to the holder kind")?;
     ok(writer.apply(world.moves_to("moves to the kind of a unit that owes and holds", OWNER, world.valued_kind(World::sides(true, true))?, &[]).await?).await, "the wall moves to the owner kind")?;
     ok(writer.apply(world.opens_treasury()?).await, "the treasury")?;
-    let spare = FactDeclaration::parse(&attribute::issue().to_string(), &World::any_text()).map_err(shown)?;
+    let spare = FactDeclaration::parse(&attribute::issue().to_string(), &World::any_text())?;
     let spare_fact = applied(writer.apply(world.declaring("declares what will end")?.declaring(Declare::Fact(spare))).await, "a fact to end")?;
-    let spare_measure = measure::parse(&measure::issue().to_string()).map_err(shown)?;
+    let spare_measure = measure::parse(&measure::issue().to_string())?;
     let spare_held = applied(writer.apply(world.declaring("declares a measure to end")?.declaring(Declare::Measure(spare_measure))).await, "a measure to end")?;
     let ends = world
         .declaring("ends both")?
-        .ending(End::Fact(Ending::parse(&spare_fact.transaction().to_string(), 1).map_err(shown)?))
-        .ending(End::Measure(Ending::parse(&spare_held.transaction().to_string(), 1).map_err(shown)?));
+        .ending(End::Fact(Ending::parse(&spare_fact.transaction().to_string(), 1)?))
+        .ending(End::Measure(Ending::parse(&spare_held.transaction().to_string(), 1)?));
     ok(writer.apply(ends).await, "the two declarations ended")?;
     let number = attribute::issue();
     let numbered_limits = StatedLimits::number(1, 10);
-    let counting = FactDeclaration::parse(&number.to_string(), &numbered_limits).map_err(shown)?;
+    let counting = FactDeclaration::parse(&number.to_string(), &numbered_limits)?;
     let yes_no = world.approval;
-    let approving = FactDeclaration::parse(&yes_no.to_string(), &StatedLimits::yes_no(0, 1)).map_err(shown)?;
+    let approving = FactDeclaration::parse(&yes_no.to_string(), &StatedLimits::yes_no(0, 1))?;
     ok(
         writer.apply(world.declaring("declares a number and a yes or no")?.declaring(Declare::Fact(counting))).await,
         "a number and a yes or no",
@@ -91,17 +92,14 @@ pub(crate) async fn built() -> Result<Scene, String> {
     ok(writer.apply(world.moves_to("moves to the transaction kind of the three units", STATED, World::stated_kind(&[number])?, &[number]).await?).await, "the wall moves to the transaction kind")?;
     ok(writer.apply(world.declares_signing(&[number]).await?).await, "the wall moves to the trigger kind")?;
     let name = [(world.attribute, "name")];
-    let steps = vec![Bound::start("a", HOLDER, &name).map_err(shown)?, Bound::start("b", OWNER, &name).map_err(shown)?, Bound::start("c", OWNER, &name).map_err(shown)?];
-    let making = Operation::declared(&[("name", unit::operations::ParameterType::Fact(FactType::Text))], Primitive::Start, steps, &marked).map_err(shown)?;
+    let steps = vec![Bound::start("a", HOLDER, &name)?, Bound::start("b", OWNER, &name)?, Bound::start("c", OWNER, &name)?];
+    let making = Operation::declared(&[("name", unit::operations::ParameterType::Fact(FactType::Text))], Primitive::Start, steps, &marked)?;
     ok(writer.apply(world.moves_to("moves to the operation kind of the three units", THREE, making, &[number]).await?).await, "the wall moves to the operation kind")?;
     let three = world
         .command("three units, with the facts of the act", Vec::new())?
-        .calling(THREE, 1, Primitive::Start, &[("name", FactValue::text(text::parse("a name").map_err(shown)?).map_err(shown)?)])
-        .map_err(shown)?
-        .transaction_under(STATED, 1)
-        .map_err(shown)?
-        .trigger_under(SIGNING, 1)
-        .map_err(shown)?
+        .calling(THREE, 1, Primitive::Start, &[("name", FactValue::text(text::parse("a name")?)?)])?
+        .transaction_under(STATED, 1)?
+        .trigger_under(SIGNING, 1)?
         .trigger_stating(ActFact::new(number, FactValue::number(3)))
         .action_stating(ActFact::new(number, FactValue::number(4)))
         .transaction_stating(ActFact::new(number, FactValue::number(5)));
@@ -112,106 +110,106 @@ pub(crate) async fn built() -> Result<Scene, String> {
     ok(writer.apply(world.change(a.unit(), 100)?).await, "a holds 100")?;
     ok(writer.apply(world.change(c.unit(), 7)?).await, "c holds 7")?;
     let begins = world.command("a node of a and b", Vec::new())?;
-    let first = Beginning::by(world.wall, begins.transaction(), 0, a, crate::common::node_under()?).map_err(shown)?.stating(crate::common::node_open()?).with(b).stating(Ask::from(approving.approve(Decision::Approved).map_err(shown)?));
+    let first = Beginning::by(world.wall, begins.transaction(), 0, a, crate::common::node_under()?)?.stating(crate::common::node_open()?).with(b).stating(Ask::from(approving.approve(Decision::Approved)?));
     ok(writer.apply(begins.beginning(first.clone())).await, "a node begun")?;
     ok(writer.apply(world.command("a transfer", vec![world.path(5, a.unit(), b.unit())?])?).await, "a transfer")?;
     ok(writer.apply(world.command("a sells", Vec::new())?.changing(Changing::new(a.unit()).stating(world.fact("sold")?))).await, "a fact of a unit")?;
     let overdraw = world.change(a.unit(), -1_000)?;
-    let refused = writer.apply(overdraw).await.map_err(shown)?;
+    let refused = writer.apply(overdraw).await?;
     if !matches!(refused, engine::outcome::Outcome::Refused(_)) {
-        return Err(format!("an overdraw of a unit that may not owe was not refused: {refused:?}"));
+        return Err(Failure::unequal("an overdraw of a unit that may not owe", &"Refused", &refused));
     }
     ok(writer.apply(world.command("b leaves", Vec::new())?.leaving(b, &first)).await, "a leave")?;
     ok(writer.apply(world.command("b joins again", Vec::new())?.joining(b, &first)).await, "a rejoin")?;
     ok(writer.apply(world.command("c joins", Vec::new())?.joining(c, &first)).await, "a third member")?;
     let begins = world.command("a node of c", Vec::new())?;
-    let inner = Beginning::by(world.wall, begins.transaction(), 0, c, crate::common::node_under()?).map_err(shown)?.stating(crate::common::node_open()?);
+    let inner = Beginning::by(world.wall, begins.transaction(), 0, c, crate::common::node_under()?)?.stating(crate::common::node_open()?);
     ok(writer.apply(begins.beginning(inner.clone())).await, "an inner node")?;
     ok(writer.apply(world.command("the inner node joins the node", Vec::new())?.joining(&inner, &first)).await, "a node in a node")?;
     let owner = owners(&lane, &writer).await?;
     let scene = Scene { lane, writer, owner };
     let report = scene.verify().await?;
-    if report.findings().is_empty() { Ok(scene) } else { Err(format!("the scene is not clean before an attack: {:?}", report.findings())) }
+    if report.findings().is_empty() { Ok(scene) } else { Err(Failure::standing("the findings of the scene before an attack", report.findings())) }
 }
 
 /// The kind of the unit `THREE` starts first and the two of the owners, as the wall's start rows name them: the holder is `a`, and the two owners, in the order of their ids, `b` and `c`.
-fn three_of(started: &[Start<base::mark::Read>], act: Uuid) -> Result<[&Start<base::mark::Read>; 3], String> {
+fn three_of(started: &[Start<base::mark::Read>], act: Uuid) -> Result<[&Start<base::mark::Read>; 3], Failure> {
     let of_act: Vec<&Start<base::mark::Read>> = started.iter().filter(|start| start.tx() == act).collect();
     if of_act.len() != 3 {
-        return Err(format!("the call of {THREE} started {} units, want 3", of_act.len()));
+        return Err(Failure::unequal("the units the call of the three units started", &3, &of_act));
     }
-    let holder = of_act.iter().find(|start| start.under().name() == HOLDER).copied().ok_or_else(|| String::from("the call started no unit of the holder kind"))?;
+    let holder = of_act.iter().find(|start| start.under().name() == HOLDER).copied().ok_or_else(|| Failure::missing("unit of the holder kind", &of_act))?;
     let mut owners: Vec<&Start<base::mark::Read>> = of_act.iter().filter(|start| start.under().name() == OWNER).copied().collect();
     owners.sort_by_key(|start| start.unit());
     match owners.as_slice() {
         [b, c] => Ok([holder, b, c]),
-        other => Err(format!("the call started {} units of the owner kind, want 2", other.len())),
+        other => Err(Failure::unequal("the units of the owner kind the call started", &2, other)),
     }
 }
 
 /// The structure of the act that starts the three units: its action is realized under the operation kind it calls and its
 /// transaction under the transaction kind it names, each at version 1, and each stores its one fact of `number`, the action's 4 and the transaction's 5.
-async fn pinned(lane: &Lane, writer: &Writer, act: Uuid, number: Uuid) -> Result<(), String> {
+async fn pinned(lane: &Lane, writer: &Writer, act: Uuid, number: Uuid) -> Result<(), Failure> {
     let actions: Vec<ActionRow<base::mark::Read>> = rows(&lane.walls, writer, ActionColumn::Table).await?;
-    let action = actions.iter().find(|row| row.transaction() == act).ok_or_else(|| String::from("the act of the three units has no action"))?;
+    let action = actions.iter().find(|row| row.transaction() == act).ok_or_else(|| Failure::missing("action of the act of the three units", &act))?;
     if action.under().name() != THREE || action.under().version() != 1 {
-        return Err(format!("the action of the three units is realized under {:?}, want {THREE} at 1", action.under()));
+        return Err(Failure::unequal("what the action of the three units is realized under", &(THREE, 1), &action.under()));
     }
     let headers: Vec<Header<engine::cause::Cause, base::mark::Read>> = rows(&lane.walls, writer, TransactionColumn::Table).await?;
-    let header = headers.iter().find(|header| header.id() == act).ok_or_else(|| String::from("the act of the three units has no transaction"))?;
+    let header = headers.iter().find(|header| header.id() == act).ok_or_else(|| Failure::missing("transaction of the act of the three units", &act))?;
     if header.under().name() != STATED || header.under().version() != 1 {
-        return Err(format!("the transaction of the three units is realized under {:?}, want {STATED} at 1", header.under()));
+        return Err(Failure::unequal("what the transaction of the three units is realized under", &(STATED, 1), &header.under()));
     }
     let named = number.to_string();
     let action_facts: Vec<ActionFactRow<'static, base::mark::Read>> = rows(&lane.walls, writer, ActionFactColumn::Table).await?;
     let held = action_facts.iter().filter(|row| row.action() == action.id()).map(|row| format!("{row:?}")).collect::<Vec<String>>();
     if held.len() != 1 || !held.iter().all(|row| row.contains(&named)) {
-        return Err(format!("the action of the three units holds {held:?}, want its one fact of the number"));
+        return Err(Failure::unequal("the facts of the action of the three units, one of the number", &named, &held));
     }
     let transaction_facts: Vec<TransactionFactRow<'static, base::mark::Read>> = rows(&lane.walls, writer, TransactionFactColumn::Table).await?;
     let stated = transaction_facts.iter().filter(|row| row.transaction() == act).map(|row| format!("{row:?}")).collect::<Vec<String>>();
     if stated.len() != 1 || !stated.iter().all(|row| row.contains(&named)) {
-        return Err(format!("the transaction of the three units holds {stated:?}, want its one fact of the number"));
+        return Err(Failure::unequal("the facts of the transaction of the three units, one of the number", &named, &stated));
     }
     Ok(())
 }
 
 /// The commit each transaction, trigger, unit, node and action of the wall belongs to.
-async fn owners(lane: &Lane, writer: &Writer) -> Result<BTreeMap<Uuid, i64>, String> {
+async fn owners(lane: &Lane, writer: &Writer) -> Result<BTreeMap<Uuid, i64>, Failure> {
     let commits = numbered(lane, writer).await?;
     let mut owner = BTreeMap::new();
     let headers: Vec<Header<engine::cause::Cause, base::mark::Read>> = rows(&lane.walls, writer, TransactionColumn::Table).await?;
     for header in &headers {
-        let commit = *commits.get(&header.id()).ok_or_else(|| String::from("a transaction no block seals"))?;
+        let commit = *commits.get(&header.id()).ok_or_else(|| Failure::missing("block that seals this transaction", &header.id()))?;
         let _first = owner.insert(header.id(), commit);
         let _second = owner.insert(header.trigger(), commit);
     }
     let starts: Vec<Start<base::mark::Read>> = rows(&lane.walls, writer, StartColumn::Table).await?;
     for start in &starts {
-        let commit = *commits.get(&start.tx()).ok_or_else(|| String::from("a start of no sealed transaction"))?;
+        let commit = *commits.get(&start.tx()).ok_or_else(|| Failure::missing("sealed transaction of this start", start))?;
         let _first = owner.insert(start.unit(), commit);
     }
     let versions: Vec<NodeVersionRow<base::mark::Read>> = rows(&lane.walls, writer, NodeVersionColumn::Table).await?;
     for version in versions.iter().filter(|version| version.version() == 1) {
-        let commit = *commits.get(&version.tx()).ok_or_else(|| String::from("a node of no sealed transaction"))?;
+        let commit = *commits.get(&version.tx()).ok_or_else(|| Failure::missing("sealed transaction of this node's version", version))?;
         let _first = owner.insert(version.node(), commit);
     }
     let actions: Vec<ActionRow<base::mark::Read>> = rows(&lane.walls, writer, ActionColumn::Table).await?;
     for action in &actions {
-        let commit = *commits.get(&action.transaction()).ok_or_else(|| String::from("an action of no sealed transaction"))?;
+        let commit = *commits.get(&action.transaction()).ok_or_else(|| Failure::missing("sealed transaction of this action", action))?;
         let _first = owner.insert(action.id(), commit);
     }
     let nodes: Vec<NodeHeader<base::mark::Read>> = rows(&lane.walls, writer, NodeColumn::Table).await?;
     if nodes.iter().any(|node| !owner.contains_key(&node.id())) {
-        return Err(String::from("a node with no first version"));
+        return Err(Failure::missing("first version of every node", &nodes));
     }
     Ok(owner)
 }
 
 impl Scene {
     /// The wall's verification against nothing published.
-    pub(crate) async fn verify(&self) -> Result<Report<engine::refusal::Refusal>, String> {
-        self.lane.walls.verify(&self.writer, &Publication::Nothing).await.map_err(shown)
+    pub(crate) async fn verify(&self) -> Result<Report<engine::refusal::Refusal>, Failure> {
+        Ok(self.lane.walls.verify(&self.writer, &Publication::Nothing).await?)
     }
 
     /// The commits the ids a row names belong to: where a finding on the row is to be.

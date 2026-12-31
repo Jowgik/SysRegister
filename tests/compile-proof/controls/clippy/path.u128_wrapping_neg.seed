@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u128::wrapping_neg
+pub fn f(x: u128) {
+    let _value = x.wrapping_neg();
+}

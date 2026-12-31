@@ -18,6 +18,6 @@ impl Seat {
 
     /// The wall's first agent, which the keeper and the developer's keys sign as.
     pub(super) const fn agent(&self) -> Uuid {
-        self.ids.named(KeyNamed::Agent)
+        self.ids.named(&KeyNamed::Agent)
     }
 }

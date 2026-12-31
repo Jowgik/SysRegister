@@ -40,6 +40,10 @@ pub enum Refusal {
     FactValueRepeated,
     /// A unit lacks the state fact its kind requires.
     StateMissing,
+    /// A fact the kind marks fixed is changed or taken back after its first assertion.
+    FactFixed,
+    /// A state the kind marks final has an outgoing step, or a later kind version adds one.
+    FinalStateReopened,
     /// A kind names a step twice.
     StepRepeated,
     /// A step starts from a state the kind does not name.
@@ -62,6 +66,10 @@ pub enum Refusal {
     MemberCountWrong,
     /// A nested node pair breaks its direction: the special member is not alone beside the inner node in the outer one.
     NestingBroken,
+    /// A nested membership kind names as its inner node's kind no membership kind the wall holds: it is refused where it is declared
+    /// or moved to (design.md section 3, "the rest in a node nested inside it"; founder, 2026-12-21: "do it", a new refusal code for
+    /// an undeclared inner kind).
+    InnerKindNotDeclared,
     /// Two members of a kind with pair uniqueness are in two nodes together.
     PairRepeated,
     /// A count whose lower bound is above its upper bound.
@@ -93,9 +101,13 @@ pub enum Refusal {
     ValueNotDeclared,
     /// A stored fact of a kind carries a mark that is neither sensitive nor not sensitive.
     MarkUnknown,
+    /// A fact of a kind a caller sent carries a mark that is neither sensitive nor not sensitive.
+    SentMarkUnknown,
     /// A stored comparison, or a table it names, is no comparison or table of the closed set a unique fact names (design.md 4.3,
     /// founder-rulings.md, 2026-11-29, "B").
     ComparisonUnknown,
+    /// A unique key names no fact: every key holds at least one attribute in order.
+    UniqueKeyEmpty,
     /// An operation kind names a parameter twice.
     ParameterRepeated,
     /// A step names a parameter the operation does not declare.
@@ -124,8 +136,8 @@ pub enum Refusal {
     GuardNotTimed,
     /// A stored kind carries an access that is neither open nor closed (design.md 4.4).
     AccessUnknown,
-    /// An operation kind's step names a unit that no step before it makes and no unit parameter names, a State, Retract or Leave step
-    /// names a unit that is no unit parameter, or a Leave names a node no earlier step begins under that name.
+    /// An operation kind's step names a unit that no step before it makes and no unit parameter or unit field of its list names, or a
+    /// Leave names a node no earlier step begins under that name.
     UnitUnknown,
     /// Two steps of an operation kind make a unit under one name, a step makes a unit under the name of a unit parameter, or two steps
     /// begin a node under one name.
@@ -143,68 +155,98 @@ pub enum Refusal {
     MemberKindNotDeclared,
     /// A kind declares one link field twice (founder-rulings.md#place, 2026-12-01).
     LinkRepeated,
+    /// A step of an operation kind calls an operation kind the wall does not hold (ADR 0018).
+    CalledNotHeld,
+    /// The calls of an operation kind come back to a kind they passed (ADR 0018: "A cycle and a depth over the declared limit are
+    /// refused at declaration with their own codes").
+    CallCycle,
+    /// The calls of an operation kind go deeper than `operations::chain::DEPTH` (ADR 0018).
+    CallDepthOver,
+    /// A step reads an optional parameter, or names a unit or node made under its guard, and is not guarded by it (ADR 0018).
+    OptionalOutsideGuard,
+    /// An item of a list argument is not one value of its type for each field of the list and no other (ADR 0018).
+    ItemTypeWrong,
+    /// A guard names a parameter that is not optional: every call gives it, so its presence says nothing (ADR 0018).
+    GuardNotOptional,
+    /// An `each` repeats over a parameter that is no list (ADR 0018).
+    EachNotOverList,
+    /// A list parameter declares no field (ADR 0018).
+    ListWithoutField,
 }
 
 base::coded! {
     Refusal passes [Unit = 1, Record = 2, Action = 3, Operator = 4, Transaction = 5]
-    BodyMalformed = "JG1200",
-    ClassUnknown = "JG1201",
-    ClassMismatch = "JG1202",
-    VersionGap = "JG1203",
-    AttributeRepeated = "JG1204",
-    AttributeNotInKind = "JG1205",
-    BusinessDateRepeated = "JG1455",
-    FactValueRepeated = "JG1213",
-    StateMissing = "JG1206",
-    StepRepeated = "JG1207",
-    StateUnknown = "JG1208",
-    StartStateWrong = "JG1209",
-    TransitionRefused = "JG1210",
-    MeasureRepeated = "JG1211",
-    MeasureNotInKind = "JG1212",
-    DesignInconsistent = "JG1214",
-    NodeSizeWrong = "JG1216",
-    MemberDegreeWrong = "JG1217",
-    MemberCountWrong = "JG1218",
-    NestingBroken = "JG1219",
-    PairRepeated = "JG1233",
-    CountImpossible = "JG1240",
-    RuleMissing = "JG1241",
-    RuleRepeated = "JG1242",
-    StateRepeated = "JG1243",
-    StatesNone = "JG1244",
-    MemberRepeated = "JG1245",
-    MemberAbsent = "JG1246",
-    NodeUnknown = "JG1247",
-    NodeDuplicated = "JG1248",
-    ModKindWrong = "JG1249",
-    RuleOutsideNode = "JG1290",
-    Unsatisfiable = "JG1235",
-    ValueNotDeclared = "JG1236",
-    MarkUnknown = "JG1237",
-    ComparisonUnknown = "JG1350",
-    ParameterRepeated = "JG1220",
-    ParameterUnknown = "JG1221",
-    ParameterUnused = "JG1222",
-    ExpansionEmpty = "JG1223",
-    StepNotAPrimitive = "JG1224",
-    GrantNotInExpansion = "JG1225",
-    ArgumentMissing = "JG1226",
-    ArgumentUnknown = "JG1227",
-    ArgumentTypeWrong = "JG1228",
-    TransactionEmpty = "JG1229",
+    BodyMalformed = base::Code::UnitBodyMalformed,
+    ClassUnknown = base::Code::ClassUnknown,
+    ClassMismatch = base::Code::ClassMismatch,
+    VersionGap = base::Code::VersionGap,
+    AttributeRepeated = base::Code::AttributeRepeated,
+    AttributeNotInKind = base::Code::AttributeNotInKind,
+    BusinessDateRepeated = base::Code::BusinessDateRepeated,
+    FactValueRepeated = base::Code::FactValueRepeated,
+    StateMissing = base::Code::StateMissing,
+    FactFixed = base::Code::FactFixed,
+    FinalStateReopened = base::Code::FinalStateReopened,
+    StepRepeated = base::Code::StepRepeated,
+    StateUnknown = base::Code::StateUnknown,
+    StartStateWrong = base::Code::StartStateWrong,
+    TransitionRefused = base::Code::TransitionRefused,
+    MeasureRepeated = base::Code::MeasureRepeated,
+    MeasureNotInKind = base::Code::MeasureNotInKind,
+    DesignInconsistent = base::Code::DesignInconsistent,
+    NodeSizeWrong = base::Code::NodeSizeWrong,
+    MemberDegreeWrong = base::Code::MemberDegreeWrong,
+    MemberCountWrong = base::Code::MemberCountWrong,
+    NestingBroken = base::Code::NestingBroken,
+    InnerKindNotDeclared = base::Code::InnerKindNotDeclared,
+    PairRepeated = base::Code::PairRepeated,
+    CountImpossible = base::Code::CountImpossible,
+    RuleMissing = base::Code::RuleMissing,
+    RuleRepeated = base::Code::RuleRepeated,
+    StateRepeated = base::Code::StateRepeated,
+    StatesNone = base::Code::StatesNone,
+    MemberRepeated = base::Code::MemberRepeated,
+    MemberAbsent = base::Code::MemberAbsent,
+    NodeUnknown = base::Code::UnitNodeUnknown,
+    NodeDuplicated = base::Code::NodeDuplicated,
+    ModKindWrong = base::Code::ModKindWrong,
+    RuleOutsideNode = base::Code::RuleOutsideNode,
+    Unsatisfiable = base::Code::Unsatisfiable,
+    ValueNotDeclared = base::Code::ValueNotDeclared,
+    MarkUnknown = base::Code::MarkUnknown,
+    SentMarkUnknown = base::Code::SentMarkUnknown,
+    ComparisonUnknown = base::Code::UnitComparisonUnknown,
+    UniqueKeyEmpty = base::Code::UniqueKeyEmpty,
+    ParameterRepeated = base::Code::ParameterRepeated,
+    ParameterUnknown = base::Code::ParameterUnknown,
+    ParameterUnused = base::Code::ParameterUnused,
+    ExpansionEmpty = base::Code::ExpansionEmpty,
+    StepNotAPrimitive = base::Code::StepNotAPrimitive,
+    GrantNotInExpansion = base::Code::GrantNotInExpansion,
+    ArgumentMissing = base::Code::ArgumentMissing,
+    ArgumentUnknown = base::Code::ArgumentUnknown,
+    ArgumentTypeWrong = base::Code::ArgumentTypeWrong,
+    TransactionEmpty = base::Code::TransactionEmpty,
     // JG1230, a transaction with no reason, is retired: the transaction atom's ReasonBlank (transaction::stated_reason) is that refusal.
-    EffectNotAllowed = "JG1231",
-    EffectsNone = "JG1232",
-    GuardNotTimed = "JG1238",
-    AccessUnknown = "JG1268",
-    UnitUnknown = "JG1281",
-    UnitRepeated = "JG1282",
-    AmountNotAnAmount = "JG1283",
-    StepStatesNothing = "JG1286",
-    JoinHoldsNoState = "JG1293",
-    MemberKindNotDeclared = "JG1348",
-    LinkRepeated = "JG1351",
+    EffectNotAllowed = base::Code::EffectNotAllowed,
+    EffectsNone = base::Code::EffectsNone,
+    GuardNotTimed = base::Code::GuardNotTimed,
+    AccessUnknown = base::Code::AccessUnknown,
+    UnitUnknown = base::Code::UnitUnitUnknown,
+    UnitRepeated = base::Code::UnitRepeated,
+    AmountNotAnAmount = base::Code::AmountNotAnAmount,
+    StepStatesNothing = base::Code::StepStatesNothing,
+    JoinHoldsNoState = base::Code::JoinHoldsNoState,
+    MemberKindNotDeclared = base::Code::MemberKindNotDeclared,
+    LinkRepeated = base::Code::LinkRepeated,
+    CalledNotHeld = base::Code::CalledNotHeld,
+    CallCycle = base::Code::CallCycle,
+    CallDepthOver = base::Code::CallDepthOver,
+    OptionalOutsideGuard = base::Code::OptionalOutsideGuard,
+    ItemTypeWrong = base::Code::ItemTypeWrong,
+    GuardNotOptional = base::Code::GuardNotOptional,
+    EachNotOverList = base::Code::EachNotOverList,
+    ListWithoutField = base::Code::ListWithoutField,
 }
 
 impl Refusal {
@@ -212,7 +254,11 @@ impl Refusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Record(_) | Self::Action(_) | Self::Operator(_) | Self::Transaction(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Record(passed) => passed.words(),
+            Self::Action(passed) => passed.words(),
+            Self::Operator(passed) => passed.words(),
+            Self::Transaction(passed) => passed.words(),
             Self::BodyMalformed => Said::Own(Words::new("The kind's body is cut short, has extra bytes, or has counts that do not match what follows.", "Send the kind body whole, with each list and count matching the body.")),
             Self::ClassUnknown => Said::Own(Words::new("A stored class number names no kind class.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::ClassMismatch => Said::Own(Words::new("The stored body is for another kind class than the one read.", "Send a body of the kind class named.")),
@@ -222,6 +268,8 @@ impl Refusal {
             Self::BusinessDateRepeated => Said::Own(Words::new("A kind marks more than one business date.", "Mark one business date at most.")),
             Self::FactValueRepeated => Said::Own(Words::new("Another unit of this kind already holds this value of a unique attribute.", "Choose another value for the attribute.")),
             Self::StateMissing => Said::Own(Words::new("A unit lacks the state attribute its kind requires.", "State the unit's state with the attribute the kind names.")),
+            Self::FactFixed => Said::Own(Words::new("A fact this kind marks fixed is changed or taken back after its first assertion.", "Leave the fact as first asserted; change the kind if it may change.")),
+            Self::FinalStateReopened => Said::Own(Words::new("A state this kind marks final has an outgoing step, or a later version adds one.", "Remove the outgoing step from the final state, or renew the kind under another name.")),
             Self::StepRepeated => Said::Own(Words::new("A kind names one step twice.", "Give each step its own name.")),
             Self::StateUnknown => Said::Own(Words::new("A step starts from a state the kind does not name.", "Name a state the kind declares.")),
             Self::StartStateWrong => Said::Own(Words::new("A unit starts in a state that is not its kind's first state.", "Start the unit in the kind's first state.")),
@@ -233,6 +281,7 @@ impl Refusal {
             Self::MemberDegreeWrong => Said::Own(Words::new("A member is not in the exact number of nodes its kind's count requires.", "Join or leave nodes until the member is in the count.")),
             Self::MemberCountWrong => Said::Own(Words::new("The members held are not as many as the kind's design requires.", "Check the node's member count against the kind's count rule.")),
             Self::NestingBroken => Said::Own(Words::new("A nested pair of nodes breaks its direction: the special member must sit alone beside the inner node in the outer one.", "Nest the nodes as the kind declares.")),
+            Self::InnerKindNotDeclared => Said::Own(Words::new("A nested membership kind names as its inner node's kind no membership kind the wall holds.", "Declare the inner membership kind on the wall first, then the nested kind that names it.")),
             Self::PairRepeated => Said::Own(Words::new("Two members of a kind with pair uniqueness sit together in two nodes.", "Join the pair to one node only.")),
             Self::CountImpossible => Said::Own(Words::new("A count rule has a lower bound above its upper bound.", "Raise the upper bound or lower the lower bound.")),
             Self::RuleMissing => Said::Own(Words::new("A membership kind has no count rule for a node state and member state pair.", "Give a count rule for every pair of node and member states.")),
@@ -248,7 +297,9 @@ impl Refusal {
             Self::Unsatisfiable => Said::Own(Words::new("A kind could not be realized: its description is larger than one act holds, or its parts cannot all hold together.", "Split the kind or loosen its parts so one act can realize it.")),
             Self::ValueNotDeclared => Said::Own(Words::new("Value is moved on a unit whose kind declares no measures.", "Move value only on a unit whose kind declares measures.")),
             Self::MarkUnknown => Said::Own(Words::new("A stored fact of a kind carries a mark that is neither sensitive nor not sensitive.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::SentMarkUnknown => Said::Own(Words::new("A fact of the kind sent carries a mark that is neither sensitive nor not sensitive.", "Send 1 for a sensitive fact or 2 for one that is not.")),
             Self::ComparisonUnknown => Said::Own(Words::new("A unique attribute names a comparison the closed set does not have.", "Use exact or ignoring_case.")),
+            Self::UniqueKeyEmpty => Said::Own(Words::new("A unique key names no fact.", "Name at least one attribute of the kind in the key.")),
             Self::ParameterRepeated => Said::Own(Words::new("An operation kind names one parameter twice.", "Give each parameter its own name.")),
             Self::ParameterUnknown => Said::Own(Words::new("A step names a parameter the operation does not declare.", "Name a parameter the operation declares.")),
             Self::ParameterUnused => Said::Own(Words::new("An operation declares a parameter that no step uses.", "Use the parameter in a step or remove it.")),
@@ -263,13 +314,21 @@ impl Refusal {
             Self::EffectsNone => Said::Own(Words::new("A transaction kind allows no effect.", "Allow at least one effect in the transaction kind.")),
             Self::GuardNotTimed => Said::Own(Words::new("A time guard of an operation kind names no act time on either side.", "Compare against the act's time on one side of the guard.")),
             Self::AccessUnknown => Said::Own(Words::new("A stored kind carries an access that is neither open nor closed.", "Use open or closed access.")),
-            Self::UnitUnknown => Said::Own(Words::new("An operation step names a unit that no earlier step makes and no unit parameter names, or leaves a unit that is not a unit parameter or node named earlier.", "Name a unit made earlier, a unit parameter, or a node an earlier step began.")),
+            Self::UnitUnknown => Said::Own(Words::new("An operation step names a unit that no earlier step makes and no unit parameter or unit field of its list names, or leaves a node that no earlier step begins.", "Name a unit an earlier step makes, a unit parameter or a unit field of the list; to leave a node, name one an earlier step begins.")),
             Self::UnitRepeated => Said::Own(Words::new("Two steps make a unit under one name, a step uses a unit parameter's name, or two steps begin a node under one name.", "Give each unit and node one name, different from the parameter names.")),
             Self::AmountNotAnAmount => Said::Own(Words::new("A path takes its amount from a parameter that is not of type Amount.", "Use an Amount parameter for the path's amount.")),
             Self::StepStatesNothing => Said::Own(Words::new("A State or Retract step names no fact.", "Name the fact the step changes.")),
             Self::JoinHoldsNoState => Said::Own(Words::new("A Join step states no fact, so the node it begins has no state.", "State the node's state in the Join step.")),
             Self::MemberKindNotDeclared => Said::Own(Words::new("A unit joins a node whose kind does not declare the unit's kind as a member.", "Join a node kind that declares the unit's kind among its member kinds.")),
             Self::LinkRepeated => Said::Own(Words::new("A kind declares one link field twice.", "Declare each link field once.")),
+            Self::CalledNotHeld => Said::Own(Words::new("An operation step calls an operation kind the organization does not hold.", "Declare the called operation kind first, then the kind that calls it.")),
+            Self::CallCycle => Said::Own(Words::new("The calls of an operation kind come back to a kind they already passed.", "Remove the call that closes the cycle.")),
+            Self::CallDepthOver => Said::Own(Words::new("The calls of an operation kind go more than 8 deep.", "Call the deeper operations from a kind nearer the top.")),
+            Self::OptionalOutsideGuard => Said::Own(Words::new("An operation step reads an optional parameter, or names a unit or node made under its guard, without being guarded by it.", "Guard the step by the optional parameter.")),
+            Self::ItemTypeWrong => Said::Own(Words::new("An item of a list argument lacks a field, gives one the list does not declare or gives one twice, or gives a field another type.", "Give each item one value of the declared type for each field of the list.")),
+            Self::GuardNotOptional => Said::Own(Words::new("A step is guarded by a parameter that is not optional.", "Name an optional parameter in the guard, or remove the guard.")),
+            Self::EachNotOverList => Said::Own(Words::new("A repeated step repeats over a parameter that is not a list.", "Repeat over a list parameter.")),
+            Self::ListWithoutField => Said::Own(Words::new("A list parameter declares no field for its items.", "Declare at least one field for the list's items.")),
         }
     }
 }
@@ -344,5 +403,14 @@ impl From<TransactionRefusal> for Refusal {
 impl From<OperatorRefusal> for Refusal {
     fn from(passed: OperatorRefusal) -> Self {
         Self::Operator(passed)
+    }
+}
+
+/// The tests inside this crate read their own build of it, whose refusal `support` does not know: its code is named here, so they pass
+/// it up into the one test failure as every other test does.
+#[cfg(test)]
+impl support::row::Coded for Refusal {
+    fn code(&self) -> &'static str {
+        Self::code(self)
     }
 }

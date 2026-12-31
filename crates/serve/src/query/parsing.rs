@@ -12,7 +12,7 @@ pub(crate) const QUERY: &str = "query";
 /// The kind's name and the query's text of a query of the units route: `kind={name}&query={json}`, each percent-decoded.
 fn split(text: &str) -> Result<(String, String), Refusal> {
     let (first, second) = text.split_once('&').ok_or(Refusal::KindUnnamed)?;
-    let kind = first.strip_prefix(contract::wire::KIND).and_then(|rest| rest.strip_prefix('=')).ok_or(Refusal::KindUnnamed)?;
+    let kind = first.strip_prefix(wire::KIND).and_then(|rest| rest.strip_prefix('=')).ok_or(Refusal::KindUnnamed)?;
     let query = second.strip_prefix(QUERY).and_then(|rest| rest.strip_prefix('=')).ok_or(Refusal::KindUnnamed)?;
     Ok((wire::unescaped(kind)?, wire::unescaped(query)?))
 }

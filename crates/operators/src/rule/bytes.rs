@@ -14,7 +14,7 @@ use base::codec::{Part, Put, Take};
 use base::fact::FactType;
 
 /// A filter as a rule's bytes hold it: its two conditions, the kind then the state, each its case's number and, for `Only`, the
-/// name it takes.
+/// name it takes, or, for `OneOf`, how many names it takes and each of them in their order.
 impl Part for Filter {
     type Refusal = Refusal;
 
@@ -23,22 +23,53 @@ impl Part for Filter {
             put.number(condition.number());
             match condition {
                 Condition::Only { 0: name, .. } => put.text(name),
+                Condition::OneOf { 0: names, .. } => {
+                    put.count(names.len());
+                    for name in names {
+                        put.text(name);
+                    }
+                }
                 Condition::Any => {}
             }
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let mut filter = Self::all();
-        match ConditionCase::from_number(take.number()?)? {
+        match ConditionCase::taken::<T>(take.number()?)? {
             ConditionCase::Only => filter = filter.of_kind(take.text()?)?,
+            // No door makes a condition of several kinds.
+            ConditionCase::OneOf => return Err(T::named(Refusal::ConditionUnknown, Refusal::SentConditionUnknown)),
             ConditionCase::Any => {}
         }
-        match ConditionCase::from_number(take.number()?)? {
+        match ConditionCase::taken::<T>(take.number()?)? {
             ConditionCase::Only => filter = filter.in_state(take.text()?)?,
+            ConditionCase::OneOf => filter = filter.in_states_taken(take)?,
             ConditionCase::Any => {}
         }
         Ok(filter)
+    }
+}
+
+impl Filter {
+    /// The filter in one of the several states the front of `take` names: their count, then each name, as `put` wrote them.
+    ///
+    /// # Errors
+    /// `Unit` with the source's refusal of a malformed body for names that are not two or more, each once and in their order: `put`
+    /// writes no other, so bytes that read back give the bytes they were read from. The refusals of `Filter::in_states`.
+    fn in_states_taken<'a, T: Take<'a>>(self, take: &mut T) -> Result<Self, Refusal> {
+        let count = take.count()?;
+        let first = take.text()?;
+        let mut others: Vec<&str> = Vec::new();
+        for _each in 1..count {
+            others.push(take.text()?);
+        }
+        let filter = self.in_states(first, &others)?;
+        let as_written = match filter.state() {
+            Condition::OneOf(names) => names.iter().map(String::as_str).eq(std::iter::once(first).chain(others)),
+            Condition::Any | Condition::Only(_) => false,
+        };
+        if as_written { Ok(filter) } else { Err(Refusal::Unit(T::malformed())) }
     }
 }
 
@@ -87,36 +118,36 @@ impl Part for Operand {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
-        match OperandCase::from_number(take.number()?)? {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
+        match OperandCase::taken::<T>(take.number()?)? {
             OperandCase::Fact => Ok(Self::Fact {
-                holder: Holder::from_number(take.number()?)?,
+                holder: Holder::taken::<T>(take.number()?)?,
                 attribute: take.id()?,
                 fact_type: FactType::from_number(take.number()?)?,
             }),
-            OperandCase::Identity => Ok(Self::Identity(Holder::from_number(take.number()?)?)),
+            OperandCase::Identity => Ok(Self::Identity(Holder::taken::<T>(take.number()?)?)),
             OperandCase::ActTime => Ok(Self::ActTime),
             OperandCase::Constant => Ok(Self::Constant(Value::take(take)?)),
             OperandCase::Span => Ok(Self::Span {
-                holder: Holder::from_number(take.number()?)?,
+                holder: Holder::taken::<T>(take.number()?)?,
                 start: take.id()?,
                 end: take.id()?,
-                span: SpanType::from_number(take.number()?)?,
+                span: SpanType::taken::<T>(take.number()?)?,
             }),
             OperandCase::Bounds => Ok(Self::Bounds { low: Value::take(take)?, high: Value::take(take)? }),
             OperandCase::Count => Ok(Self::Count(Filter::take(take)?)),
             OperandCase::Fold => Ok(Self::Fold {
-                function: Fold::from_number(take.number()?)?,
+                function: Fold::taken::<T>(take.number()?)?,
                 attribute: take.id()?,
                 fact_type: FactType::from_number(take.number()?)?,
                 filter: Filter::take(take)?,
             }),
-            OperandCase::Present => Ok(Self::Present { holder: Holder::from_number(take.number()?)?, attribute: take.id()? }),
+            OperandCase::Present => Ok(Self::Present { holder: Holder::taken::<T>(take.number()?)?, attribute: take.id()? }),
             OperandCase::Check => Ok(Self::checking(Rule::take(take)?)),
             OperandCase::Stated => Ok(Self::Stated(take.id()?)),
             OperandCase::ActAgent => Ok(Self::ActAgent),
-            OperandCase::AgentOfEarlier => Ok(Self::AgentOfEarlier { holder: Holder::from_number(take.number()?)?, attribute: take.id()? }),
-            OperandCase::Holding => Ok(Self::Holding { holder: Holder::from_number(take.number()?)?, measure: take.id()? }),
+            OperandCase::AgentOfEarlier => Ok(Self::AgentOfEarlier { holder: Holder::taken::<T>(take.number()?)?, attribute: take.id()? }),
+            OperandCase::Holding => Ok(Self::Holding { holder: Holder::taken::<T>(take.number()?)?, measure: take.id()? }),
         }
     }
 }
@@ -132,9 +163,9 @@ impl Part for Rule {
         self.right().put(put);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let left = Operand::take(take)?;
-        let operator = Operator::from_number(take.number()?)?;
+        let operator = Operator::taken::<T>(take.number()?)?;
         let right = Operand::take(take)?;
         Self::declared(left, operator, right)
     }

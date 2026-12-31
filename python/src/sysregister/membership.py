@@ -8,18 +8,17 @@ node begun, a join and a leave, and reads a node's current members by the name o
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 
+from ._transport import driven
 from .body import empty_body, print_body
 from .claim import Signer
-from .client import Applied, Front
+from .client import Applied, Front, FrontCalls
 from .command import Operation
 from .definitions import DefinitionsUnreadable
 from .exactjson import parse_exact
-from .ids import Id, parse_id
+from .ids import Id
 from .names import attribute_of
-from .wire import NODE_MEMBERS, PROOF_HEADER, Asked, proof_body, read_hash
 
 
 @dataclass(frozen=True)
@@ -89,25 +88,50 @@ def leave_body(reason: str, member: Id, node: Id) -> dict[str, object]:
     return body
 
 
+class MembershipCalls:
+    """The calls of a node over the front's: a node begun, a join or a leave written, and a node's members read."""
+
+    def __init__(self, front: FrontCalls) -> None:
+        self._front = front
+
+    async def begin_node(self, signer: Signer, body: dict[str, object], idempotency_key: str | None = None) -> Applied:
+        """Begins a node: one act, the operation join."""
+        return await self._front.act_text(signer, print_body(body), Operation.JOIN, idempotency_key)
+
+    async def write_link(self, signer: Signer, body: dict[str, object], operation: Operation, idempotency_key: str | None = None) -> Applied:
+        """A join or a leave: one act of `operation`, join or leave."""
+        return await self._front.act_text(signer, print_body(body), operation, idempotency_key)
+
+    async def current_members(self, signer: Signer, node: Id) -> list[Id]:
+        """The units that are members of `node` now, from the node's rows (`GET /v1/walls/{wall}/nodes/{node}/members`)."""
+        read = await self._front.node_members(signer, node)
+        return [each.member for each in read.members if each.current]
+
+    async def members_by_kind(self, signer: Signer, node: Id, kinds: list[str]) -> dict[str, list[Id]]:
+        """The current members of `node` named by the kind of each: the kinds asked, each with its units that are in the node."""
+        current = set(await self.current_members(signer, node))
+        found: dict[str, list[Id]] = {}
+        for kind in kinds:
+            units = await self._front.units_of(signer, kind)
+            found[kind] = [each.unit for each in units.units if each.unit in current]
+        return found
+
+
 def begin_node(front: Front, signer: Signer, body: dict[str, object], idempotency_key: str | None = None) -> Applied:
-    """Begins a node: one act, the operation join."""
-    return front.act_text(signer, print_body(body), Operation.JOIN, idempotency_key)
+    """`MembershipCalls.begin_node` on the blocking client."""
+    return driven(MembershipCalls(front._calls).begin_node(signer, body, idempotency_key))
 
 
 def write_link(front: Front, signer: Signer, body: dict[str, object], operation: Operation, idempotency_key: str | None = None) -> Applied:
-    """A join or a leave: one act of `operation`, join or leave."""
-    return front.act_text(signer, print_body(body), operation, idempotency_key)
+    """`MembershipCalls.write_link` on the blocking client."""
+    return driven(MembershipCalls(front._calls).write_link(signer, body, operation, idempotency_key))
 
 
 def current_members(front: Front, signer: Signer, node: Id) -> list[Id]:
-    """The units that are members of `node` now, from the node's rows (`GET /v1/walls/{wall}/nodes/{node}/members`)."""
-    wall = signer.place.organization
-    header = json.dumps(proof_body(signer.proof(read_hash(Asked.MEMBERS, node))))
-    fields = front._answered(NODE_MEMBERS, front.path_of(NODE_MEMBERS, {"wall": wall, "node": node}), {PROOF_HEADER: header}, None)
-    return [parse_id(each.text("member")) for each in fields.entries("members") if each.boolean("current")]
+    """`MembershipCalls.current_members` on the blocking client."""
+    return driven(MembershipCalls(front._calls).current_members(signer, node))
 
 
 def members_by_kind(front: Front, signer: Signer, node: Id, kinds: list[str]) -> dict[str, list[Id]]:
-    """The current members of `node` named by the kind of each: the kinds asked, each with its units that are in the node."""
-    current = set(current_members(front, signer, node))
-    return {kind: [each.unit for each in front.units_of(signer, kind).units if each.unit in current] for kind in kinds}
+    """`MembershipCalls.members_by_kind` on the blocking client."""
+    return driven(MembershipCalls(front._calls).members_by_kind(signer, node, kinds))

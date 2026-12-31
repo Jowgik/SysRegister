@@ -2,6 +2,7 @@
 
 use super::answers::Answers;
 use super::carried_build::CarriedBuild;
+use super::checked::Checked;
 use super::realized::Realized;
 use super::resent::Resent;
 use crate::ops::CheckAnswer;
@@ -9,8 +10,6 @@ use crate::{Front, Opened};
 use base::id::{self, Uuid};
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
-use engine::kind_rules::kinds::HeldKind;
-use engine::kind_rules::row::Declaration;
 use engine::read::Read;
 use engine::recorded::{Entry, Record};
 use record::start::Start;
@@ -40,7 +39,7 @@ impl Front {
                     }
                     Outcome::Refused(_cause) => refused.push(header.id()),
                 },
-                Entry::Repeat(row, _cause) => repeats.push(row.trigger()),
+                Entry::Repeat(row, _cause, _history) => repeats.push(row.trigger()),
             }
         }
         let facts: Vec<action::fact::Row<'static, Marked>> = walls.select(&opened.writer, &Read::<action::fact::Row<'static, Marked>>::of()?).await?;
@@ -62,36 +61,14 @@ impl Front {
             triggers: triggers.iter().filter(|row| applied.contains(&row.transaction())).map(|row| row.under().clone()).collect(),
         };
         let built = Self::carried_build(opened, &facts, &actions)?;
-        let (contract_passed, contract_words, held) = match built {
+        let (contract, held) = match built {
             CarriedBuild::Built(rows, kinds) => {
                 let count = rows.len();
-                (true, format!("The contract builds for {count} carried kind version(s)."), Some((rows, kinds)))
+                (Checked::Passed(format!("The contract builds for {count} carried kind version(s).")), Some((rows, kinds)))
             }
-            CarriedBuild::Refused(words) => (false, words, None),
+            CarriedBuild::Refused(words) => (Checked::Failed(words), None),
         };
-        let used = match &held {
-            Some((rows, kinds)) => {
-                let names: BTreeSet<&str> = rows.iter().map(Declaration::<Marked>::name).collect();
-                let mut listed = Vec::new();
-                for name in names {
-                    if let Some(one) = kinds.in_force(name) && one.version() == version {
-                        listed.push(realized.used(one));
-                    }
-                }
-                listed
-            }
-            None => Vec::new(),
-        };
-        let kinds_passed = !used.is_empty() && used.iter().all(|kind| kind.used);
-        let kinds_words = if used.is_empty() {
-            format!("The wall holds no kind at version {version}, so no kind could be measured.")
-        } else if kinds_passed {
-            format!("Every kind at version {version} had a unit started and every operation was called.")
-        } else {
-            let unused: Vec<&str> = used.iter().filter(|kind| !kind.used).map(|kind| kind.name.as_str()).collect();
-            let named = unused.join(", ");
-            format!("Kinds not used at version {version}: {named}.")
-        };
+        let every_kind = realized.kinds_measured(held.as_ref(), version);
         let resent = Resent::latest(&record)?;
         let answers = match &resent {
             Some(one) => {
@@ -102,7 +79,7 @@ impl Front {
             None => None,
         };
         let replay_record = Record::read(walls, &opened.writer).await?;
-        let (twice_passed, twice_words) = Resent::measured(resent.as_ref(), answers.as_ref(), &replay_record);
+        let twice = Resent::measured(resent.as_ref(), answers.as_ref(), &replay_record);
         let replay = id::issue();
         let url = crate::replay_url(&self.sandbox_url, replay)?;
         crate::Replica::Made.at(url.clone()).await?;
@@ -110,32 +87,21 @@ impl Front {
         let gone = crate::Replica::Gone.at(url).await;
         gone?;
         let (acts, findings) = checked?;
-        let moves_passed = findings.is_empty();
-        let moves_words = if moves_passed {
-            format!("The {acts} stored act(s) replay on a fresh sandbox wall with no difference.")
+        let replays = if findings.is_empty() {
+            Checked::Passed(format!("The {acts} stored act(s) replay on a fresh sandbox wall with no difference."))
         } else {
             let count = findings.len();
-            format!("Replay found {count} difference(s).")
+            Checked::Failed(format!("Replay found {count} difference(s)."))
         };
-        let refusal_passed = !refused.is_empty() && repeats.is_empty();
-        let refusal_words = if refusal_passed {
+        let answered_once = if refused.is_empty() {
+            Checked::Failed(String::from("No refusal was recorded, so this check did not hold."))
+        } else if repeats.is_empty() {
             let count = refused.len();
-            format!("{count} refusal(s) were answered and no refusal was repeated.")
-        } else if refused.is_empty() {
-            String::from("No refusal was recorded, so this check did not hold.")
+            Checked::Passed(format!("{count} refusal(s) were answered and no refusal was repeated."))
         } else {
             let count = repeats.len();
-            format!("{count} repeated refusal(s) were recorded.")
+            Checked::Failed(format!("{count} repeated refusal(s) were recorded."))
         };
-        let (suite_passed, suite_words) = Self::suite_measured(suite_exit);
-        let text = |passed: bool| String::from(if passed { "passed" } else { "failed" });
-        Ok(vec![
-            CheckAnswer { number: 1, outcome: text(moves_passed), words: moves_words },
-            CheckAnswer { number: 2, outcome: text(contract_passed), words: contract_words },
-            CheckAnswer { number: 3, outcome: text(kinds_passed), words: kinds_words },
-            CheckAnswer { number: 4, outcome: text(twice_passed), words: twice_words },
-            CheckAnswer { number: 5, outcome: text(refusal_passed), words: refusal_words },
-            CheckAnswer { number: 6, outcome: text(suite_passed), words: suite_words },
-        ])
+        Ok(vec![replays.answer(1), contract.answer(2), every_kind.answer(3), twice.answer(4), answered_once.answer(5), Self::suite_measured(suite_exit).answer(6)])
     }
 }

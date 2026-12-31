@@ -330,3 +330,14 @@ def test_a_texts_allowed_values_are_part_of_its_declaration_in_the_engines_order
     assert stored(text_declaration(("a",))) != stored(text_declaration(None))
     tail = stored(text_declaration(("é", "a")))[-(8 + 8 + (8 + 1) + (8 + 2)) :]
     assert tail == struct.pack(">QQQ", 2, 2, 1) + b"a" + struct.pack(">Q", 2) + "é".encode("utf-8")
+
+
+def test_a_fact_declaration_states_its_name_in_the_hash_the_stored_bytes_and_the_declaring_case() -> None:
+    from sysregister.declaration import declaration_case
+
+    unnamed = text_declaration(None)
+    named = FactDeclaration(unnamed.attribute, unnamed.limits, unnamed.need, "status")
+    assert [vars(each) for each in declaration_fields(named)] != [vars(each) for each in declaration_fields(unnamed)]
+    assert declaration_case(named) == 4 and declaration_case(unnamed) == 1
+    assert vars(declaration_fields(named)[-1]) == {"text": "status"}
+    assert stored(named)[-(8 + len("status")) :] == struct.pack(">Q", len("status")) + b"status"

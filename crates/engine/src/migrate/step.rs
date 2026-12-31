@@ -2,6 +2,7 @@
 
 use super::compat::Compat;
 use super::recorded::Recorded;
+use crate::store::Prepared;
 use sea_query::{ColumnDef, PostgresQueryBuilder, Table};
 use sqlx::migrate::{Migration, MigrationType};
 use std::borrow::Cow;
@@ -10,7 +11,7 @@ impl Compat {
     /// The step `number` as the migrator takes it, with its own description.
     #[must_use]
     pub fn migration(&self, number: i64, description: &str, sql: String) -> Migration {
-        Migration::new(number, Cow::Owned(description.to_owned()), MigrationType::Simple, Cow::Owned(sql), false)
+        Migration::new(number, Cow::Owned(description.to_owned()), MigrationType::Simple, Prepared::checked(sql), false)
     }
 
     /// The step `number` as the migrator takes it on a database whose recorded row has the verdict column (the step `from`):

@@ -19,7 +19,7 @@ impl Sort {
     ///
     /// # Errors
     /// `Unkeyed::OrderNotKeyed` for bytes and a decimal, whose values no order names.
-    pub fn of(attribute: Uuid, fact_type: FactType, direction: Direction) -> Result<Self, Unkeyed> {
+    pub fn of(attribute: Uuid, fact_type: &FactType, direction: Direction) -> Result<Self, Unkeyed> {
         let key = Key::of(fact_type).ok_or(Unkeyed::OrderNotKeyed)?;
         Ok(Self { attribute, key, direction })
     }

@@ -45,7 +45,7 @@ impl Place {
 
     /// The id the claim `claim` asks by `name`, as `Claim::new`, `Received::restored` and `Signer::new` take it.
     #[must_use]
-    pub const fn named(&self, claim: Uuid, name: Named) -> Uuid {
+    pub const fn named(&self, claim: Uuid, name: &Named) -> Uuid {
         match name {
             Named::Wall => self.wall,
             Named::Id => claim,

@@ -29,3 +29,42 @@ pub const TOKEN_ORIGIN: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0
 pub const TOKEN_KEY: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c16);
 /// The agent of the wall whose signed request asked for a token key.
 pub const TOKEN_MAKER: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c17);
+/// The issuer's public key a sign-in through a token key held under last (`token::KeptKey`), stated on the token key's own unit by one act
+/// for each key: every key a sign-in held under is a row of this fact, and the rows before the last stay in the record.
+pub(crate) const TOKEN_ISSUER_KEY: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c1b);
+/// The product wall a platform administration agent is of, stated on its Administration unit (ADR 0017; founder, 2026-12-21: "then C").
+pub(crate) const ADMINISTERED_WALL: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c18);
+/// The unit of the product wall that is its platform administration agent.
+pub(crate) const ADMINISTRATION_AGENT: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c19);
+/// The seed of a product wall's platform administration agent's key, a sensitive fact the engine seals as it seals a keeper's.
+pub(crate) const ADMINISTRATION_SECRET: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c1a);
+// The ids ending 0c1c to 0c20 were the attributes of the retired `PublishableKey` kind: a platform wall founded while it stood declared
+// them, so no attribute takes one of them again.
+/// The plan a product was ordered on, its word (`control::plan::Plan::word`), stated on the Product unit (ADR 0023, Shape C).
+pub(crate) const PRODUCT_PLAN: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c21);
+/// The product's wall a webhook endpoint is registered for, stated on the endpoint's own unit, whose id is the endpoint's (ADR 0023).
+pub(crate) const WEBHOOK_WALL: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c22);
+/// A webhook endpoint's address, the text `contract::webhook::Address` parsed.
+pub(crate) const WEBHOOK_URL: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c23);
+/// The id of a webhook endpoint's signing key, a unit of the product's own wall (`webhook_kind`), which holds the key's sealed seed.
+pub(crate) const WEBHOOK_SIGNING_KEY: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c24);
+/// How many deliveries of a webhook endpoint stood before its last enable: each enable is a row of this fact, its time its act's.
+pub(crate) const WEBHOOK_ENABLED_AFTER: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c25);
+/// Who ordered a webhook endpoint, or its last enable; an imported endpoint, whose order named nobody, states none.
+pub(crate) const WEBHOOK_MAKER: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c26);
+/// The sandbox wall a readiness run measured, stated on the run's own unit, whose id is the run's (ADR 0023).
+pub(crate) const READINESS_WALL: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c27);
+/// The kind version a readiness run measured.
+pub(crate) const READINESS_VERSION: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c28);
+/// When a readiness run opened.
+pub(crate) const READINESS_OPENED: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c29);
+/// When a readiness run closed.
+pub(crate) const READINESS_CLOSED: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c2a);
+/// A readiness run's checks, in order, the bytes of their JSON (`ops::CheckAnswer`).
+pub(crate) const READINESS_CHECKS: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c2b);
+/// Who ordered a readiness run; an imported run, whose order named nobody, states none.
+pub(crate) const READINESS_MAKER: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c2c);
+/// The wall an issue names, stated before that wall's founding act (ADR 0023).
+pub(crate) const ISSUED_WALL: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c2d);
+/// The environment a wall was issued in, its name on the wire (`contract::wire::Environment`).
+pub(crate) const ISSUED_ENVIRONMENT: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0c2e);

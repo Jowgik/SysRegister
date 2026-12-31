@@ -57,8 +57,8 @@ impl Front {
         for ((holder, member), change) in &latest {
             if change.step() == node::change::Step::Join {
                 match members.entry(*holder) {
-                    std::collections::btree_map::Entry::Occupied(mut held) => held.get_mut().push((change.place(), *member)),
-                    std::collections::btree_map::Entry::Vacant(first) => {
+                    Entry::Occupied(mut held) => held.get_mut().push((change.place(), *member)),
+                    Entry::Vacant(first) => {
                         let _first = first.insert(vec![(change.place(), *member)]);
                     }
                 }

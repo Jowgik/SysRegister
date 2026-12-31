@@ -30,6 +30,21 @@ pub enum Difference {
         /// The nodes made.
         made: Vec<(i64, u128, [u8; 32])>,
     },
+    /// The refusal names other units: the rows' leaves differ, in the order of their lines.
+    Units {
+        /// The leaves of the rows stored.
+        stored: Vec<[u8; 32]>,
+        /// The leaves of the rows the re-run made.
+        made: Vec<[u8; 32]>,
+    },
+    /// The block of the wall's log of refusal units differs: the head of the one that seals the refusal, none where the log has no block
+    /// of it.
+    UnitsSeal {
+        /// The head stored.
+        stored: Option<[u8; 32]>,
+        /// The head the re-run made.
+        made: Option<[u8; 32]>,
+    },
     /// A unit's version has another leaf.
     Version {
         /// The unit.

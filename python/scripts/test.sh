@@ -63,6 +63,12 @@ docker run --rm --network host --cpus="$cpus" -e CARGO_BUILD_JOBS="$cpus" $build
   -e JOWGIK_BYTES_DIR="/work/${work#"$root/"}/bytes" -v "$root:/work" -v "$sdk_root/crates/front/tests/bytes_call.rs:/work/crates/front/tests/bytes_call.rs:ro" \
   -v "$root/.cache/cargo:/cargo" -w /work "$image" cargo test --locked -p front --test bytes_call 2>&1 | tail -12
 
+echo "== bytes: the engine writes grants given within a scope as signed commands (crates/front/tests/bytes_scope.rs)"
+# shellcheck disable=SC2086 # build_env is a list of -e flags, split on purpose
+docker run --rm --network host --cpus="$cpus" -e CARGO_BUILD_JOBS="$cpus" $build_env --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo \
+  -e JOWGIK_BYTES_DIR="/work/${work#"$root/"}/bytes" -v "$root:/work" -v "$sdk_root/crates/front/tests/bytes_scope.rs:/work/crates/front/tests/bytes_scope.rs:ro" \
+  -v "$root/.cache/cargo:/cargo" -w /work "$image" cargo test --locked -p front --test bytes_scope 2>&1 | tail -12
+
 docker run -d --name "$pg" --cpus="$cell_cpus" --memory="$cell_memory" --shm-size=512m -p "127.0.0.1:$pgport:5432" -e POSTGRES_PASSWORD=unit postgres:17.11 \
   -c shared_buffers="$cell_shared_buffers" -c max_connections="$cell_max_connections" > /dev/null
 ready=no
@@ -105,7 +111,7 @@ docker run -d --name "$front" --network host --user "$(id -u):$(id -g)" -v "$roo
   -e SREG_SANDBOX_URL="postgres://postgres:unit@127.0.0.1:$pgport/sandbox" \
   -e SREG_LIVE_URL="postgres://postgres:unit@127.0.0.1:$pgport/live" \
   -e SREG_KEYS_URL="postgres://postgres:unit@127.0.0.1:$pgport/keys" \
-  -e SREG_LIVE_POOL=8 \
+  -e SREG_LIVE_POOL=8 -e SREG_SANDBOX_REQUESTS_A_SECOND=25 -e SREG_LIVE_REQUESTS_A_SECOND=100 \
   -e SREG_PORTAL_KEY="$portal_public" \
   -e HEAD_STORE_BUCKET="$bucket" -e HEAD_STORE_RETENTION_DAYS=1 -e HEAD_STORE_SEALER_KEY_FILE="/work/${work#"$root/"}/sealer.key" \
   -e HEAD_STORE_CREDENTIAL_FILE="$credential" \

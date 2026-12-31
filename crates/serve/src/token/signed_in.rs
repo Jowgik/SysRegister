@@ -1,16 +1,24 @@
 //! An app user's sign-in that held.
 
 use super::issuer_key::IssuerKey;
+use std::fmt;
+use zeroize::Zeroizing;
 
 /// An app user's sign-in that held: who the issuer says the user is, the device's key, and the ID token with the issuer's key it held
-/// under. Made by `Trusted::verified` alone.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// under. Made by `Trusted::verified` alone. The token and the subject are in no `Debug`, and the token is wiped when it is dropped.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SignedIn {
     pub(super) issuer: String,
     pub(super) subject: String,
     pub(super) device: [u8; 32],
-    pub(super) token: String,
+    pub(super) token: Zeroizing<String>,
     pub(super) key: IssuerKey,
+}
+
+impl fmt::Debug for SignedIn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("SignedIn").field("issuer", &self.issuer).field("device", &self.device).field("key", &self.key).finish_non_exhaustive()
+    }
 }
 
 impl SignedIn {

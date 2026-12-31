@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i16::saturating_sub
+pub fn f(x: i16, y: i16) {
+    let _value = x.saturating_sub(y);
+}

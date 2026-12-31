@@ -16,8 +16,8 @@ impl Walls {
     pub async fn reader(&self, by: &Writer, received: &trigger::claim::Received, at: i64) -> Result<crate::opening::Reader, Refusal> {
         let mut work = self.begin(by).await?;
         let rows = work.origin_rows().await;
-        let (begun, ended) = work.ended(rows).await?;
-        let keys = trigger::key::KeySet::of(by.wall(), &begun, &ended)?;
+        let rows = work.ended(rows).await?;
+        let keys = trigger::key::KeySet::of(by.wall(), &rows.begun, &rows.ended)?;
         match received.clone().verify(&keys, at, base::fact::Facts::None) {
             Ok(_proven) => Ok(crate::opening::Reader::Service(crate::opening::ServiceRole::of(by.wall(), received.proof().key()))),
             Err(TriggerRefusal::KeyUnknown) => Ok(crate::opening::Reader::Ungranted),

@@ -41,7 +41,7 @@ impl Reading {
 impl Unparsed {
     /// A written command read back from its row: the claim, the body and the ids its first parse issued.
     pub(crate) const fn restored(received: Received, body: Vec<u8>, ids: Vec<Uuid>) -> Self {
-        Self { received, body, issued: Issued::Recorded(ids) }
+        Self { received, body, issued: Issued::Recorded(ids), stored: None }
     }
 }
 
@@ -72,8 +72,8 @@ impl Command {
     ///
     /// # Errors
     /// The one check of a reason (`transaction::stated_reason`), as for a command built new.
-    pub(crate) fn restored(origination: Origination, transaction: Uuid, node_facts: Vec<Ask>, reason: String, moves: Vec<Move>) -> Result<Self, crate::refusal::Refusal> {
-        Ok(Self { origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts, content: Content::of_transaction(transaction, transaction::stated_reason(&reason)?, moves) })
+    pub(crate) fn restored(origination: Origination, transaction: Uuid, node_facts: Vec<Ask>, reason: impl std::borrow::Borrow<str>, moves: Vec<Move>) -> Result<Self, crate::refusal::Refusal> {
+        Ok(Self { origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts, content: Content::of_transaction(transaction, transaction::stated_reason(reason.borrow())?, moves), stored: None })
     }
 
     /// The command with a join or a leave a stored command held, in its place.

@@ -1,8 +1,8 @@
-//! What every module of this program stands on, made once: the front's binary started on fresh databases and the head store's MinIO
+//! What every module of this program stands on, made once: the front's binary started on fresh databases and the head store's `MinIO`
 //! this run names, a client that founds a wall through the old form and acts through the developer's signed JSON body, and the signed
 //! reads of the read routes. A scene is the wall the reads are asked of: the kinds Note (two versions, a state, a sensitive fact, a
 //! step, a rule), Circle (a count rule) and Quick note (an operation), units of them, a unit with three versions, and a node whose
-//! members joined and left. Tests use no assert macro (clippy.toml): each returns `Result<(), String>`.
+//! members joined and left. Tests use no assert macro (clippy.toml): each returns `Result<(), Failure>`.
 
 use action::operation::Operation;
 use base::fact::{FactType, FactValue};
@@ -25,7 +25,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Stdio};
 use support::database::Database;
-use test_units::wall::{STATE, shown, widest};
+use support::failure::Failure;
+use test_units::wall::{STATE, widest};
 use trigger::claim::{Claim, Custom, Named as ClaimNamed, Signer};
 use trigger::key::PublicKey;
 use trigger::key::{KeyNamed, OriginKey};
@@ -80,32 +81,32 @@ pub(crate) struct Reply {
 
 impl Reply {
     /// The reply must be an applied act: its transaction is returned.
-    pub(crate) fn applied(&self, what: &str) -> Result<Uuid, String> {
+    pub(crate) fn applied(&self, what: &str) -> Result<Uuid, Failure> {
         if self.status == 200 && self.body.get("outcome").and_then(Value::as_str) == Some("applied") {
-            self.body.get("transaction").and_then(Value::as_str).ok_or_else(|| format!("{what}: no transaction in {self:?}")).and_then(|text| id::parse(text).map_err(shown))
+            self.body.get("transaction").and_then(Value::as_str).ok_or_else(|| Failure::missing("transaction", self).within(what)).and_then(|text| Ok(id::parse(text)?))
         } else {
-            Err(format!("{what}: want applied, got {self:?}"))
+            Err(Failure::unequal("the outcome", "applied", self).within(what))
         }
     }
 
     /// The units an applied act made a version of.
-    pub(crate) fn units(&self) -> Result<Vec<Uuid>, String> {
-        let listed = self.body.get("units").and_then(Value::as_array).ok_or_else(|| format!("no units in {self:?}"))?;
-        listed.iter().map(|each| each.as_str().ok_or_else(|| format!("a unit is no text in {self:?}")).and_then(|text| id::parse(text).map_err(shown))).collect()
+    pub(crate) fn units(&self) -> Result<Vec<Uuid>, Failure> {
+        let listed = self.body.get("units").and_then(Value::as_array).ok_or_else(|| Failure::missing("units", self))?;
+        listed.iter().map(|each| each.as_str().ok_or_else(|| Failure::missing("text of a unit", self)).and_then(|text| Ok(id::parse(text)?))).collect()
     }
 
     /// The reply must have this status and this code.
-    pub(crate) fn refused(&self, status: u16, code: &str, what: &str) -> Result<(), String> {
+    pub(crate) fn refused(&self, status: u16, code: &str, what: &str) -> Result<(), Failure> {
         if self.status == status && self.body.get("code").and_then(Value::as_str) == Some(code) {
             Ok(())
         } else {
-            Err(format!("{what}: want {status} {code}, got {self:?}"))
+            Err(Failure::unequal("the refusal", &(status, code), self).within(what))
         }
     }
 
     /// The reply must be a read answered: its body.
-    pub(crate) fn answered(&self, what: &str) -> Result<&Value, String> {
-        if self.status == 200 { Ok(&self.body) } else { Err(format!("{what}: want 200, got {self:?}")) }
+    pub(crate) fn answered(&self, what: &str) -> Result<&Value, Failure> {
+        if self.status == 200 { Ok(&self.body) } else { Err(Failure::unequal("the status", &200, self).within(what)) }
     }
 }
 
@@ -119,13 +120,13 @@ fn escaped(text: &str) -> String {
 }
 
 impl Server {
-    pub(crate) fn start() -> Result<Self, String> {
+    pub(crate) fn start() -> Result<Self, Failure> {
         let (sandbox, live, keys) = (Database::create("sandbox")?, Database::create("live")?, Database::create("keys")?);
         let portal = secret();
-        let portal_key = OriginKey::new(|_named| id::issue(), &portal).map_err(shown)?.public();
+        let portal_key = OriginKey::new(|_named| id::issue(), &portal)?.public();
         let sealer_key = std::env::temp_dir().join(format!("jowgik-front-reads-{}.key", id::issue()));
         let environment = support::head_store(&sealer_key)?;
-        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(shown)?;
+        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(|why| Failure::file(&sealer_key, why))?;
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sreg-front"))
             .envs(environment)
             .env("SREG_FRONT_ADDRESS", "127.0.0.1:0")
@@ -135,39 +136,39 @@ impl Server {
             .env("SREG_PORTAL_KEY", contract::wire::base64(&portal_key.bytes()))
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(shown)?;
-        let stdout = child.stdout.take().ok_or_else(|| String::from("the front has no stdout"))?;
-        let mut line = String::new();
-        let _read = BufReader::new(stdout).read_line(&mut line).map_err(shown)?;
-        let address = line.trim().strip_prefix("listening ").ok_or_else(|| format!("the front did not listen: {line:?}"))?.to_owned();
+            .spawn()?;
+        let stdout = child.stdout.take().ok_or_else(|| Failure::missing("stdout", &child))?;
+        let mut printed = String::new();
+        let _read = BufReader::new(stdout).read_line(&mut printed)?;
+        let address = printed.trim().strip_prefix("listening ").ok_or_else(|| Failure::missing("address the front listens on", &printed))?.to_owned();
         Ok(Self { child, address, sealer_key, portal, sandbox, live, keys })
     }
 
     /// One request over its own connection: `proof` goes in the `jowgik-proof` header, `body` as JSON.
-    pub(crate) fn send(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<Reply, String> {
-        let mut stream = TcpStream::connect(&self.address).map_err(shown)?;
+    pub(crate) fn send(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<Reply, Failure> {
+        let mut stream = TcpStream::connect(&self.address)?;
         let sent = match body {
             Some(json) => json.to_string(),
             None => String::new(),
         };
         let mut request = format!("{method} {path} HTTP/1.1\r\nhost: front\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: {}\r\n", sent.len());
         if let Some(proof) = proof {
-            request.push_str(&format!("jowgik-proof: {proof}\r\n"));
+            let header = format!("jowgik-proof: {proof}\r\n");
+            request.push_str(&header);
         }
         request.push_str("\r\n");
         request.push_str(&sent);
-        stream.write_all(request.as_bytes()).map_err(shown)?;
+        stream.write_all(request.as_bytes())?;
         let mut reply = String::new();
-        let _read = stream.read_to_string(&mut reply).map_err(shown)?;
-        let (head, text) = reply.split_once("\r\n\r\n").ok_or_else(|| format!("no head in {reply:?}"))?;
-        let status = head.split(' ').nth(1).ok_or_else(|| format!("no status in {head:?}"))?.parse::<u16>().map_err(shown)?;
-        Ok(Reply { status, body: serde_json::from_str(text).map_err(|why| format!("{why}: {text:?}"))? })
+        let _read = stream.read_to_string(&mut reply)?;
+        let (head, text) = reply.split_once("\r\n\r\n").ok_or_else(|| Failure::missing("head", &reply))?;
+        let status = head.split(' ').nth(1).ok_or_else(|| Failure::missing("status", head))?.parse::<u16>()?;
+        Ok(Reply { status, body: serde_json::from_str(text).map_err(|why| Failure::from(why).within(text))? })
     }
 }
 
 impl sealed::Front for Server {
-    fn exchange(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<(u16, Value), String> {
+    fn exchange(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<(u16, Value), Failure> {
         let reply = self.send(method, path, proof, body)?;
         Ok((reply.status, reply.body))
     }
@@ -189,7 +190,7 @@ impl sealed::Front for Server {
 }
 
 /// The Agent kind of the project `project`, which every wall of it carries: its state and no other fact.
-fn agent_kind(project: Uuid) -> Result<Version<unit::agent::Agent>, String> {
+fn agent_kind(project: Uuid) -> Result<Version<unit::agent::Agent>, Failure> {
     common::agent_kind(STATE, None, project)
 }
 
@@ -205,11 +206,11 @@ pub(crate) struct Client {
 }
 
 impl Client {
-    fn origin_key(&self, secret: &[u8]) -> Result<OriginKey, String> {
-        OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, secret).map_err(shown)
+    fn origin_key(&self, secret: &[u8]) -> Result<OriginKey, Failure> {
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, secret)?)
     }
 
-    fn signer(&self) -> Result<Signer, String> {
+    fn signer(&self) -> Result<Signer, Failure> {
         let custom = format!("key-{}", id::issue());
         let named = |name: ClaimNamed| match name {
             ClaimNamed::Wall => self.wall,
@@ -217,14 +218,14 @@ impl Client {
             ClaimNamed::Agent => self.agent,
             ClaimNamed::Action => self.action,
         };
-        Signer::new(self.origin_key(&self.secret)?, named, Custom::Key(custom)).map_err(shown)
+        Ok(Signer::new(self.origin_key(&self.secret)?, named, Custom::Key(custom))?)
     }
 
     /// A client of the wall `founded` made, whose first key signs for it.
     fn of(founded: common::Founded) -> Self {
         let common::Founded { place, secret, project } = founded;
         let ids = place.key();
-        Self { wall: place.wall(), project, origin: ids.named(KeyNamed::Origin), agent: ids.named(KeyNamed::Agent), action: place.action(), key: ids.named(KeyNamed::Id), secret }
+        Self { wall: place.wall(), project, origin: ids.named(&KeyNamed::Origin), agent: ids.named(&KeyNamed::Agent), action: place.action(), key: ids.named(&KeyNamed::Id), secret }
     }
 
     /// Where this client's key signs: its wall, its keys and its action.
@@ -234,37 +235,37 @@ impl Client {
 
     /// The declaring act of the project wall's kind named `kind`, read from the front, its name percent-encoded in the path (a name
     /// with a space is one segment): the project's chain is sealed first (`seal`).
-    pub(crate) fn declaring(&self, server: &Server, kind: &str) -> Result<Declaring, String> {
+    pub(crate) fn declaring(&self, server: &Server, kind: &str) -> Result<Declaring, Failure> {
         let wall = self.wall;
-        let ask = Asked::Declaring.named(wall, kind).map_err(shown)?;
+        let ask = Asked::Declaring.named(wall, kind)?;
         let proof = self.proof_of(&self.secret, wall, ask, self.action)?;
         let reply = server.send("GET", &format!("/v1/walls/{wall}/kinds/{}/declaring", escaped(kind)), Some(&proof), None)?;
         let read = reply.answered("the declaring act")?;
-        let encoded = read.get("encoded").and_then(Value::as_str).ok_or_else(|| format!("no encoded declaring act in {reply:?}"))?;
-        Declaring::decode(&contract::wire::bytes(encoded).map_err(shown)?).map_err(shown)
+        let encoded = read.get("encoded").and_then(Value::as_str).ok_or_else(|| Failure::missing("encoded declaring act", &reply))?;
+        Ok(Declaring::decode(&contract::wire::bytes(encoded)?)?)
     }
 
     /// The wall moves to the kind version `carried` holds, by an act in the old form: the transaction of the move.
-    pub(crate) fn moved(&self, server: &Server, reason: &str, carried: &Carried) -> Result<Uuid, String> {
-        self.act_command(server, reason, carried.facts().map_err(shown)?)?.applied(reason)
+    pub(crate) fn moved(&self, server: &Server, reason: &str, carried: &Carried) -> Result<Uuid, Failure> {
+        self.act_command(server, reason, carried.facts()?)?.applied(reason)
     }
 
     /// The project wall's chain is sealed (`sealed::seal`), so the declaring acts of its kinds can be read.
-    pub(crate) fn seal(&self, server: &Server) -> Result<(), String> {
+    pub(crate) fn seal(&self, server: &Server) -> Result<(), Failure> {
         let _written = sealed::seal(server, self.wall, Environment::Live)?;
         Ok(())
     }
 
     /// A project wall founded in the live database by a first key of its own (`common`): the wall of definitions the scene's kinds are
     /// declared in, the walls under it moving to them.
-    pub(crate) fn found_project(server: &Server) -> Result<Self, String> {
-        let (founded, _answered) = posted::found(server, Environment::Live, STATE, common::Placing::Itself)?;
+    pub(crate) fn found_project(server: &Server) -> Result<Self, Failure> {
+        let (founded, _answered) = posted::found(server, &Environment::Live, STATE, &common::Placing::Itself)?;
         Ok(Self::of(founded))
     }
 
     /// A project wall founded (`found_project`) and its Agent kind's declaring act, sealed: the project and what a wall under it is
     /// founded with.
-    fn found_sealed_project(server: &Server) -> Result<(Self, common::Project), String> {
+    fn found_sealed_project(server: &Server) -> Result<(Self, common::Project), Failure> {
         let project = Self::found_project(server)?;
         let declaring = sealed::declaring_of(server, Environment::Live, &project.place(), &project.secret)?;
         let held = common::Project::of(project.wall, declaring);
@@ -273,21 +274,21 @@ impl Client {
 
     /// A wall issued by the front in the sandbox and founded under the project `held` by this client's first key, which holds each
     /// operation as `grant` gives it.
-    fn found_under(server: &Server, held: &common::Project, grant: impl Fn(engine::command::Founding, Operation) -> engine::command::Founding) -> Result<Self, String> {
-        let (founded, status, body) = posted::post_granting(server, Environment::Sandbox, STATE, common::Placing::Under(held), None, grant)?;
+    fn found_under(server: &Server, held: &common::Project, grant: impl Fn(engine::command::Founding, Operation) -> engine::command::Founding) -> Result<Self, Failure> {
+        let (founded, status, body) = posted::post_granting(server, &Environment::Sandbox, STATE, &common::Placing::Under(held), None, grant)?;
         let _transaction = Reply { status, body }.applied("the founding act")?;
         Ok(Self::of(founded))
     }
 
     /// A wall issued by the front in the sandbox and founded under `project`, whose Agent kind's declaring act is `agent`, by this
     /// client's first key, which holds each operation openly: a business wall of the project a test declares its kinds in.
-    pub(crate) fn found_under_project(server: &Server, project: &Self, agent: Declaring) -> Result<Self, String> {
+    pub(crate) fn found_under_project(server: &Server, project: &Self, agent: Declaring) -> Result<Self, Failure> {
         Self::found_under(server, &common::Project::of(project.wall, agent), common::open)
     }
 
     /// A wall issued by the front in the sandbox and founded by this client's first key, under a project of its own that is founded and
     /// sealed first (`common`).
-    pub(crate) fn found(server: &Server) -> Result<Self, String> {
+    pub(crate) fn found(server: &Server) -> Result<Self, Failure> {
         let (_project, held) = Self::found_sealed_project(server)?;
         Self::found_under(server, &held, common::open)?.restated(server)
     }
@@ -296,22 +297,22 @@ impl Client {
     ///
     /// The first agent's start state is not a stored fact row by design, so it is stated once here: a read of its own facts has a row to
     /// return, which `read_grant` asks.
-    fn restated(self, server: &Server) -> Result<Self, String> {
-        let body = crate::setup::body;
+    fn restated(self, server: &Server) -> Result<Self, Failure> {
+        let body = body;
         let restated = with(body("restates the agent's state"), "changes", json!([{"target": {"unit": self.agent.to_string()}, "facts": [{"attribute": STATE.to_string(), "value": text("active"), "stance": "assert"}]}]))?;
-        let _state = self.act_body(server, &restated, Operation::State)?.applied("the agent's state restated")?;
+        let _state = self.act_body(server, &restated, &Operation::State)?.applied("the agent's state restated")?;
         Ok(self)
     }
 
     /// A wall founded as `found`, the same but for the `Read` grant: its first agent holds every other operation and no read grant.
     /// It repeats `found` rather than narrowing it, because an existing test file that loses a line needs a founder ruling.
-    pub(crate) fn found_without_read(server: &Server) -> Result<Self, String> {
+    pub(crate) fn found_without_read(server: &Server) -> Result<Self, Failure> {
         let (_project, held) = Self::found_sealed_project(server)?;
         Self::found_under(server, &held, |founding, operation| if operation == Operation::Read { founding } else { founding.granting(operation) })
     }
 
     /// The proof of a claim over `hash` naming `wall` and `action`, signed now by the client's key with `secret`.
-    fn proof_of(&self, secret: &[u8], wall: Uuid, hash: [u8; 32], action: Uuid) -> Result<Value, String> {
+    fn proof_of(&self, secret: &[u8], wall: Uuid, hash: [u8; 32], action: Uuid) -> Result<Value, Failure> {
         let key = self.origin_key(secret)?;
         let made = id::issue();
         let named = |name: ClaimNamed| match name {
@@ -320,43 +321,43 @@ impl Client {
             ClaimNamed::Agent => self.agent,
             ClaimNamed::Action => action,
         };
-        let received = Claim::new(&key, named, hash, Custom::Absent).map_err(shown)?.sign(&key).map_err(shown)?;
+        let received = Claim::new(&key, named, hash, Custom::Absent)?.sign(&key)?;
         Ok(ProofBody::shown(&received))
     }
 
     /// An act in the developer's own form: `body`'s exact text, signed over its hash for `operation`, sent as it is.
-    pub(crate) fn act_body(&self, server: &Server, body: &Value, operation: Operation) -> Result<Reply, String> {
+    pub(crate) fn act_body(&self, server: &Server, body: &Value, operation: &Operation) -> Result<Reply, Failure> {
         let text = body.to_string();
-        let hash = Written::hash_of(text.as_bytes()).map_err(shown)?;
-        let proof = self.proof_of(&self.secret, self.wall, hash, operation.action().map_err(shown)?)?;
+        let hash = Written::hash_of(text.as_bytes())?;
+        let proof = self.proof_of(&self.secret, self.wall, hash, operation.action()?)?;
         server.send("POST", &format!("/v1/walls/{}/acts", self.wall), None, Some(&json!({"body": text, "hash": contract::wire::base64(&hash), "proof": proof})))
     }
 
     /// An act in the old form: the command, signed by this client's key, as its stored bytes.
-    pub(crate) fn act_command(&self, server: &Server, reason: &str, facts: Vec<engine::command::ActFact>) -> Result<Reply, String> {
-        let mut command = Command::new(self.signer()?, String::from(reason), Vec::new()).map_err(shown)?;
+    pub(crate) fn act_command(&self, server: &Server, reason: &str, facts: Vec<engine::command::ActFact>) -> Result<Reply, Failure> {
+        let mut command = Command::new(self.signer()?, String::from(reason), Vec::new())?;
         for fact in facts {
             command = command.action_stating(fact);
         }
-        server.send("POST", &format!("/v1/walls/{}/acts", self.wall), None, Some(&json!({"command": contract::wire::base64(&Command::encode(&command).map_err(shown)?)})))
+        server.send("POST", &format!("/v1/walls/{}/acts", self.wall), None, Some(&json!({"command": contract::wire::base64(&Command::encode(&command)?)})))
     }
 
     /// The read `ask`, signed by this client's key, its claim naming the wall of the ask: a wall this client's key does not belong to is
     /// read by an ask of that wall.
-    pub(crate) fn get(&self, server: &Server, ask: &Ask) -> Result<Reply, String> {
+    pub(crate) fn get(&self, server: &Server, ask: &Ask) -> Result<Reply, Failure> {
         let proof = self.proof_of(&self.secret, ask.wall, ask.hash, self.action)?;
         server.send("GET", &ask.path, Some(&proof), None)
     }
 
     /// The read `ask` signed by another secret under this client's key id: a bad signature.
-    pub(crate) fn forged(&self, server: &Server, ask: &Ask) -> Result<Reply, String> {
+    pub(crate) fn forged(&self, server: &Server, ask: &Ask) -> Result<Reply, Failure> {
         let proof = self.proof_of(&secret(), ask.wall, ask.hash, self.action)?;
         server.send("GET", &ask.path, Some(&proof), None)
     }
 
     /// The facts `unit` holds now, by the front's first read route.
-    pub(crate) fn facts(&self, server: &Server, unit: Uuid) -> Result<Reply, String> {
-        let proof = self.proof_of(&self.secret, self.wall, Asked::Facts.hash(unit).map_err(shown)?, self.action)?;
+    pub(crate) fn facts(&self, server: &Server, unit: Uuid) -> Result<Reply, Failure> {
+        let proof = self.proof_of(&self.secret, self.wall, Asked::Facts.hash(unit)?, self.action)?;
         server.send("POST", &format!("/v1/walls/{}/reads", self.wall), None, Some(&json!({"unit": unit.to_string(), "proof": proof})))
     }
 }
@@ -375,8 +376,8 @@ impl Ask {
     }
 
     /// The read `asked` of the id `target`, at `route` under the wall's path.
-    pub(crate) fn of(wall: Uuid, route: &str, asked: Asked, target: Uuid) -> Result<Self, String> {
-        Ok(Self::signing(wall, format!("/v1/walls/{wall}/{route}"), asked.hash(target).map_err(shown)?))
+    pub(crate) fn of(wall: Uuid, route: &str, asked: Asked, target: Uuid) -> Result<Self, Failure> {
+        Ok(Self::signing(wall, format!("/v1/walls/{wall}/{route}"), asked.hash(target)?))
     }
 }
 
@@ -405,8 +406,11 @@ pub(crate) fn body(reason: &str) -> Value {
 }
 
 /// `body` with the part `part` set to `value`.
-pub(crate) fn with(mut body: Value, part: &str, value: Value) -> Result<Value, String> {
-    let _earlier = body.as_object_mut().ok_or_else(|| String::from("a body is an object"))?.insert(String::from(part), value);
+pub(crate) fn with(mut body: Value, part: &str, value: Value) -> Result<Value, Failure> {
+    let Some(parts) = body.as_object_mut() else {
+        return Err(Failure::missing("object", &body));
+    };
+    let _earlier = parts.insert(String::from(part), value);
     Ok(body)
 }
 
@@ -456,89 +460,88 @@ pub(crate) struct Scene {
 impl Scene {
     /// A wall founded under a project, its kinds declared in the project and the wall moved to them, its units started and changed, and
     /// a node begun with one member, joined by another that then leaves.
-    pub(crate) fn built() -> Result<Self, String> {
+    pub(crate) fn built() -> Result<Self, Failure> {
         let server = Server::start()?;
         let project = Client::found_project(&server)?;
         let (fact, state, node_state) = (id::issue(), id::issue(), id::issue());
-        let note = |closing: bool| -> Result<Entity, String> {
-            let kind = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).and_then(|kind| kind.with(fact, Sensitivity::Sensitive)).and_then(|kind| kind.then("open", "closed")).map_err(shown)?;
+        let note = |closing: bool| -> Result<Entity, Failure> {
+            let kind = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).and_then(|kind| kind.with(fact, Sensitivity::Sensitive)).and_then(|kind| kind.then("open", "closed"))?;
             if !closing {
                 return Ok(kind);
             }
-            let forbidden = FactValue::text("forbidden").map_err(shown)?;
-            let rule = Rule::declared(Operand::Fact { holder: Holder::Unit, attribute: fact, fact_type: FactType::Text }, Operator::NotEqual, Operand::Constant(RuleValue::fact(forbidden))).map_err(shown)?;
-            kind.then("closed", "open").and_then(|kind| kind.ruled(rule)).map_err(shown)
+            let forbidden = FactValue::text("forbidden")?;
+            let rule = Rule::declared(Operand::Fact { holder: Holder::Unit, attribute: fact, fact_type: FactType::Text }, Operator::NotEqual, Operand::Constant(RuleValue::fact(forbidden)))?;
+            Ok(kind.then("closed", "open").and_then(|kind| kind.ruled(rule))?)
         };
-        let (shelf, note_one) = Shelf::<Entity>::of(project.wall).declared(NOTE, note(false)?).map_err(shown)?;
-        let note_two = shelf.declared(NOTE, note(true)?).map_err(shown)?.1;
+        let (shelf, note_one) = Shelf::<Entity>::of(project.wall).declared(NOTE, note(false)?)?;
+        let note_two = shelf.declared(NOTE, note(true)?)?.1;
         // A body that declares a kind names, in its own declarations, every attribute the kind names, and carries one kind: so each kind
         // has its own state attribute and its own act. A second version of a kind names attributes the wall already holds, so it is the
         // old form's act, which the wall's standing declarations stand for.
         let circle = Membership::stating(node_state, Sensitivity::NotSensitive, Access::Open, &["open"], &["active"], Direction::Flat)
             .and_then(|stating: Stating| Count::between(1, 5).and_then(|per_node| stating.rule("open", "active", per_node, Count::at_most(3))))
-            .and_then(Stating::declared)
-            .map_err(shown)?;
-        let circle = Shelf::<Membership>::of(project.wall).declared(CIRCLE, circle).map_err(shown)?.1;
-        let quick = OperationKind::declared(&[("words", ParameterType::Fact(FactType::Text))], Operation::Start, vec![Bound::start("fresh", NOTE, &[(fact, "words")]).map_err(shown)?], &[]).map_err(shown)?;
-        let quick = Shelf::<OperationKind>::of(project.wall).declared(QUICK, quick).map_err(shown)?.1;
+            .and_then(Stating::declared)?;
+        let circle = Shelf::<Membership>::of(project.wall).declared(CIRCLE, circle)?.1;
+        let quick = OperationKind::declared(&[("words", ParameterType::Fact(FactType::Text))], Operation::Start, vec![Bound::start("fresh", NOTE, &[(fact, "words")])?], &[])?;
+        let quick = Shelf::<OperationKind>::of(project.wall).declared(QUICK, quick)?.1;
         let kind_act = |reason: &str, declarations: Vec<Value>, kind: Value| with(with(body(reason), "declarations", Value::Array(declarations))?, "kinds_declared", json!([kind]));
         // The project declares the kinds (design.md 4.7: a developer's kinds are held once, in the project); a wall holds a kind in force
         // only by its own move to the version, carrying the act the project declared it by, as the project's wall sealed it.
-        let _noted = project.act_body(&server, &kind_act("declares the note", vec![fact_declared(fact), fact_declared(state)], declared_kind(&note_one))?, Operation::Declare)?.applied("the project's declaration of the note kind")?;
-        let _circled = project.act_body(&server, &kind_act("declares the circle", vec![fact_declared(node_state)], declared_kind(&circle))?, Operation::Declare)?.applied("the project's declaration of the circle kind")?;
+        let _noted = project.act_body(&server, &kind_act("declares the note", vec![fact_declared(fact), fact_declared(state)], declared_kind(&note_one))?, &Operation::Declare)?.applied("the project's declaration of the note kind")?;
+        let _circled = project.act_body(&server, &kind_act("declares the circle", vec![fact_declared(node_state)], declared_kind(&circle))?, &Operation::Declare)?.applied("the project's declaration of the circle kind")?;
         let _first = sealed::seal(&server, project.wall, Environment::Live)?;
         let (agent, noted, circled) = (project.declaring(&server, "Agent")?, project.declaring(&server, NOTE)?, project.declaring(&server, CIRCLE)?);
         let client = Client::found_under(&server, &common::Project::of(project.wall, agent), common::open)?.restated(&server)?;
         // The wall declares the attributes the kinds name, then moves to each kind.
         let attributes = with(body("declares the attributes the kinds name"), "declarations", json!([fact_declared(fact), fact_declared(state), fact_declared(node_state)]))?;
-        let _attributes = client.act_body(&server, &attributes, Operation::Declare)?.applied("the wall's declaration of the attributes")?;
-        let standing = [FactDeclaration::parse(&state.to_string(), &widest(FactType::Text)).map_err(shown)?, FactDeclaration::parse(&fact.to_string(), &widest(FactType::Text)).map_err(shown)?, FactDeclaration::parse(&node_state.to_string(), &widest(FactType::Text)).map_err(shown)?];
-        let noted = client.moved(&server, "moves to the first version of the note", &Carried::moved(project.wall, &note_one, noted, &standing).map_err(shown)?)?;
-        let circled = client.moved(&server, "moves to the circle", &Carried::moved(project.wall, &circle, circled, &standing).map_err(shown)?)?;
-        let carried = Carried::declared(project.wall, &note_two, &standing).map_err(shown)?.facts().map_err(shown)?;
+        let _attributes = client.act_body(&server, &attributes, &Operation::Declare)?.applied("the wall's declaration of the attributes")?;
+        let standing = [FactDeclaration::parse(&state.to_string(), &widest(&FactType::Text))?, FactDeclaration::parse(&fact.to_string(), &widest(&FactType::Text))?, FactDeclaration::parse(&node_state.to_string(), &widest(&FactType::Text))?];
+        let noted = client.moved(&server, "moves to the first version of the note", &Carried::moved(project.wall, &note_one, noted, &standing)?)?;
+        let circled = client.moved(&server, "moves to the circle", &Carried::moved(project.wall, &circle, circled, &standing)?)?;
+        let carried = Carried::declared(project.wall, &note_two, &standing)?.facts()?;
         let _renoted = project.act_command(&server, "declares the second version of the note", carried)?.applied("the project's second version of the note kind")?;
-        let _quicked = project.act_body(&server, &kind_act("declares the quick note", Vec::new(), declared_kind(&quick))?, Operation::Declare)?.applied("the project's declaration of the operation kind")?;
+        let _quicked = project.act_body(&server, &kind_act("declares the quick note", Vec::new(), declared_kind(&quick))?, &Operation::Declare)?.applied("the project's declaration of the operation kind")?;
         let _second = sealed::seal(&server, project.wall, Environment::Live)?;
         let (renoted, quicked) = (project.declaring(&server, NOTE)?, project.declaring(&server, QUICK)?);
-        let renoted = client.moved(&server, "moves to the second version of the note", &Carried::moved(project.wall, &note_two, renoted, &standing).map_err(shown)?)?;
-        let quicked = client.moved(&server, "moves to the quick note", &Carried::moved(project.wall, &quick, quicked, &standing).map_err(shown)?)?;
-        let opened = |kind: &str, attribute: Uuid, words: &str| json!({"kind": kind, "version": 1, "facts": [{"attribute": attribute.to_string(), "value": text(words), "stance": "assert"}]});
-        let noting = |words: &str| json!({"kind": NOTE, "version": 1, "facts": [
+        let renoted = client.moved(&server, "moves to the second version of the note", &Carried::moved(project.wall, &note_two, renoted, &standing)?)?;
+        let quicked = client.moved(&server, "moves to the quick note", &Carried::moved(project.wall, &quick, quicked, &standing)?)?;
+        let opened = |kind: &str, attribute: Uuid, words: &str| json!({"kind": kind, "version": 1_i64, "facts": [{"attribute": attribute.to_string(), "value": text(words), "stance": "assert"}]});
+        let noting = |words: &str| json!({"kind": NOTE, "version": 1_i64, "facts": [
             {"attribute": state.to_string(), "value": text("open"), "stance": "assert"},
             {"attribute": fact.to_string(), "value": text(words), "stance": "assert"},
         ]});
         let started = with(body("starts two notes and two agents"), "starts", json!([noting("first words"), noting("later words"), opened("Agent", STATE, "active"), opened("Agent", STATE, "active")]))?;
-        let made = client.act_body(&server, &started, Operation::Start)?;
+        let made = client.act_body(&server, &started, &Operation::Start)?;
         let began = made.applied("the starts of a body")?;
         let units = made.units()?;
         let (note, later, first, second) = match units.as_slice() {
             [note, later, first, second] => (*note, *later, *first, *second),
-            other => return Err(format!("the start named {} units, want 4: {made:?}", other.len())),
+            other => return Err(Failure::unequal("the number of units the start named", &4, &other.len()).within(&made)),
         };
-        let closes = with(body("closes the note"), "changes", json!([{"target": {"unit": note.to_string()}, "facts": [{"attribute": state.to_string(), "value": text("closed"), "stance": "assert"}]}]))?;
-        let closed = client.act_body(&server, &closes, Operation::State)?.applied("the note closed")?;
+        let closing = with(body("closes the note"), "changes", json!([{"target": {"unit": note.to_string()}, "facts": [{"attribute": state.to_string(), "value": text("closed"), "stance": "assert"}]}]))?;
+        let closed = client.act_body(&server, &closing,&Operation::State)?.applied("the note closed")?;
         let words = with(body("states the note's words again"), "changes", json!([{"target": {"unit": note.to_string()}, "facts": [{"attribute": fact.to_string(), "value": text("second words"), "stance": "assert"}]}]))?;
-        let stated = client.act_body(&server, &words, Operation::State)?.applied("the note's words")?;
-        let begun = json!({"first": {"unit": first.to_string()}, "others": [], "facts": [{"attribute": node_state.to_string(), "value": text("open")}], "kind": {"name": CIRCLE, "version": 1}});
-        let beginning = client.act_body(&server, &with(body("begins a circle"), "nodes_begun", json!([begun]))?, Operation::Join)?.applied("the node begun")?;
-        let node = Beginning::by(client.wall, beginning, 0, &Named::unit(&first.to_string()).map_err(shown)?, Under::of(CIRCLE, 1).map_err(shown)?).map_err(shown)?.id();
-        let link = || json!([{"member": {"unit": second.to_string()}, "node": node.to_string()}]);
-        let _joined = client.act_body(&server, &with(body("a second member joins"), "joins", link())?, Operation::Join)?.applied("the join")?;
-        let _left = client.act_body(&server, &with(body("the second member leaves"), "leaves", link())?, Operation::Leave)?.applied("the leave")?;
-        Ok(Self { server, client, note, later, state, fact, acts: [began, closed, stated], declared: [noted, circled, renoted, quicked], first, second, node })
+        let worded = client.act_body(&server, &words, &Operation::State)?.applied("the note's words")?;
+        let circle_begun = json!({"first": {"unit": first.to_string()}, "others": [], "facts": [{"attribute": node_state.to_string(), "value": text("open")}], "kind": {"name": CIRCLE, "version": 1_i64}});
+        let beginning = client.act_body(&server, &with(body("begins a circle"), "nodes_begun", json!([circle_begun]))?, &Operation::Join)?.applied("the node begun")?;
+        let circle_node = Beginning::by(client.wall, beginning, 0, &Named::unit(&first.to_string())?, Under::of(CIRCLE, 1)?)?.id();
+        let link = || json!([{"member": {"unit": second.to_string()}, "node": circle_node.to_string()}]);
+        let _joined = client.act_body(&server, &with(body("a second member joins"), "joins", link())?, &Operation::Join)?.applied("the join")?;
+        let _left = client.act_body(&server, &with(body("the second member leaves"), "leaves", link())?, &Operation::Leave)?.applied("the leave")?;
+        Ok(Self { server, client, note, later, state, fact, acts: [began, closed, worded], declared: [noted, circled, renoted, quicked], first, second, node: circle_node })
     }
 }
 
 impl Server {
     /// The front's binary as `start` starts it, with one difference: the sealer's key its head store is read under is the key of
     /// `support::project::sealer`, whose seed the test holds, so the test is the sealer and can sign the heads the routes read.
-    pub(crate) fn start_sealed() -> Result<Self, String> {
+    pub(crate) fn start_sealed() -> Result<Self, Failure> {
         let (sandbox, live, keys) = (Database::create("sandbox")?, Database::create("live")?, Database::create("keys")?);
         let portal = secret();
-        let portal_key = OriginKey::new(|_named| id::issue(), &portal).map_err(shown)?.public();
+        let portal_key = OriginKey::new(|_named| id::issue(), &portal)?.public();
         let sealer_key = std::env::temp_dir().join(format!("jowgik-front-reads-{}.key", id::issue()));
         let environment = support::head_store(&sealer_key)?;
-        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(shown)?;
+        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(|why| Failure::file(&sealer_key, why))?;
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sreg-front"))
             .envs(environment)
             .env("SREG_FRONT_ADDRESS", "127.0.0.1:0")
@@ -548,12 +551,11 @@ impl Server {
             .env("SREG_PORTAL_KEY", contract::wire::base64(&portal_key.bytes()))
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(shown)?;
-        let stdout = child.stdout.take().ok_or_else(|| String::from("the front has no stdout"))?;
-        let mut line = String::new();
-        let _read = BufReader::new(stdout).read_line(&mut line).map_err(shown)?;
-        let address = line.trim().strip_prefix("listening ").ok_or_else(|| format!("the front did not listen: {line:?}"))?.to_owned();
+            .spawn()?;
+        let stdout = child.stdout.take().ok_or_else(|| Failure::missing("stdout", &child))?;
+        let mut printed = String::new();
+        let _read = BufReader::new(stdout).read_line(&mut printed)?;
+        let address = printed.trim().strip_prefix("listening ").ok_or_else(|| Failure::missing("address the front listens on", &printed))?.to_owned();
         Ok(Self { child, address, sealer_key, portal, sandbox, live, keys })
     }
 
@@ -569,8 +571,8 @@ impl Server {
 }
 
 /// A command posted to `wall`'s acts route in the old form, its bytes as the engine stores them.
-fn post_command(server: &Server, wall: Uuid, command: &Command) -> Result<Reply, String> {
-    let bytes = Command::encode(command).map_err(shown)?;
+fn post_command(server: &Server, wall: Uuid, command: &Command) -> Result<Reply, Failure> {
+    let bytes = Command::encode(command)?;
     server.send("POST", &format!("/v1/walls/{wall}/acts"), None, Some(&json!({"command": contract::wire::base64(&bytes)})))
 }
 
@@ -578,7 +580,7 @@ impl Client {
     /// A wall founded with its first agent's `Read` grant narrowed to one attribute (`opened`) over the units it owns, and every
     /// other operation open: a list under it must show only the first agent's own units (the read grant's own reach). It is founded under
     /// the project `held`.
-    pub(crate) fn found_narrow(server: &Server, held: &common::Project, opened: Uuid) -> Result<Self, String> {
+    pub(crate) fn found_narrow(server: &Server, held: &common::Project, opened: Uuid) -> Result<Self, Failure> {
         Self::found_under(server, held, |founding, operation| {
             if operation == Operation::Read { founding.granting_within(Operation::Read, Clauses::open().within(Clause::Fields([opened].into()))) } else { founding.granting(operation) }
         })
@@ -597,30 +599,30 @@ pub(crate) struct Other {
 }
 
 impl Other {
-    fn origin_key(&self) -> Result<OriginKey, String> {
-        OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, &self.secret).map_err(shown)
+    fn origin_key(&self) -> Result<OriginKey, Failure> {
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, &self.secret)?)
     }
 
-    pub(crate) fn public(&self) -> Result<PublicKey, String> {
+    pub(crate) fn public(&self) -> Result<PublicKey, Failure> {
         Ok(self.origin_key()?.public())
     }
 
-    fn signer(&self) -> Result<Signer, String> {
+    fn signer(&self) -> Result<Signer, Failure> {
         let custom = format!("key-{}", id::issue());
         let named = |name: ClaimNamed| match name { ClaimNamed::Wall => self.wall, ClaimNamed::Id => id::issue(), ClaimNamed::Agent => self.agent, ClaimNamed::Action => self.action };
-        Signer::new(self.origin_key()?, named, Custom::Key(custom)).map_err(shown)
+        Ok(Signer::new(self.origin_key()?, named, Custom::Key(custom))?)
     }
 
-    fn proof_of(&self, hash: [u8; 32]) -> Result<Value, String> {
+    fn proof_of(&self, hash: [u8; 32]) -> Result<Value, Failure> {
         let key = self.origin_key()?;
         let made = id::issue();
         let named = |name: ClaimNamed| match name { ClaimNamed::Wall => self.wall, ClaimNamed::Id => made, ClaimNamed::Agent => self.agent, ClaimNamed::Action => self.action };
-        let received = Claim::new(&key, named, hash, Custom::Absent).map_err(shown)?.sign(&key).map_err(shown)?;
+        let received = Claim::new(&key, named, hash, Custom::Absent)?.sign(&key)?;
         Ok(ProofBody::shown(&received))
     }
 
     /// The read `ask` signed by this agent's key: its own claim over the ask's wall and hash.
-    pub(crate) fn get(&self, server: &Server, ask: &Ask) -> Result<Reply, String> {
+    pub(crate) fn get(&self, server: &Server, ask: &Ask) -> Result<Reply, Failure> {
         let proof = self.proof_of(ask.hash)?;
         server.send("GET", &ask.path, Some(&proof), None)
     }
@@ -646,66 +648,65 @@ pub(crate) struct Narrow {
 impl Narrow {
     /// The wall and its scene, made through the developer's signed body: the kinds Note and Circle, two notes and an agent of the
     /// first agent's, the second agent and its key, the second agent's own note and agent, and a node holding one member of each.
-    pub(crate) fn built() -> Result<Self, String> {
+    pub(crate) fn built() -> Result<Self, Failure> {
         let server = Server::start()?;
         let opened = id::issue();
         let project = Client::found_project(&server)?;
         let (state, node_state) = (id::issue(), id::issue());
-        let note = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).and_then(|kind| kind.with(opened, Sensitivity::NotSensitive)).map_err(shown)?;
-        let (_shelf, note_one) = Shelf::<Entity>::of(project.wall).declared(NOTE, note).map_err(shown)?;
+        let note = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).and_then(|kind| kind.with(opened, Sensitivity::NotSensitive))?;
+        let (_shelf, note_one) = Shelf::<Entity>::of(project.wall).declared(NOTE, note)?;
         let circle = Membership::stating(node_state, Sensitivity::NotSensitive, Access::Open, &["open"], &["active"], Direction::Flat)
             .and_then(|stating: Stating| Count::between(1, 5).and_then(|per_node| stating.rule("open", "active", per_node, Count::at_most(3))))
-            .and_then(Stating::declared)
-            .map_err(shown)?;
-        let circle = Shelf::<Membership>::of(project.wall).declared(CIRCLE, circle).map_err(shown)?.1;
+            .and_then(Stating::declared)?;
+        let circle = Shelf::<Membership>::of(project.wall).declared(CIRCLE, circle)?.1;
         let kind_act = |reason: &str, declarations: Vec<Value>, kind: Value| with(with(body(reason), "declarations", Value::Array(declarations))?, "kinds_declared", json!([kind]));
         // The project declares the kinds; the wall, founded under it, declares the attributes and moves to each kind (as `Scene::built`).
-        let _noted = project.act_body(&server, &kind_act("declares the narrow note", vec![fact_declared(opened), fact_declared(state)], declared_kind(&note_one))?, Operation::Declare)?.applied("the project's declaration of the narrow note kind")?;
-        let _circled = project.act_body(&server, &kind_act("declares the narrow circle", vec![fact_declared(node_state)], declared_kind(&circle))?, Operation::Declare)?.applied("the project's declaration of the narrow circle kind")?;
+        let _noted = project.act_body(&server, &kind_act("declares the narrow note", vec![fact_declared(opened), fact_declared(state)], declared_kind(&note_one))?, &Operation::Declare)?.applied("the project's declaration of the narrow note kind")?;
+        let _circled = project.act_body(&server, &kind_act("declares the narrow circle", vec![fact_declared(node_state)], declared_kind(&circle))?, &Operation::Declare)?.applied("the project's declaration of the narrow circle kind")?;
         let _sealed = sealed::seal(&server, project.wall, Environment::Live)?;
         let (agent, noted, circled) = (project.declaring(&server, "Agent")?, project.declaring(&server, NOTE)?, project.declaring(&server, CIRCLE)?);
         let client = Client::found_narrow(&server, &common::Project::of(project.wall, agent), opened)?;
         let attributes = with(body("declares the attributes the narrow kinds name"), "declarations", json!([fact_declared(opened), fact_declared(state), fact_declared(node_state)]))?;
-        let _attributes = client.act_body(&server, &attributes, Operation::Declare)?.applied("the wall's declaration of the narrow attributes")?;
-        let standing = [FactDeclaration::parse(&state.to_string(), &widest(FactType::Text)).map_err(shown)?, FactDeclaration::parse(&opened.to_string(), &widest(FactType::Text)).map_err(shown)?, FactDeclaration::parse(&node_state.to_string(), &widest(FactType::Text)).map_err(shown)?];
-        let _noted = client.moved(&server, "moves to the narrow note", &Carried::moved(project.wall, &note_one, noted, &standing).map_err(shown)?)?;
-        let _circled = client.moved(&server, "moves to the narrow circle", &Carried::moved(project.wall, &circle, circled, &standing).map_err(shown)?)?;
-        let noting = |words: &str| json!({"kind": NOTE, "version": 1, "facts": [
+        let _attributes = client.act_body(&server, &attributes, &Operation::Declare)?.applied("the wall's declaration of the narrow attributes")?;
+        let standing = [FactDeclaration::parse(&state.to_string(), &widest(&FactType::Text))?, FactDeclaration::parse(&opened.to_string(), &widest(&FactType::Text))?, FactDeclaration::parse(&node_state.to_string(), &widest(&FactType::Text))?];
+        let _noted = client.moved(&server, "moves to the narrow note", &Carried::moved(project.wall, &note_one, noted, &standing)?)?;
+        let _circled = client.moved(&server, "moves to the narrow circle", &Carried::moved(project.wall, &circle, circled, &standing)?)?;
+        let noting = |words: &str| json!({"kind": NOTE, "version": 1_i64, "facts": [
             {"attribute": state.to_string(), "value": text("open"), "stance": "assert"},
             {"attribute": opened.to_string(), "value": text(words), "stance": "assert"},
         ]});
-        let opened_agent = |words: &str| json!({"kind": "Agent", "version": 1, "facts": [{"attribute": STATE.to_string(), "value": text(words), "stance": "assert"}]});
+        let opened_agent = |words: &str| json!({"kind": "Agent", "version": 1_i64, "facts": [{"attribute": STATE.to_string(), "value": text(words), "stance": "assert"}]});
         let started = with(body("starts two notes and an agent of the first agent's"), "starts", json!([noting("first words"), noting("later words"), opened_agent("active")]))?;
-        let made = client.act_body(&server, &started, Operation::Start)?;
+        let made = client.act_body(&server, &started, &Operation::Start)?;
         let starts_act = made.applied("the first agent's starts in the narrow scene")?;
         let units = made.units()?;
         let (first_note, second_note, first) = match units.as_slice() {
             [one, other, agent] => (*one, *other, *agent),
-            more => return Err(format!("the narrow scene started {} units, want 3: {made:?}", more.len())),
+            more => return Err(Failure::unequal("the number of units the narrow scene started", &3, &more.len()).within(&made)),
         };
-        let m_start = Starting::of_version(&agent_kind(client.project)?).map_err(shown)?.stating(FactAsk::new(STATE, FactValue::text("active").map_err(shown)?, Stance::Assert));
+        let m_start = Starting::of_version(&agent_kind(client.project)?)?.stating(FactAsk::new(STATE, FactValue::text("active")?, Stance::Assert));
         let other = Other { wall: client.wall, origin: id::issue(), agent: m_start.unit(), action: id::issue(), key: id::issue(), secret: secret() };
-        let started_m = Command::new(client.signer()?, String::from("starts the other agent"), Vec::new()).map_err(shown)?.starting(m_start.clone());
+        let started_m = Command::new(client.signer()?, String::from("starts the other agent"), Vec::new())?.starting(m_start.clone());
         let _m = post_command(&server, client.wall, &started_m)?.applied("the other agent started")?;
-        let keyed = Command::new(client.signer()?, String::from("begins the other agent's key"), Vec::new()).map_err(shown)?.beginning_key(other.public()?);
+        let keyed = Command::new(client.signer()?, String::from("begins the other agent's key"), Vec::new())?.beginning_key(other.public()?);
         let _key = post_command(&server, client.wall, &keyed)?.applied("the other agent's key begun")?;
-        let granting = Command::new(client.signer()?, String::from("grants the other agent Start"), Vec::new()).map_err(shown)?.creating_grant(&NewGrant::new(Operation::Start, &m_start)).map_err(shown)?;
+        let granting = Command::new(client.signer()?, String::from("grants the other agent Start"), Vec::new())?.creating_grant(&NewGrant::new(Operation::Start, &m_start))?;
         let _grant = post_command(&server, client.wall, &granting)?.applied("the other agent granted Start")?;
-        let theirs = Starting::of_version(&note_one).map_err(shown)?
-            .stating(FactAsk::new(state, FactValue::text("open").map_err(shown)?, Stance::Assert))
-            .stating(FactAsk::new(opened, FactValue::text("their words").map_err(shown)?, Stance::Assert));
+        let theirs = Starting::of_version(&note_one)?
+            .stating(FactAsk::new(state, FactValue::text("open")?, Stance::Assert))
+            .stating(FactAsk::new(opened, FactValue::text("their words")?, Stance::Assert));
         let theirs_id = theirs.unit();
-        let second = Starting::of_version(&agent_kind(client.project)?).map_err(shown)?.stating(FactAsk::new(STATE, FactValue::text("active").map_err(shown)?, Stance::Assert));
+        let second = Starting::of_version(&agent_kind(client.project)?)?.stating(FactAsk::new(STATE, FactValue::text("active")?, Stance::Assert));
         let second_id = second.unit();
-        let their_starts = Command::new(other.signer()?, String::from("the other agent starts its own note and agent"), Vec::new()).map_err(shown)?.starting(theirs).starting(second);
+        let their_starts = Command::new(other.signer()?, String::from("the other agent starts its own note and agent"), Vec::new())?.starting(theirs).starting(second);
         let other_act = post_command(&server, client.wall, &their_starts)?.applied("the other agent's starts")?;
         let beginning = client.act_body(&server, &with(body("begins a circle"), "nodes_begun", json!([{
             "first": {"unit": first.to_string()},
             "others": [{"unit": second_id.to_string()}],
             "facts": [{"attribute": node_state.to_string(), "value": text("open")}],
-            "kind": {"name": CIRCLE, "version": 1},
-        }]))?, Operation::Join)?.applied("the narrow circle begun")?;
-        let node = Beginning::by(client.wall, beginning, 0, &Named::unit(&first.to_string()).map_err(shown)?, Under::of(CIRCLE, 1).map_err(shown)?).map_err(shown)?.id();
-        Ok(Self { server, client, other, note: [first_note, second_note], theirs: theirs_id, first, second: second_id, node, starts_act, other_act })
+            "kind": {"name": CIRCLE, "version": 1_i64},
+        }]))?, &Operation::Join)?.applied("the narrow circle begun")?;
+        let circle_node = Beginning::by(client.wall, beginning, 0, &Named::unit(&first.to_string())?, Under::of(CIRCLE, 1)?)?.id();
+        Ok(Self { server, client, other, note: [first_note, second_note], theirs: theirs_id, first, second: second_id, node: circle_node, starts_act, other_act })
     }
 }

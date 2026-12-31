@@ -24,18 +24,18 @@ impl TextLimits {
         let length = Span::length(least, most, text::LIMIT)?;
         let choices = match choices {
             StatedChoices::Any => Choices::Any,
-            StatedChoices::Only(stated) => Choices::Only(Self::choices_of(&format, length.clone(), stated)?),
+            StatedChoices::Only(stated) => Choices::Only(Self::choices_of(&format, &length, stated)?),
         };
         Ok(Self { format, length, choices })
     }
 
-    fn choices_of(format: &BTreeSet<Class>, length: Span, stated: &[String]) -> Result<BTreeSet<String>, Refusal> {
+    fn choices_of(format: &BTreeSet<Class>, length: &Span, stated: &[String]) -> Result<BTreeSet<String>, Refusal> {
         if stated.is_empty() {
             return Err(Refusal::LimitsMissing);
         }
         let mut kept: BTreeSet<String> = BTreeSet::new();
         for choice in stated {
-            Self::fits(format, length.clone(), choice).map_err(|_outside| Refusal::ChoiceOutsideLimits)?;
+            Self::fits(format, length, choice).map_err(|_outside| Refusal::ChoiceOutsideLimits)?;
             if !kept.insert(text::parse(choice)?) {
                 return Err(Refusal::ChoiceRepeated);
             }

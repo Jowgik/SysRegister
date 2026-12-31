@@ -3,7 +3,7 @@
 use crate::refusal::Refusal;
 use crate::rules::held::Rules;
 use operators::outcome::Outcome;
-use operators::rule::Context;
+use operators::rule::{Context, Rule};
 
 impl Rules {
     /// Every rule holds for what `context` reads, judged in the order declared.
@@ -18,5 +18,12 @@ impl Rules {
             }
         }
         Ok(())
+    }
+
+    /// Whether a rule held here reads each member of a node by its own facts, so the members are read to judge it. Rules that do not
+    /// are judged by the node's facts and its members' count.
+    #[must_use]
+    pub fn reads_members(&self) -> bool {
+        self.held.iter().any(Rule::reads_members)
     }
 }

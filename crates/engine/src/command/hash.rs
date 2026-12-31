@@ -101,6 +101,7 @@ impl Keying {
         match self {
             Self::Begin(public) => std::iter::once(Field::Int(self.number())).chain(public.fields()).collect(),
             Self::End(key) => vec![Field::Int(self.number()), Field::Id(*key)],
+            Self::Named { public, meta } => std::iter::once(Field::Int(self.number())).chain(public.fields()).chain(meta.fields()).collect(),
         }
     }
 }
@@ -115,11 +116,11 @@ impl Reading {
 
 impl Founds {
     /// The two fields of a command's hash: the case's number (`Founds::number`, the one numbering the stored command writes too), then
-    /// its automation agent or absent.
+    /// its automation agent or its administration agent, or absent.
     const fn fields(&self) -> [Field<'static>; 2] {
         match self {
             Self::Not | Self::Wall => [Field::Int(self.number()), Field::Absent],
-            Self::Automated(agent) => [Field::Int(self.number()), Field::Id(*agent)],
+            Self::Automated(agent) | Self::Administers(agent) => [Field::Int(self.number()), Field::Id(*agent)],
         }
     }
 }
@@ -133,9 +134,9 @@ impl Erasing {
             Self::Listed(erasures) => {
                 let mut fields = vec![Field::count(erasures.len())?];
                 for each in erasures {
-                    let (first, rest) = each.first_and_rest();
-                    fields.extend([Field::Id(each.unit()), Field::Id(first), Field::count(rest.len())?]);
-                    fields.extend(rest.into_iter().map(Field::Id));
+                    let named = each.first_and_rest();
+                    fields.extend([Field::Id(each.unit()), Field::Id(named.first), Field::count(named.rest.len())?]);
+                    fields.extend(named.rest.into_iter().map(Field::Id));
                 }
                 Ok(fields)
             }
@@ -205,7 +206,19 @@ impl Command {
     /// # Errors
     /// `FieldTooLong` when a text, bytes or a list is longer than a leaf holds.
     pub fn hash(&self) -> Result<[u8; 32], UnitRefusal> {
-        let Self { origination: _signed_over_the_hash, trigger_facts, trigger_under, node_facts, content } = self;
+        if let Some(stored) = self.stored() {
+            return Ok(stored.hash());
+        }
+        self.hash_of(&self.content)
+    }
+
+    /// The hash of this command over `content` in place of its own: its own for `hash`, and for `rehashed` its own as the first attempt
+    /// of the ask would have named it.
+    ///
+    /// # Errors
+    /// As `hash`.
+    pub(super) fn hash_of(&self, content: &Content) -> Result<[u8; 32], UnitRefusal> {
+        let Self { origination: _signed_over_the_hash, trigger_facts, trigger_under, node_facts, content: _given, stored: _read_by_hash } = self;
         let mut fields = vec![Field::Text(COMMAND_TAG.into())];
         fields.extend(trigger_facts.fields()?);
         match trigger_under {

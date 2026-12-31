@@ -11,6 +11,15 @@ use base::mark::Read;
 use std::collections::{BTreeMap, BTreeSet};
 use trigger::key::{KeyEndRow, KeyRow};
 
+/// The key rows of one act (`Record::keyed_by`).
+#[derive(Debug)]
+pub struct KeyedBy<'r> {
+    /// The keys it began.
+    begun: Vec<&'r KeyRow<Read>>,
+    /// The keys it ended.
+    ended: Vec<&'r KeyEndRow<Read>>,
+}
+
 impl Record {
     /// Whether two sets of rows are the same rows, in whatever order the store gave them.
     fn alike<T: PartialEq>(stored: &[&T], made: &[&T]) -> bool {
@@ -18,13 +27,13 @@ impl Record {
     }
 
     /// The keys the act `tx` began and the ends it made: what the act's command makes of the origin's keys.
-    fn keyed_by(&self, tx: Uuid) -> (Vec<&KeyRow<Read>>, Vec<&KeyEndRow<Read>>) {
-        (self.keys.iter().filter(|row| row.tx() == tx).collect(), self.ends.iter().filter(|row| row.tx() == tx).collect())
+    fn keyed_by(&self, tx: Uuid) -> KeyedBy<'_> {
+        KeyedBy { begun: self.keys.iter().filter(|row| row.tx() == tx).collect(), ended: self.ends.iter().filter(|row| row.tx() == tx).collect() }
     }
 
     /// The determinism check: every stored command is run again, in sequence, on the engine `rerun`, a fresh database under the
     /// same wall keys, at the time its act recorded, and what it makes is compared with what is stored: the block's head, the
-    /// tree's path and each version's leaf. The wall is founded again on `rerun` by its first stored command and its first key.
+    /// tree's path, each version's leaf, and the units a refusal names with the head of the block that seals them in the wall's log. The wall is founded again on `rerun` by its first stored command and its first key.
     /// A difference is a finding with its act; a command that cannot be read back, or has none stored, is one too, and the run
     /// ends there, since what follows depended on it. Nothing stored is written.
     ///
@@ -63,7 +72,7 @@ impl Record {
                         found.push(act.finding(Difference::Unreadable(Fault::TransactionDiffers.into())));
                         return Ok(found);
                     }
-                    (Some(_), Entry::Act(..) | Entry::Repeat(..)) | (None, Entry::Act(..) | Entry::Repeat(..)) => commands.push(command),
+                    (Some(_) | None, Entry::Act(..) | Entry::Repeat(..)) => commands.push(command),
                 },
                 Err(unkept) => {
                     found.push(act.finding(unkept.into()));
@@ -112,8 +121,9 @@ impl Record {
             if act.path != again.path {
                 found.push(act.finding(Difference::Path { stored: act.path.clone(), made: again.path.clone() }));
             }
-            let ((stored_keys, stored_ends), (made_keys, made_ends)) = (self.keyed_by(act.id()), made.keyed_by(again.id()));
-            keys_made_again = keys_made_again && Self::alike(&stored_keys, &made_keys) && Self::alike(&stored_ends, &made_ends);
+            found.extend(act.units_differ(again)?.into_iter().map(|difference| act.finding(difference)));
+            let (stored_by, made_by) =(self.keyed_by(act.id()), made.keyed_by(again.id()));
+            keys_made_again = keys_made_again && Self::alike(&stored_by.begun, &made_by.begun) && Self::alike(&stored_by.ended, &made_by.ended);
             // Keyed by unit: the leaf of the first version the re-run made of each unit.
             let mut remade: BTreeMap<Uuid, [u8; 32]> = BTreeMap::new();
             for other in &again.versions {

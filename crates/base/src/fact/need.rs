@@ -12,4 +12,4 @@ pub enum Need {
     Required,
 }
 
-crate::numbered!(Need, number, Refusal::NeedUnknown, Optional = 1, Required = 2);
+crate::numbered!(Need, number, Refusal::NeedUnknown | SentNeedUnknown, Optional = 1, Required = 2);

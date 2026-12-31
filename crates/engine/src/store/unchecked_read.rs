@@ -1,7 +1,7 @@
 //! Reading rows without checking their tags, for the seal's verification.
 
 use super::selected::Selected;
-use super::unread::Unread;
+use super::unread::{Readable, Unread};
 use super::work::Work;
 use crate::refusal::Refusal;
 use sea_query::IntoIden;
@@ -13,7 +13,7 @@ impl Work {
     ///
     /// # Errors
     /// The database library's refusal, or a column of a row that is no cell the engine stores.
-    pub(crate) async fn select_readable<S: Reads>(&mut self, select: Selected) -> Result<(Vec<S>, Vec<Unread>), Refusal>
+    pub(crate) async fn select_readable<S: Reads>(&mut self, select: Selected) -> Result<Readable<S>, Refusal>
     where
         Refusal: From<S::Refusal>,
     {
@@ -25,14 +25,14 @@ impl Work {
     ///
     /// # Errors
     /// As `select_readable`.
-    pub(crate) async fn select_carrying<S: Reads>(&mut self, select: Selected, carried: S::Column) -> Result<(Vec<S>, Vec<Unread>), Refusal>
+    pub(crate) async fn select_carrying<S: Reads>(&mut self, select: Selected, carried: S::Column) -> Result<Readable<S>, Refusal>
     where
         Refusal: From<S::Refusal>,
     {
         self.readable::<S>(select.columns_of::<S>(vec![carried.into_iden()])?).await
     }
 
-    async fn readable<S: Reads>(&mut self, select: Selected) -> Result<(Vec<S>, Vec<Unread>), Refusal>
+    async fn readable<S: Reads>(&mut self, select: Selected) -> Result<Readable<S>, Refusal>
     where
         Refusal: From<S::Refusal>,
     {
@@ -47,6 +47,6 @@ impl Work {
                 Err(refusal) => unread.push(Unread { cells, own, refusal: Refusal::from(refusal) }),
             }
         }
-        Ok((read, unread))
+        Ok(Readable { read, unread })
     }
 }

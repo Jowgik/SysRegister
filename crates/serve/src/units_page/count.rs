@@ -13,7 +13,7 @@ use trigger::claim::Received;
 fn counted_kind(text: Option<&str>) -> Result<Option<String>, Refusal> {
     let mut kind = None;
     for (key, value) in pairs(text)? {
-        if key == contract::wire::KIND {
+        if key == wire::KIND {
             kind = Some(value);
         } else {
             return Err(Refusal::QueryValueWrong);
@@ -24,9 +24,9 @@ fn counted_kind(text: Option<&str>) -> Result<Option<String>, Refusal> {
 
 impl Front {
     /// `GET /v1/walls/{wall}/units/count`: how many units of each kind the read grant reaches, from the writer's memory.
-    pub(crate) async fn units_count(&self, wall: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn units_count(&self, wall: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, &received).await?;
+        let reader = self.proven(&opened, received, &action::operation::Operation::Read).await?;
         let named = counted_kind(query)?;
         let counts = reader.unit_counts().await?;
         // A kind is listed when the read grant reaches at least one of its units; a kind no act of the wall carried is unknown.
@@ -40,7 +40,7 @@ impl Front {
         let mut total = 0_usize;
         let mut kinds = Vec::with_capacity(held.len());
         for (kind, units) in held {
-            total = total.checked_add(units).ok_or_else(|| Refusal::from(engine::refusal::Refusal::from(seal::refusal::Refusal::CountBeyondRange)))?;
+            total = wire::count::summed(total, units)?;
             kinds.push(KindCountAnswer { kind, units: wire::counted(units)? });
         }
         Ok(Reply::ok(json!(UnitCountsAnswer { kinds, total: wire::counted(total)? })))

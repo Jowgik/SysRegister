@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 impl Roster {
     /// The nodes `node` is a member of, each once.
     fn parents(&self, node: Uuid) -> std::vec::IntoIter<Uuid> {
-        match self.nodes_of(Member::Node(node)) {
+        match self.nodes_of(&Member::Node(node)) {
             crate::roster::Joined::Ever(nodes) => nodes.iter().copied().collect::<Vec<Uuid>>().into_iter(),
             crate::roster::Joined::Never => Vec::new().into_iter(),
         }
@@ -30,29 +30,26 @@ impl Roster {
         let mut reentered = false;
         while let Some(top) = stack.last_mut() {
             let at = top.0;
-            match top.1.next() {
-                Some(next) => {
-                    if on_path.contains(&next) {
-                        shape = Shape::Looped;
-                        if next == from {
-                            reentered = true;
-                        }
-                    } else if !done.contains(&next) {
-                        let level = stack.len();
-                        if level > bound {
-                            return Err(Refusal::WalkTooDeep);
-                        }
-                        deepest = deepest.max(level);
-                        reached.push(next);
-                        let _entered = on_path.insert(next);
-                        stack.push((next, self.parents(next)));
+            if let Some(next) = top.1.next() {
+                if on_path.contains(&next) {
+                    shape = Shape::Looped;
+                    if next == from {
+                        reentered = true;
                     }
+                } else if !done.contains(&next) {
+                    let level = stack.len();
+                    if level > bound {
+                        return Err(Refusal::WalkTooDeep);
+                    }
+                    deepest = deepest.max(level);
+                    reached.push(next);
+                    let _entered = on_path.insert(next);
+                    stack.push((next, self.parents(next)));
                 }
-                None => {
-                    let _left = on_path.remove(&at);
-                    let _finished = done.insert(at);
-                    let _popped = stack.pop();
-                }
+            } else {
+                let _left = on_path.remove(&at);
+                let _finished = done.insert(at);
+                let _popped = stack.pop();
             }
         }
         Ok(Walk { reached, deepest, shape, reentered })

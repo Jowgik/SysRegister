@@ -20,17 +20,8 @@ impl Walls {
         let headers: Vec<transaction::Header<Cause, base::mark::Read>> =
             self.select(by, &Read::<transaction::Header<Cause, base::mark::Read>>::of()?.at_most(TransactionColumn::Time, date)?).await?;
         let repeats: Vec<RepeatRow<base::mark::Read>> = self.select(by, &Read::<RepeatRow<base::mark::Read>>::of()?.at_most(RepeatColumn::Time, date)?).await?;
-        let mut committed = Vec::with_capacity(headers.len().saturating_add(repeats.len()));
-        for header in &headers {
-            if let Some(sequence) = blocks.sealing(header.id()) {
-                committed.push(Commit::of(sequence, header.time()));
-            }
-        }
-        for repeat in &repeats {
-            if let Some(sequence) = blocks.repeat_sealing(repeat.trigger()) {
-                committed.push(Commit::of(sequence, repeat.time()));
-            }
-        }
-        Ok(committed)
+        let acts = headers.iter().filter_map(|header| blocks.sealing(header.id()).map(|sequence| Commit::of(sequence, header.time())));
+        let repeated = repeats.iter().filter_map(|repeat| blocks.repeat_sealing(repeat.trigger()).map(|sequence| Commit::of(sequence, repeat.time())));
+        Ok(acts.chain(repeated).collect())
     }
 }

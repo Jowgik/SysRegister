@@ -17,29 +17,42 @@ impl Refused {
 
     /// The same refusal on the line the last of `anchors` is found at, its `occurrence`.
     fn lined_at(mut self, text: &str, anchors: &[&str], occurrence: Occurrence) -> Self {
-        let mut from = 0_usize;
-        for (place, anchor) in anchors.iter().enumerate() {
-            let quoted = format!("\"{anchor}\"");
-            let last = place.saturating_add(1) == anchors.len();
-            let passes: usize = match (last, &occurrence) {
-                (true, Occurrence::Second) => 2,
-                (true, Occurrence::First) | (false, Occurrence::First | Occurrence::Second) => 1,
-            };
-            for pass in 0..passes {
-                if let Some(found) = text.get(from..).and_then(|rest| rest.split_once(quoted.as_str())).map(|(before, _after)| before.len()) {
-                    from = from.saturating_add(found);
-                    if pass.saturating_add(1) < passes {
-                        from = from.saturating_add(quoted.len());
+        // The text from the last anchor found on: a part of the text, never an offset into it, so no place is added up.
+        let mut rest = text;
+        for anchor in anchors {
+            if let Some(found) = found_in(rest, &quoted(anchor)) {
+                rest = found;
+            }
+        }
+        match (occurrence, anchors.last()) {
+            (Occurrence::Second, Some(anchor)) => {
+                let name = quoted(anchor);
+                if let Some(past) = rest.strip_prefix(name.as_str()) {
+                    rest = past;
+                    if let Some(again) = found_in(past, &name) {
+                        rest = again;
                     }
                 }
             }
+            (Occurrence::Second, None) | (Occurrence::First, Some(_) | None) => {}
         }
-        self.line = match text.get(..from) {
+        self.line = match text.strip_suffix(rest) {
             Some(before) => before.split('\n').count(),
             None => 1,
         };
         self
     }
+}
+
+/// An anchor as the text writes it: a name between its quotes.
+fn quoted(anchor: &str) -> String {
+    format!("\"{anchor}\"")
+}
+
+/// `text` from the first place it holds `name` on, or none when it does not hold it.
+fn found_in<'t>(text: &'t str, name: &str) -> Option<&'t str> {
+    let (before, _after) = text.split_once(name)?;
+    text.strip_prefix(before)
 }
 
 /// Which occurrence of a name a refusal's line is read at.

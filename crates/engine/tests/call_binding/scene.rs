@@ -5,7 +5,7 @@
 //! to `shop`. A caller gives the three arguments and nothing else.
 
 use unit::records::Stateful;
-use crate::common::{Lane, Sealed, World, lane, ok, rows, shown};
+use crate::common::{Failure, Lane, Sealed, World, lane, ok, rows};
 use engine::bind::Param;
 use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, UpdateStatement};
 use sqlx::postgres::PgPoolOptions;
@@ -68,41 +68,39 @@ pub(crate) struct Scene {
 pub(crate) const PRICE: i64 = 1_250;
 
 /// The kind of a unit that states a price and a note, in the state "active"; `sides` says what it may do with gold.
-fn entity(state: Uuid, names: &Names, gold: Uuid, sides: Sides) -> Result<Entity, String> {
+fn entity(state: Uuid, names: &Names, gold: Uuid, sides: Sides) -> Result<Entity, Failure> {
     let kept = Entity::new(state, "active", Sensitivity::NotSensitive, Access::Open)
         .and_then(|entity| entity.with(names.price, Sensitivity::NotSensitive))
-        .and_then(|entity| entity.with(names.note, Sensitivity::NotSensitive))
-        .map_err(shown)?;
-    kept.valued(sides).measuring(gold).map_err(shown)
+        .and_then(|entity| entity.with(names.note, Sensitivity::NotSensitive))?;
+    Ok(kept.valued(sides).measuring(gold)?)
 }
 
 /// The kind of the node a sale begins: "open", holding members in the state "active", with no count rule.
-fn ledger(state: Uuid) -> Result<Membership, String> {
-    Membership::stating(state, Sensitivity::NotSensitive, Access::Open, &["open"], &["active"], Direction::Flat)
+fn ledger(state: Uuid) -> Result<Membership, Failure> {
+    Ok(Membership::stating(state, Sensitivity::NotSensitive, Access::Open, &["open"], &["active"], Direction::Flat)
         .and_then(|stating| stating.rule("open", "active", Count::any(), Count::any()))
-        .and_then(Stating::declared)
-        .map_err(shown)
+        .and_then(Stating::declared)?)
 }
 
 impl Scene {
     /// The operation kind `sale` with its four bound steps; `starts` is the kind its first unit is started under, and with `paying` the
     /// last step moves the price from that unit to the shop.
-    pub(crate) fn sale_kind(&self, starts: &str, paying: bool) -> Result<Operation, String> {
+    pub(crate) fn sale_kind(&self, starts: &str, paying: bool) -> Result<Operation, Failure> {
         let (state, gold) = (self.world.attribute, self.world.measure);
         let mut steps = vec![
-            Bound::start("sale", starts, &[(self.names.price, "price"), (self.names.note, "note")]).map_err(shown)?,
-            Bound::start("shop", SHOP_UNIT, &[]).map_err(shown)?,
-            Bound::join(LEDGER, "sale", &["shop"], &[(state, "opened")]).map_err(shown)?,
+            Bound::start("sale", starts, &[(self.names.price, "price"), (self.names.note, "note")])?,
+            Bound::start("shop", SHOP_UNIT, &[])?,
+            Bound::join(LEDGER, "sale", &["shop"], &[(state, "opened")])?,
         ];
         if paying {
-            steps.push(Bound::path(gold, "price", "sale", "shop").map_err(shown)?);
+            steps.push(Bound::path(gold, "price", "sale", "shop")?);
         }
         let grant = if paying { Primitive::Move } else { Primitive::Join };
-        Operation::declared(&[("price", unit::operations::ParameterType::Fact(FactType::Amount)), ("note", unit::operations::ParameterType::Fact(FactType::Text)), ("opened", unit::operations::ParameterType::Fact(FactType::Text))], grant, steps, &[]).map_err(shown)
+        Ok(Operation::declared(&[("price", unit::operations::ParameterType::Fact(FactType::Amount)), ("note", unit::operations::ParameterType::Fact(FactType::Text)), ("opened", unit::operations::ParameterType::Fact(FactType::Text))], grant, steps, &[])?)
     }
 
     /// A project and a business wall, founded, the business wall declaring nothing yet (a replay starts from here).
-    pub(crate) async fn bare() -> Result<Self, String> {
+    pub(crate) async fn bare() -> Result<Self, Failure> {
         let lane = lane().await?;
         let names = Names { price: base::id::issue(), note: base::id::issue() };
         let mut world = World::generic();
@@ -114,12 +112,12 @@ impl Scene {
     }
 
     /// The command that declares the attributes and the measure the kinds name.
-    pub(crate) fn setup(&self) -> Result<DeclaringCommand, String> {
+    pub(crate) fn setup(&self) -> Result<DeclaringCommand, Failure> {
         self.named(self.world.bootstrap()?)
     }
 
     /// `declaring` with every attribute the kinds name besides the wall's state declared.
-    fn named(&self, declaring: DeclaringCommand) -> Result<DeclaringCommand, String> {
+    fn named(&self, declaring: DeclaringCommand) -> Result<DeclaringCommand, Failure> {
         let mut declaring = declaring;
         for fact in Self::facts(&self.names)? {
             declaring = declaring.declaring(Declare::Fact(fact));
@@ -129,22 +127,22 @@ impl Scene {
 
     /// Every attribute the kinds name besides the wall's state, each with its limits: the one list the business wall's setup and the
     /// project's founding read.
-    fn facts(names: &Names) -> Result<Vec<FactDeclaration>, String> {
+    fn facts(names: &Names) -> Result<Vec<FactDeclaration>, Failure> {
         let amounts = StatedLimits::amount(0, 9_000_000_000_000_000);
         Ok(vec![
-            FactDeclaration::parse(&names.price.to_string(), &amounts).map_err(shown)?,
-            FactDeclaration::parse(&names.note.to_string(), &World::any_text()).map_err(shown)?,
+            FactDeclaration::parse(&names.price.to_string(), &amounts)?,
+            FactDeclaration::parse(&names.note.to_string(), &World::any_text())?,
         ])
     }
 
     /// What the project wall's founding declares beside the state, which its agent kind declares by the world's attribute: every
     /// attribute the kinds name, so the declaration door (JG056) admits each kind it carries, with no act after the founding.
-    fn project_facts(names: &Names) -> Result<Vec<FactDeclaration>, String> {
+    fn project_facts(names: &Names) -> Result<Vec<FactDeclaration>, Failure> {
         Self::facts(names)
     }
 
     /// A project and a business wall that declares what the kinds name and holds every kind of a sale, the operation `sale` at version 1.
-    pub(crate) async fn selling() -> Result<Self, String> {
+    pub(crate) async fn selling() -> Result<Self, Failure> {
         let scene = Self::bare().await?;
         ok(scene.writer.apply(scene.setup()?).await, "the wall declares the attributes and the measure")?;
         let (state, gold) = (scene.world.attribute, scene.world.measure);
@@ -160,116 +158,116 @@ impl Scene {
     }
 
     /// The command by which the wall moves to `version`.
-    pub(crate) fn moving<B: Body + Clone>(&self, version: &Version<B>) -> Result<Command, String> {
-        carry(&self.world, &Carried::moved(self.pwriter.wall(), version, self.sealed.of(version)?, &self.covers()?).map_err(shown)?)
+    pub(crate) fn moving<B: Body + Clone>(&self, version: &Version<B>) -> Result<Command, Failure> {
+        carry(&self.world, &Carried::moved(self.pwriter.wall(), version, self.sealed.of(version)?, &self.covers()?)?)
     }
 
     /// The proof that declarations stand for the state and every attribute the kinds of this scene name.
-    fn covers(&self) -> Result<Vec<FactDeclaration>, String> {
-        let mut all = vec![FactDeclaration::parse(&self.world.attribute.to_string(), &World::any_text()).map_err(shown)?];
+    fn covers(&self) -> Result<Vec<FactDeclaration>, Failure> {
+        let mut all = vec![FactDeclaration::parse(&self.world.attribute.to_string(), &World::any_text())?];
         all.extend(Self::project_facts(&self.names)?);
         Ok(all)
     }
 
     /// A start of a unit of the entity kind `name` (version 1, held with `sides`), stating nothing yet: the kind gives the start its sides.
-    pub(crate) fn unit_start(&self, name: &str, sides: record::value::Sides) -> Result<engine::command::Starting, String> {
+    pub(crate) fn unit_start(&self, name: &str, sides: Sides) -> Result<engine::command::Starting, Failure> {
         let version = self.version_of(name, entity_for(self.world.attribute, &self.names, self.world.measure, sides)?)?;
-        engine::command::Starting::of_version(&version).map_err(shown)
+        Ok(engine::command::Starting::of_version(&version)?)
     }
 
     /// The project declares `version`.
-    pub(crate) async fn declare<B: Body + Clone>(&self, version: &Version<B>) -> Result<(), String> {
-        self.sealed.declared(&self.lane.walls, &self.pwriter, carry(&self.project, &self.defines.defines(version, &self.covers()?).map_err(shown)?)?, version, "the project declares a kind").await
+    pub(crate) async fn declare<B: Body + Clone>(&self, version: &Version<B>) -> Result<(), Failure> {
+        self.sealed.declared(&self.lane.walls, &self.pwriter, carry(&self.project, &self.defines.defines(version, &self.covers()?)?)?, version, "the project declares a kind").await
     }
 
     /// The project declares `version` 1 of `name`, then the wall moves to it.
-    pub(crate) async fn hold<B: Body + Clone>(&self, name: &str, body: B) -> Result<Version<B>, String> {
-        let (_shelf, version) = Shelf::<B>::of(self.pwriter.wall()).declared(name, body).map_err(shown)?;
-        self.sealed.declared(&self.lane.walls, &self.pwriter, carry(&self.project, &self.defines.defines(&version, &self.covers()?).map_err(shown)?)?, &version, "the project declares a kind").await?;
-        self.take(&version).await?;
+    pub(crate) async fn hold<B: Body + Clone>(&self, name: &str, body: B) -> Result<Version<B>, Failure> {
+        let (_shelf, version) = Shelf::<B>::of(self.pwriter.wall()).declared(name, body)?;
+        Box::pin(self.sealed.declared(&self.lane.walls, &self.pwriter, carry(&self.project, &self.defines.defines(&version, &self.covers()?)?)?, &version, "the project declares a kind")).await?;
+        Box::pin(self.take(&version)).await?;
         Ok(version)
     }
 
     /// The project declares one more version of `name` after `earlier`, and nothing else.
-    pub(crate) async fn declare_next<B: Body + Clone>(&self, name: &str, earlier: &Version<B>, body: B) -> Result<Version<B>, String> {
+    pub(crate) async fn declare_next<B: Body + Clone>(&self, name: &str, earlier: &Version<B>, body: B) -> Result<Version<B>, Failure> {
         let mut stored = Vec::new();
         earlier.body().put(&mut stored);
-        let shelf = Shelf::<B>::restored_from(self.pwriter.wall(), &[(B::CLASS.number(), earlier.name().to_owned(), earlier.version(), stored)]).map_err(shown)?;
-        let (_shelf, version) = shelf.declared(name, body).map_err(shown)?;
-        self.sealed.declared(&self.lane.walls, &self.pwriter, carry(&self.project, &self.defines.defines(&version, &self.covers()?).map_err(shown)?)?, &version, "the project declares the next version").await?;
+        let restored = Shelf::<B>::restored_from(self.pwriter.wall(), &[(B::CLASS.number(), earlier.name().to_owned(), earlier.version(), stored)])?;
+        let (_shelf, version) = restored.declared(name, body)?;
+        self.sealed.declared(&self.lane.walls, &self.pwriter, carry(&self.project, &self.defines.defines(&version, &self.covers()?)?)?, &version, "the project declares the next version").await?;
         Ok(version)
     }
 
     /// The wall moves to `version`.
-    pub(crate) async fn take<B: Body + Clone>(&self, version: &Version<B>) -> Result<(), String> {
+    pub(crate) async fn take<B: Body + Clone>(&self, version: &Version<B>) -> Result<(), Failure> {
         ok(self.writer.apply(self.moving(version)?).await, "the wall moves to a kind")
     }
 
     /// The arguments of a sale at `price`.
-    pub(crate) fn arguments(price: i64) -> Result<Vec<(&'static str, FactValue)>, String> {
-        Ok(vec![("price", FactValue::amount(price).map_err(shown)?), ("note", FactValue::text("a note").map_err(shown)?), ("opened", FactValue::text("open").map_err(shown)?)])
+    pub(crate) fn arguments(price: i64) -> Result<Vec<(&'static str, FactValue)>, Failure> {
+        Ok(vec![("price", FactValue::amount(price)?), ("note", FactValue::text("a note")?), ("opened", FactValue::text("open")?)])
     }
 
     /// A call of the operation kind `kind` at `version`, its trigger signed under `grant`, with `arguments`.
-    pub(crate) fn calls(&self, kind: &str, version: i64, grant: Primitive, arguments: &[(&str, FactValue)]) -> Result<Call, String> {
-        Call::new(self.world.received()?, String::from("sells"), kind, version, grant, arguments).map_err(shown)
+    pub(crate) fn calls(&self, kind: &str, version: i64, grant: Primitive, arguments: &[(&str, FactValue)]) -> Result<Call, Failure> {
+        Ok(Call::new(self.world.received()?, String::from("sells"), kind, version, grant, arguments)?)
     }
 
     /// A sale at `price`: the call of `sale` at version 1.
-    pub(crate) fn sells(&self, price: i64) -> Result<Call, String> {
+    pub(crate) fn sells(&self, price: i64) -> Result<Call, Failure> {
         self.calls(SALE, 1, Primitive::Move, &Self::arguments(price)?)
     }
 
     /// The units the wall started, read back: each with the kind and version its start row holds.
-    pub(crate) async fn held_starts(&self) -> Result<Vec<Start<Read>>, String> {
+    pub(crate) async fn held_starts(&self) -> Result<Vec<Start<Read>>, Failure> {
         rows(&self.lane.walls, &self.writer, store::record::start::StartColumn::Table).await
     }
 
     /// Every holding row of the wall, read back.
-    pub(crate) async fn holdings(&self) -> Result<Vec<HoldingRow<Read>>, String> {
+    pub(crate) async fn holdings(&self) -> Result<Vec<HoldingRow<Read>>, Failure> {
         rows(&self.lane.walls, &self.writer, store::record::value::HoldingColumn::Table).await
     }
 
     /// What `unit` holds in `measure`: the sum of the amounts of its holding rows.
-    pub(crate) async fn balance(&self, unit: Uuid, held: Uuid) -> Result<i64, String> {
+    pub(crate) async fn balance(&self, unit: Uuid, held: Uuid) -> Result<i64, Failure> {
         let mut sum = 0_i64;
         for row in self.holdings().await?.iter().filter(|row| row.unit() == unit && row.measure() == held) {
-            sum = sum.checked_add(row.amount()).ok_or_else(|| String::from("a balance overflowed"))?;
+            sum = sum.checked_add(row.amount()).ok_or(Failure::overflow("a balance"))?;
         }
         Ok(sum)
     }
 
     /// The sum of the amounts of every holding row of `measure`: what the whole wall holds in it.
-    pub(crate) async fn held_in(&self, held: Uuid) -> Result<i64, String> {
+    pub(crate) async fn held_in(&self, held: Uuid) -> Result<i64, Failure> {
         let mut sum = 0_i64;
         for row in self.holdings().await?.iter().filter(|row| row.measure() == held) {
-            sum = sum.checked_add(row.amount()).ok_or_else(|| String::from("a sum overflowed"))?;
+            sum = sum.checked_add(row.amount()).ok_or(Failure::overflow("a sum of amounts"))?;
         }
         Ok(sum)
     }
 
     /// The findings of the seal's verification of `writer`'s wall.
-    pub(crate) async fn findings(&self, writer: &Writer) -> Result<usize, String> {
-        Ok(self.lane.walls.verify(writer, &Publication::Nothing).await.map_err(shown)?.findings().len())
+    pub(crate) async fn findings(&self, writer: &Writer) -> Result<usize, Failure> {
+        Ok(self.lane.walls.verify(writer, &Publication::Nothing).await?.findings().len())
     }
 }
 
 impl Scene {
     /// Runs `statement`, an update built around the engine (the engine has none), and returns the rows it touched.
-    pub(crate) async fn around(&self, statement: &UpdateStatement) -> Result<u64, String> {
-        let pool = PgPoolOptions::new().max_connections(2).connect(&self.lane.url).await.map_err(shown)?;
+    pub(crate) async fn around(&self, statement: &UpdateStatement) -> Result<u64, Failure> {
+        let pool = PgPoolOptions::new().max_connections(2).connect(&self.lane.url).await?;
         let (sql, values) = statement.build(PostgresQueryBuilder);
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(engine::store::Prepared::checked(sql));
         for value in values.0 {
-            query = Param::of(value).map_err(shown)?.bind(query);
+            query = Param::of(value)?.bind(query);
         }
-        let done = query.execute(&pool).await.map_err(shown)?;
+        let done = query.execute(&pool).await?;
         pool.close().await;
         Ok(done.rows_affected())
     }
 
     /// Changes the amount of every holding row of `unit`, around the engine; the rows touched.
-    pub(crate) async fn forge_holding(&self, unit: Uuid, amount: i64) -> Result<u64, String> {
+    pub(crate) async fn forge_holding(&self, unit: Uuid, amount: i64) -> Result<u64, Failure> {
         let mut update = Query::update();
         let statement = update
             .table(store::record::value::HoldingColumn::Table)
@@ -281,14 +279,14 @@ impl Scene {
 
 /// The command as a front delivers it: signed by its origin under the grant the command names, and sent with that trigger.
 impl Scene {
-    pub(crate) fn delivered(command: &Command) -> Result<Command, String> {
-        let received = command.signed().map_err(shown)?;
+    pub(crate) fn delivered(command: &Command) -> Result<Command, Failure> {
+        let received = command.signed()?;
         Ok(command.clone().delivered(received))
     }
 }
 
 /// The commands by which a bare wall moves to the four kinds a sale needs, in the order it needs them.
-pub(crate) async fn kinds_of(scene: &Scene) -> Result<Vec<Command>, String> {
+pub(crate) async fn kinds_of(scene: &Scene) -> Result<Vec<Command>, Failure> {
     let (state, gold) = (scene.world.attribute, scene.world.measure);
     let both = Sides::declare(Permit::Allowed, Permit::Allowed);
     let sale_unit = scene.version_of(SALE_UNIT, entity(state, &scene.names, gold, both.clone())?)?;
@@ -303,24 +301,24 @@ pub(crate) async fn kinds_of(scene: &Scene) -> Result<Vec<Command>, String> {
 }
 
 /// The 99th percentile of `times` (sorted here), in microseconds.
-pub(crate) fn p99(times: &mut [u128]) -> Result<u128, String> {
+pub(crate) fn p99(times: &mut [u128]) -> Result<u128, Failure> {
     times.sort_unstable();
-    let place = times.len().saturating_mul(99).checked_div(100).ok_or_else(|| String::from("no time"))?;
-    times.get(place).copied().ok_or_else(|| String::from("no times were taken"))
+    let place = times.len().checked_mul(99).and_then(|held| held.checked_div(100)).ok_or(Failure::overflow("a place among the times"))?;
+    times.get(place).copied().ok_or_else(|| Failure::missing("time taken at the place", &place))
 }
 
 /// How many of `count` were done in `ms` milliseconds, a second.
-pub(crate) fn per_second(count: usize, ms: u128) -> Result<u128, String> {
-    u128::try_from(count).map_err(shown)?.saturating_mul(1000).checked_div(ms).ok_or_else(|| String::from("no time passed"))
+pub(crate) fn per_second(count: usize, ms: u128) -> Result<u128, Failure> {
+    u128::try_from(count)?.checked_mul(1000).and_then(|scaled| scaled.checked_div(ms)).ok_or_else(|| Failure::missing("time passed, in whole milliseconds", &ms))
 }
 
 /// The kind of a unit that states a price and a note, for the tests of the unit parameter (`entity`, shared by the file beside it).
-pub(crate) fn entity_for(state: Uuid, names: &Names, gold: Uuid, sides: Sides) -> Result<Entity, String> {
+pub(crate) fn entity_for(state: Uuid, names: &Names, gold: Uuid, sides: Sides) -> Result<Entity, Failure> {
     entity(state, names, gold, sides)
 }
 
 /// The kind of a node that holds members in the state "active", for the tests of the unit parameter (`ledger`).
-pub(crate) fn ledger_for(state: Uuid) -> Result<Membership, String> {
+pub(crate) fn ledger_for(state: Uuid) -> Result<Membership, Failure> {
     ledger(state)
 }
 

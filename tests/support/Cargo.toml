@@ -21,10 +21,16 @@ unit = { path = "../../crates/unit" }
 # The refusals a row check names by their codes (row.rs).
 node = { path = "../../crates/node" }
 transaction = { path = "../../crates/transaction" }
+operators = { path = "../../crates/operators" }
 sea-query.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
+# The error a Rust source file's parse gives, which a failure keeps whole (failure.rs).
+syn.workspace = true
+# The line of that error: `Span::start` stands only under this crate's `span-locations` feature, which a build of this crate alone must
+# turn on for itself.
+proc-macro2.workspace = true
 # The one maker of a portal's proof of a request (`ProofBody::signed`), which `project::Portal` calls.
 contract = { path = "../../crates/contract" }
 

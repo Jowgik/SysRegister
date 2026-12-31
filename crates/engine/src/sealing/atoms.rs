@@ -69,7 +69,7 @@ impl Rows {
     }
 
     /// One trigger as its row recomputes it.
-    pub(super) fn trigger_into(&self, trigger: &trigger::Row<Read>, seen: &mut Observed<Refusal>) -> Result<(), Refusal> {
+    pub(super) fn trigger_into(&self, trigger: &trigger::Row<'_, Read>, seen: &mut Observed<Refusal>) -> Result<(), Refusal> {
         let facts: Vec<Fact> = self.trigger_facts.under(&trigger.id())?.iter().cloned().map(trigger::fact::Row::<Read>::into_fact).collect();
         let recomputed = match trigger.recomputed(facts) {
             Ok(leaf) => Recomputed::To(leaf),
@@ -85,7 +85,7 @@ impl Rows {
         let facts: Vec<Fact> = self.transaction_facts.under(&header.id())?.iter().cloned().map(transaction::fact::Row::<Read>::into_fact).collect();
         let recomputed = match self.triggers.under(&header.trigger())?.first() {
             Some(named) => match named.clone().checked(self.trigger_facts.under(&named.id())?.iter().cloned().map(trigger::fact::Row::<Read>::into_fact).collect()) {
-                Ok(trigger) => match Transaction::<crate::cause::Cause, Read>::assemble(header.clone(), Trigged::stored(&trigger), rows, facts) {
+                Ok(trigger) => match Transaction::<crate::cause::Cause, Read>::assemble(header.clone(), &Trigged::stored(&trigger), rows, facts) {
                     Ok(whole) => Recomputed::To(whole.leaf()),
                     Err(refusal) => Recomputed::refused(Refusal::Transaction(refusal)),
                 },

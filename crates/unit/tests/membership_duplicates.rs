@@ -8,17 +8,17 @@ use unit::membership::{Count, Direction, Duplicates, Membership, Node};
 use unit::refusal::Refusal;
 use unit::shelf::{Class, Shelf};
 
+use support::failure::Failure;
+
 mod common;
 
-fn shown<E: std::fmt::Debug>(error: E) -> String {
-    format!("{error:?}")
-}
+/// The kind of every member these nodes hold: a unit kind, none of them a node.
+const MEMBER: &str = "Item";
 
-fn kind() -> Result<Membership, String> {
-    Membership::stating(base::id::Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0b01), unit::records::Sensitivity::NotSensitive, unit::access::Access::Open, &["open"], &["item"], Direction::Flat)
+fn kind() -> Result<Membership, Refusal> {
+    Membership::stating(Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0b01), unit::records::Sensitivity::NotSensitive, unit::access::Access::Open, &["open"], &["item"], Direction::Flat)
         .and_then(|stating| stating.rule("open", "item", Count::any(), Count::any()))
         .and_then(unit::membership::Stating::declared)
-        .map_err(shown)
 }
 
 fn nodes(held: Vec<(Uuid, Node)>) -> BTreeMap<Uuid, Node> {
@@ -26,44 +26,47 @@ fn nodes(held: Vec<(Uuid, Node)>) -> BTreeMap<Uuid, Node> {
 }
 
 #[test]
-fn correct_membership_a_join_that_makes_two_nodes_hold_the_same_members_is_refused_only_when_the_rule_is_declared_jg1248() -> Result<(), String> {
+fn correct_membership_a_join_that_makes_two_nodes_hold_the_same_members_is_refused_only_when_the_rule_is_declared_jg1248() -> Result<(), Failure> {
     let allowed = kind()?;
     let refused = kind()?.no_duplicate_nodes();
     let (one, two) = (id::issue(), id::issue());
     let (x, y, z) = (id::issue(), id::issue(), id::issue());
-    let held = nodes(vec![(one, Node::in_state("open").with(x, "item").with(y, "item")), (two, Node::in_state("open").with(x, "item"))]);
-    let makes_same = |kind: &Membership| kind.joined(&held, two, y, "item");
-    let makes_different = |kind: &Membership| kind.joined(&held, two, z, "item");
+    let held = nodes(vec![(one, Node::in_state("open").with(x, MEMBER, "item").with(y, MEMBER, "item")), (two, Node::in_state("open").with(x, MEMBER, "item"))]);
+    let makes_same = |kind: &Membership| kind.joined(&held, two, y, MEMBER, "item");
+    let makes_different = |kind: &Membership| kind.joined(&held, two, z, MEMBER, "item");
     let got = (makes_same(&allowed), makes_same(&refused), makes_different(&refused), allowed.duplicates(), refused.duplicates());
-    if got == (Ok(()), Err(Refusal::NodeDuplicated), Ok(()), Duplicates::Allowed, Duplicates::Refused) { Ok(()) } else { Err(format!("got {got:?}")) }
+    let want = (Ok(()), Err(Refusal::NodeDuplicated), Ok(()), Duplicates::Allowed, Duplicates::Refused);
+    if got == want { Ok(()) } else { Err(Failure::unequal("a join that makes two nodes the same, with the rule and without", &want, &got)) }
 }
 
 #[test]
-fn correct_membership_a_leave_that_makes_two_nodes_hold_the_same_members_and_the_held_design_are_judged_jg1248() -> Result<(), String> {
+fn correct_membership_a_leave_that_makes_two_nodes_hold_the_same_members_and_the_held_design_are_judged_jg1248() -> Result<(), Failure> {
     let refused = kind()?.no_duplicate_nodes();
     let (one, two) = (id::issue(), id::issue());
     let (x, y) = (id::issue(), id::issue());
-    let held = nodes(vec![(one, Node::in_state("open").with(x, "item")), (two, Node::in_state("open").with(x, "item").with(y, "item"))]);
-    let apart = nodes(vec![(one, Node::in_state("open").with(x, "item")), (two, Node::in_state("open").with(y, "item"))]);
+    let held = nodes(vec![(one, Node::in_state("open").with(x, MEMBER, "item")), (two, Node::in_state("open").with(x, MEMBER, "item").with(y, MEMBER, "item"))]);
+    let apart = nodes(vec![(one, Node::in_state("open").with(x, MEMBER, "item")), (two, Node::in_state("open").with(y, MEMBER, "item"))]);
     let empties = nodes(vec![(one, Node::in_state("open")), (two, Node::in_state("open"))]);
     let got = (refused.left(&held, two, y), refused.admits(&held), refused.admits(&apart), refused.admits(&empties));
-    if got == (Err(Refusal::NodeDuplicated), Ok(()), Ok(()), Ok(())) { Ok(()) } else { Err(format!("got {got:?}")) }
+    let want = (Err(Refusal::NodeDuplicated), Ok(()), Ok(()), Ok(()));
+    if got == want { Ok(()) } else { Err(Failure::unequal("a leave that makes two nodes the same, then three designs held", &want, &got)) }
 }
 
 #[test]
-fn correct_membership_two_nodes_holding_the_same_members_in_the_design_held_are_refused_jg1248() -> Result<(), String> {
+fn correct_membership_two_nodes_holding_the_same_members_in_the_design_held_are_refused_jg1248() -> Result<(), Failure> {
     let refused = kind()?.no_duplicate_nodes();
     let allowed = kind()?;
     let x = id::issue();
-    let held = nodes(vec![(id::issue(), Node::in_state("open").with(x, "item")), (id::issue(), Node::in_state("open").with(x, "item"))]);
+    let held = nodes(vec![(id::issue(), Node::in_state("open").with(x, MEMBER, "item")), (id::issue(), Node::in_state("open").with(x, MEMBER, "item"))]);
     let got = (allowed.admits(&held), refused.admits(&held));
-    if got == (Ok(()), Err(Refusal::NodeDuplicated)) { Ok(()) } else { Err(format!("got {got:?}")) }
+    let want = (Ok(()), Err(Refusal::NodeDuplicated));
+    if got == want { Ok(()) } else { Err(Failure::unequal("two nodes the same in the design held, without the rule and with", &want, &got)) }
 }
 
 #[test]
-fn ssot_membership_the_duplicate_rule_is_read_back_from_what_the_act_declared() -> Result<(), String> {
+fn ssot_membership_the_duplicate_rule_is_read_back_from_what_the_act_declared() -> Result<(), Failure> {
     let kind = kind()?.no_duplicate_nodes().pairs_once();
-    let (_shelf, version) = Shelf::<Membership>::of(id::issue()).declared("sets", kind.clone()).map_err(shown)?;
-    let back = common::read::<Membership>(Class::Membership.number(), version.name(), version.version(), &version.encoded()).map_err(shown)?;
-    if *back.body() == kind && back.body().duplicates() == Duplicates::Refused { Ok(()) } else { Err(format!("read back {:?}", back.body())) }
+    let (_shelf, version) = Shelf::<Membership>::of(id::issue()).declared("sets", kind.clone())?;
+    let back = common::read::<Membership>(Class::Membership.number(), version.name(), version.version(), &version.encoded())?;
+    if *back.body() == kind && back.body().duplicates() == Duplicates::Refused { Ok(()) } else { Err(Failure::unequal("the kind read back with its duplicate rule", &kind, back.body())) }
 }

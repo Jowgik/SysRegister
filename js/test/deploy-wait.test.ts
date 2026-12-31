@@ -23,7 +23,12 @@ async function waiting(): Promise<Wait> {
   const text = `${SECRET_PREFIX}${toBase64(bytes).split("+").join("-").split("/").join("_").split("=").join("")}`;
   const place = JSON.stringify({
     key: file.id,
-    name: keyNameOf("production", file.id),
+    name: "dev service",
+    key_name: keyNameOf("production", file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write",
     environment: "production",
     origin: file.origin,
     project: { wall: project, agent: issueId() },
@@ -72,7 +77,7 @@ test("kinds that wait for the sealer and then are done end as done after two cal
   const { outcome, deploys } = await front(
     held,
     (call) => ({ status: 200, body: call === 1 ? answer(held, { sealing: ["Note"], done: false }) : answer(held, { done: true }) }),
-    (url) => sreg({ url, secretKey: held.text }).deploy(DEFINITIONS, "production", { intervalMs: 1, timeoutMs: 50, onProgress: (progress) => told.push([progress.case, ...progress.kinds]) }),
+    (url) => sreg({ url, secretKey: held.text }).deploy(DEFINITIONS, "production", "the first release", { intervalMs: 1, timeoutMs: 50, onProgress: (progress) => told.push([progress.case, ...progress.kinds]) }),
   );
   assert.equal(outcome.case, "done");
   assert.equal(outcome.calls, 2);
@@ -86,7 +91,7 @@ test("kinds that wait for the sealer and then a refusal end as refused", async (
   const { outcome, deploys } = await front(
     held,
     (call) => (call === 1 ? { status: 200, body: answer(held, { sealing: ["Note"], done: false }) } : { status: 409, body: answer(held, { done: false, refused }) }),
-    (url) => sreg({ url, secretKey: held.text }).deploy(DEFINITIONS, "production", { intervalMs: 1, timeoutMs: 50 }),
+    (url) => sreg({ url, secretKey: held.text }).deploy(DEFINITIONS, "production", "the first release", { intervalMs: 1, timeoutMs: 50 }),
   );
   assert.equal(outcome.case, "refused");
   assert.equal(outcome.calls, 2);
@@ -98,9 +103,9 @@ test("kinds that wait for the sealer for ever end as timed_out after exactly cei
   const { outcome, deploys } = await front(
     held,
     () => ({ status: 200, body: answer(held, { sealing: ["Note"], done: false }) }),
-    (url) => sreg({ url, secretKey: held.text }).deploy(DEFINITIONS, "production", { intervalMs: 1, timeoutMs: 5 }),
+    (url) => sreg({ url, secretKey: held.text }).deploy(DEFINITIONS, "production", "the first release", { intervalMs: 1, timeoutMs: 5 }),
   );
-  assert.deepEqual(outcome, { case: "timed_out", kinds: ["Note"], applied: [], calls: 5 });
+  assert.deepEqual(outcome, { case: "timed_out", kinds: ["Note"], applied: [], calls: 5, ending: [] });
   assert.equal(deploys, 5);
 });
 
@@ -111,8 +116,8 @@ test("a place named with the older jk_key_ prefix is accepted for the same key, 
   const secret = SecretKey.parse(`${SECRET_PREFIX}${toBase64(bytes).split("+").join("-").split("/").join("_").split("=").join("")}`);
   const current = keyNameOf("production", file.id);
   const older = current.replace("sreg_key_prod_", "jk_key_live_");
-  const json = { key: file.id, name: older, environment: "production", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } };
-  assert.equal(keyPlaceOf(new Fields("place", json), secret).name, older);
-  const unknown = new Fields("place", { ...json, name: older.slice(0, -1) + (older.endsWith("0") ? "1" : "0") });
+  const json = { key: file.id, name: "dev service", key_name: older, reason: null, tag: null, role: null, environment: "production", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } };
+  assert.equal(keyPlaceOf(new Fields("place", json), secret).keyName, older);
+  const unknown = new Fields("place", { ...json, key_name: older.slice(0, -1) + (older.endsWith("0") ? "1" : "0") });
   assert.throws(() => keyPlaceOf(unknown, secret), (failure: Error) => failure instanceof PlaceNotOfTheKey && failure.field === "name");
 });

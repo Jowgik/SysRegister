@@ -9,7 +9,7 @@ use trigger::refusal::Refusal as TriggerRefusal;
 
 impl Walls {
     /// Whether key `key` of origin `origin` is current in the wall `by` serves at `at` (microseconds): the check of a signed read
-    /// (ADR 0005, section 5), read from the wall's own key rows, those its BeginKey and EndKey acts wrote, each checked against its
+    /// (ADR 0005, section 5), read from the wall's own key rows, those its `BeginKey` and `EndKey` acts wrote, each checked against its
     /// tag. The current key is given back, to verify the read's signature by.
     ///
     /// # Errors
@@ -19,8 +19,8 @@ impl Walls {
     pub async fn current_key(&self, by: &Writer, origin: Uuid, key: Uuid, at: i64) -> Result<HeldKey, Refusal> {
         let mut work = self.begin(by).await?;
         let rows = work.origin_rows().await;
-        let (begun, ended) = work.ended(rows).await?;
-        let keys = trigger::key::KeySet::of(by.wall(), &begun, &ended)?;
+        let rows = work.ended(rows).await?;
+        let keys = trigger::key::KeySet::of(by.wall(), &rows.begun, &rows.ended)?;
         let held = keys.named(key)?;
         if held.origin() != origin {
             return Err(TriggerRefusal::KeyOfAnotherOrigin.into());

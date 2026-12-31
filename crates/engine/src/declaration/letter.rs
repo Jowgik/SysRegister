@@ -4,10 +4,23 @@
 //! format sealed with it admits the same characters on every engine of that version: `char::is_alphabetic`, whose table moves
 //! with the toolchain, is not called. The ranges are those of DerivedCoreProperties.txt of Unicode 15.1.0, written out once.
 
-/// Whether `character` is a letter: one pattern of every range, from its first to its last character, in order, none touching
-/// another. The one home of the table, matched by the compiler, so no list is stored or searched.
+/// Whether `character` is a letter: a pattern of every range, from its first to its last character, in order, none touching
+/// another, in eight parts each named by its first character. The one home of the table, matched by the compiler, so no list is
+/// stored or searched.
 #[must_use]
 pub(crate) const fn is_letter(character: char) -> bool {
+    letter_from_0041(character)
+        || letter_from_0a85(character)
+        || letter_from_0ea5(character)
+        || letter_from_1f18(character)
+        || letter_from_a960(character)
+        || letter_from_10860(character)
+        || letter_from_11909(character)
+        || letter_from_1d507(character)
+}
+
+/// The ranges of `is_letter` from U+0041 to U+0A83.
+const fn letter_from_0041(character: char) -> bool {
     matches!(
         character,
         '\u{0041}'..='\u{005a}'
@@ -103,7 +116,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{0a5e}'..='\u{0a5e}'
         | '\u{0a70}'..='\u{0a75}'
         | '\u{0a81}'..='\u{0a83}'
-        | '\u{0a85}'..='\u{0a8d}'
+    )
+}
+
+/// The ranges of `is_letter` from U+0A85 to U+0EA3.
+const fn letter_from_0a85(character: char) -> bool {
+    matches!(
+        character,
+        '\u{0a85}'..='\u{0a8d}'
         | '\u{0a8f}'..='\u{0a91}'
         | '\u{0a93}'..='\u{0aa8}'
         | '\u{0aaa}'..='\u{0ab0}'
@@ -195,7 +215,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{0e84}'..='\u{0e84}'
         | '\u{0e86}'..='\u{0e8a}'
         | '\u{0e8c}'..='\u{0ea3}'
-        | '\u{0ea5}'..='\u{0ea5}'
+    )
+}
+
+/// The ranges of `is_letter` from U+0EA5 to U+1F15.
+const fn letter_from_0ea5(character: char) -> bool {
+    matches!(
+        character,
+        '\u{0ea5}'..='\u{0ea5}'
         | '\u{0ea7}'..='\u{0eb9}'
         | '\u{0ebb}'..='\u{0ebd}'
         | '\u{0ec0}'..='\u{0ec4}'
@@ -287,7 +314,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{1d00}'..='\u{1dbf}'
         | '\u{1de7}'..='\u{1df4}'
         | '\u{1e00}'..='\u{1f15}'
-        | '\u{1f18}'..='\u{1f1d}'
+    )
+}
+
+/// The ranges of `is_letter` from U+1F18 to U+A952.
+const fn letter_from_1f18(character: char) -> bool {
+    matches!(
+        character,
+        '\u{1f18}'..='\u{1f1d}'
         | '\u{1f20}'..='\u{1f45}'
         | '\u{1f48}'..='\u{1f4d}'
         | '\u{1f50}'..='\u{1f57}'
@@ -379,7 +413,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{a8fd}'..='\u{a8ff}'
         | '\u{a90a}'..='\u{a92a}'
         | '\u{a930}'..='\u{a952}'
-        | '\u{a960}'..='\u{a97c}'
+    )
+}
+
+/// The ranges of `is_letter` from U+A960 to U+10855.
+const fn letter_from_a960(character: char) -> bool {
+    matches!(
+        character,
+        '\u{a960}'..='\u{a97c}'
         | '\u{a980}'..='\u{a9b2}'
         | '\u{a9b4}'..='\u{a9bf}'
         | '\u{a9cf}'..='\u{a9cf}'
@@ -471,7 +512,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{10837}'..='\u{10838}'
         | '\u{1083c}'..='\u{1083c}'
         | '\u{1083f}'..='\u{10855}'
-        | '\u{10860}'..='\u{10876}'
+    )
+}
+
+/// The ranges of `is_letter` from U+10860 to U+11906.
+const fn letter_from_10860(character: char) -> bool {
+    matches!(
+        character,
+        '\u{10860}'..='\u{10876}'
         | '\u{10880}'..='\u{1089e}'
         | '\u{108e0}'..='\u{108f2}'
         | '\u{108f4}'..='\u{108f5}'
@@ -563,7 +611,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{11800}'..='\u{11838}'
         | '\u{118a0}'..='\u{118df}'
         | '\u{118ff}'..='\u{11906}'
-        | '\u{11909}'..='\u{11909}'
+    )
+}
+
+/// The ranges of `is_letter` from U+11909 to U+1D505.
+const fn letter_from_11909(character: char) -> bool {
+    matches!(
+        character,
+        '\u{11909}'..='\u{11909}'
         | '\u{1190c}'..='\u{11913}'
         | '\u{11915}'..='\u{11916}'
         | '\u{11918}'..='\u{11935}'
@@ -655,7 +710,14 @@ pub(crate) const fn is_letter(character: char) -> bool {
         | '\u{1d4bb}'..='\u{1d4bb}'
         | '\u{1d4bd}'..='\u{1d4c3}'
         | '\u{1d4c5}'..='\u{1d505}'
-        | '\u{1d507}'..='\u{1d50a}'
+    )
+}
+
+/// The ranges of `is_letter` from U+1D507 to U+323AF.
+const fn letter_from_1d507(character: char) -> bool {
+    matches!(
+        character,
+        '\u{1d507}'..='\u{1d50a}'
         | '\u{1d50d}'..='\u{1d514}'
         | '\u{1d516}'..='\u{1d51c}'
         | '\u{1d51e}'..='\u{1d539}'

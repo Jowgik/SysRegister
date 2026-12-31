@@ -4,9 +4,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 #[test]
-fn compile_proof_a_mod_and_a_kind_property_are_made_only_by_their_constructors() -> Result<(), String> {
+fn compile_proof_a_mod_and_a_kind_property_are_made_only_by_their_constructors() -> Result<(), Failure> {
     alone::all(
         "mod",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/unit_mod/programs"),

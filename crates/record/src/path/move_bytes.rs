@@ -15,7 +15,7 @@ impl Part for Move {
         put.id(self.to);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         Self::declared(take.id()?, take.number()?, take.id()?, take.id()?)
     }
 }

@@ -1,130 +1,104 @@
 //! An operation kind declared: its parameters, its grant and its expansion judged together.
 
 use crate::operations::bound::Bound;
+use crate::operations::declaring::Declaring;
 use crate::operations::kind::Operation;
-use crate::operations::node_name::NodeName;
+use crate::operations::parameter::Parameter;
 use crate::operations::parameter_type::ParameterType;
+use crate::operations::step::{Action, Step};
 use crate::records::Sensitivity;
 use crate::refusal::Refusal;
 use crate::rules::{Over, Rules};
 use action::operation::Operation as Primitive;
-use base::fact::FactType;
 use base::id::Uuid;
 use base::text::named;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+
+impl ParameterType {
+    /// The type with the name of its unit kind held to what a text column takes.
+    fn checked(&self) -> Result<Self, Refusal> {
+        Ok(match self {
+            Self::Fact(fact_type) => Self::Fact(fact_type.clone()),
+            Self::Unit(kind) => Self::Unit(named(kind)?),
+        })
+    }
+}
+
+impl Parameter {
+    /// The parameter with each name in it held to what a text column takes.
+    fn checked(&self) -> Result<Self, Refusal> {
+        Ok(match self {
+            Self::Required(required) => Self::Required(required.checked()?),
+            Self::Optional(optional) => Self::Optional(optional.checked()?),
+            Self::List(fields) => {
+                if fields.is_empty() {
+                    return Err(Refusal::ListWithoutField);
+                }
+                Self::List(fields.iter().map(|(name, field)| Ok((named(name)?, field.checked()?))).collect::<Result<BTreeMap<_, _>, Refusal>>()?)
+            }
+        })
+    }
+}
 
 impl Operation {
-    /// A unit a step names: made by an earlier step, or a unit parameter, which the call then reads.
-    fn placed(name: &str, made: &BTreeSet<String>, kinds: &BTreeMap<String, String>, used: &mut BTreeSet<String>) -> Result<(), Refusal> {
-        if made.contains(name) {
-            return Ok(());
-        }
-        Self::held(name, kinds, used)
-    }
-
-    /// A unit a step names that must be an existing unit: a unit parameter, which the call then reads.
-    fn held(name: &str, kinds: &BTreeMap<String, String>, used: &mut BTreeSet<String>) -> Result<(), Refusal> {
-        if kinds.contains_key(name) {
-            let _seen = used.insert(name.to_owned());
-            Ok(())
-        } else {
-            Err(Refusal::UnitUnknown)
-        }
-    }
-
-    /// An operation kind from its parameters in order, each typed by a fact type or by a unit kind, the grant it needs, its expansion and
-    /// the attributes its actions may state facts of: the one door to a declared operation kind. The attributes are always stated: an
-    /// empty list is the developer's own choice that no action of the kind states a fact, never a default and never "any".
+    /// An operation kind from its parameters in order, each typed by a fact type or by a unit kind and given in every call, the grant it
+    /// needs, its expansion of primitives that always run and the attributes its actions may state facts of: `varying` of those. The
+    /// attributes are always stated: an empty list is the developer's own choice that no action of the kind states a fact, never a
+    /// default and never "any".
     ///
     /// # Errors
     /// `Refused` of `AttributeRepeated`, `ParameterRepeated` (a name used by two parameters, a unit parameter's included), `ExpansionEmpty`, `ParameterUnknown`
     /// for a step that reads a parameter not declared, `ParameterUnused` for a parameter, a unit parameter included, no step reads, or
-    /// `GrantNotInExpansion`; `UnitUnknown` for a step that names a unit no earlier step makes and no unit parameter names, for a State,
-    /// Retract or Leave of a unit that is no unit parameter, or for a Leave of a node no earlier step names; `UnitRepeated` for a unit made
+    /// `GrantNotInExpansion`; `UnitUnknown` for a step, of any primitive, that names a unit no earlier step makes and no unit parameter or
+    /// unit field names, or for a Leave of a node no earlier step names; `UnitRepeated` for a unit made
     /// twice or under a unit parameter's name, or a node named twice; `AmountNotAnAmount` for a path whose amount parameter is no Amount;
     /// `StepStatesNothing` for a State or Retract step that names no fact; `JoinHoldsNoState` for a Join step that states no fact, so the
     /// node it begins holds no state.
     pub fn declared(parameters: &[(&str, ParameterType)], grant: Primitive, expansion: Vec<Bound>, attributes: &[(Uuid, Sensitivity)]) -> Result<Self, Refusal> {
-        let mut types = BTreeMap::new();
-        let mut kinds: BTreeMap<String, String> = BTreeMap::new();
+        let parameters: Vec<(&str, Parameter)> = parameters.iter().map(|(name, required)| (*name, Parameter::Required(required.clone()))).collect();
+        Self::varying(&parameters, grant, expansion.into_iter().map(Step::from).collect(), attributes)
+    }
+
+    /// An operation kind whose expansion may vary with what a call gives (ADR 0018): its parameters required, optional or lists, its
+    /// steps guarded by an optional parameter's presence, repeated over a list, or calls of other operation kinds. The one door to a
+    /// declared operation kind. What a nested call asks of the kind it calls is judged where that kind is held (`Chain::of`), the
+    /// grant of a kind that calls another among it.
+    ///
+    /// # Errors
+    /// As `declared`; also `ParameterRepeated` for a field named as a parameter, `ListWithoutField`, `ParameterUnused` for a field no
+    /// step reads, `GuardNotOptional` for a guard on a parameter that is not optional, `OptionalOutsideGuard` for a step that reads an
+    /// optional parameter, or a unit or node made under its guard, and is not guarded by it, `EachNotOverList` for an `each` over a
+    /// parameter that is no list, and `ExpansionEmpty` for an `each` with no step.
+    pub fn varying(parameters: &[(&str, Parameter)], grant: Primitive, expansion: Vec<Step>, attributes: &[(Uuid, Sensitivity)]) -> Result<Self, Refusal> {
         let mut typed = BTreeMap::new();
         for (name, parameter) in parameters {
-            let name = named(name)?;
-            let checked = match parameter {
-                ParameterType::Fact(fact_type) => {
-                    let _new = types.insert(name.clone(), fact_type.clone());
-                    ParameterType::Fact(fact_type.clone())
-                }
-                ParameterType::Unit(kind) => {
-                    let kind = named(kind)?;
-                    let _new = kinds.insert(name.clone(), kind.clone());
-                    ParameterType::Unit(kind)
-                }
-            };
-            if typed.insert(name, checked).is_some() {
+            if typed.insert(named(name)?, parameter.checked()?).is_some() {
                 return Err(Refusal::ParameterRepeated);
+            }
+        }
+        for parameter in typed.values() {
+            match parameter {
+                Parameter::Required(_) | Parameter::Optional(_) => {}
+                Parameter::List(fields) => {
+                    if fields.keys().any(|field| typed.contains_key(field)) {
+                        return Err(Refusal::ParameterRepeated);
+                    }
+                }
             }
         }
         if expansion.is_empty() {
             return Err(Refusal::ExpansionEmpty);
         }
-        let mut used = BTreeSet::new();
-        let mut used_units = BTreeSet::new();
-        let mut made = BTreeSet::new();
-        let mut nodes = BTreeSet::new();
-        let mut called = BTreeSet::new();
+        let mut declaring = Declaring::of(&typed);
         for step in &expansion {
-            let _first_of_its_primitive = called.insert(step.operation());
-            for name in step.uses() {
-                if !types.contains_key(name) {
-                    return Err(Refusal::ParameterUnknown);
-                }
-                let _seen = used.insert(name.to_owned());
-            }
-            match step {
-                Bound::Start { unit, .. } => {
-                    if kinds.contains_key(unit) || !made.insert(unit.clone()) {
-                        return Err(Refusal::UnitRepeated);
-                    }
-                }
-                Bound::Join { node, members, facts, .. } => {
-                    for member in members {
-                        Self::placed(member, &made, &kinds, &mut used_units)?;
-                    }
-                    if facts.is_empty() {
-                        return Err(Refusal::JoinHoldsNoState);
-                    }
-                    if let NodeName::Named(node) = node
-                        && !nodes.insert(node.clone())
-                    {
-                        return Err(Refusal::UnitRepeated);
-                    }
-                }
-                Bound::Path { amount, from, to, .. } => {
-                    Self::placed(from, &made, &kinds, &mut used_units)?;
-                    Self::placed(to, &made, &kinds, &mut used_units)?;
-                    if types.get(amount) != Some(&FactType::Amount) {
-                        return Err(Refusal::AmountNotAnAmount);
-                    }
-                }
-                Bound::State { unit, facts } | Bound::Retract { unit, facts } => {
-                    if facts.is_empty() {
-                        return Err(Refusal::StepStatesNothing);
-                    }
-                    Self::held(unit, &kinds, &mut used_units)?;
-                }
-                Bound::Leave { unit, node } => {
-                    Self::held(unit, &kinds, &mut used_units)?;
-                    if !nodes.contains(node) {
-                        return Err(Refusal::UnitUnknown);
-                    }
-                }
-            }
+            declaring.step(step)?;
         }
-        if used.len() != types.len() || used_units.len() != kinds.len() {
-            return Err(Refusal::ParameterUnused);
-        }
-        if !called.contains(&grant) {
+        declaring.all_used()?;
+        let calls = expansion.iter().flat_map(Step::inner).any(|once| match once.action() {
+            Action::Primitive(_) => false,
+            Action::Call(_) => true,
+        });
+        if !calls && !declaring.called().contains(&grant) {
             return Err(Refusal::GrantNotInExpansion);
         }
         let mut described = BTreeMap::new();

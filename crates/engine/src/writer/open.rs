@@ -23,7 +23,7 @@ impl Applying {
         // table, not one for each row.
         store::action::act::head_into(act, sheet, |sheet| grants.iter().try_for_each(|grant| sheet.put(grant)))?;
         match decided {
-            Decided::Applied(plan, _facts, _stated, _decision, _carried, _timed, _erasing) => plan.put_into(sheet)?,
+            Decided::Applied(granted, _stated, _decision, _carried, _timed, _erasing) => granted.rows().put_into(sheet)?,
             // A refused transaction starts, changes and declares nothing: its rows are the act's alone.
             Decided::Refused(_transaction, _decision) => {}
         }

@@ -50,13 +50,12 @@ impl Param {
             Value::Bool(Some(held)) => Ok(Self::Flag(held)),
             Value::Bool(None) => Ok(Self::Absent(Carrying::Flag)),
             Value::BigInt(Some(held)) => Ok(Self::Int(held)),
-            Value::BigInt(None) => Ok(Self::Absent(Carrying::Int)),
+            Value::BigInt(None) | Value::BigUnsigned(None) => Ok(Self::Absent(Carrying::Int)),
             Value::String(Some(held)) => Ok(Self::Text(held)),
             Value::String(None) => Ok(Self::Absent(Carrying::Text)),
             Value::Bytes(Some(held)) => Ok(Self::Bytes(held)),
             Value::Bytes(None) => Ok(Self::Absent(Carrying::Bytes)),
             Value::BigUnsigned(Some(held)) => i64::try_from(held).map(Self::Int).map_err(|_beyond| Refusal::ValueOutOfRange),
-            Value::BigUnsigned(None) => Ok(Self::Absent(Carrying::Int)),
             Value::TinyInt(_)
             | Value::SmallInt(_)
             | Value::Int(_)

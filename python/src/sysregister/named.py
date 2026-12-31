@@ -2,8 +2,8 @@
 
 A developer writes `{"status": "draft", "price": 500}`; the engine states facts by attribute ids. The front turns a body written with
 names into the body the engine reads (`POST /v1/walls/{wall}/acts/named`), and the developer signs the text it answers, so the front
-holds no secret and signs nothing. This file writes the body the developer's call stands for, reads the front's translation and checks
-its hash, and reads a unit's answer by name.
+holds no secret and signs nothing. This file writes the body the developer's call stands for and checks the hash of the front's
+translation. A unit's answer by name is in `answers`, made from the contract, and is named here as before.
 """
 
 from __future__ import annotations
@@ -11,16 +11,30 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .answers import (
+    KindUnit as KindUnit,
+    KindUnits as KindUnits,
+    NamedFactState as NamedFactState,
+    NamedUnit as NamedUnit,
+    NamedVersion as NamedVersion,
+    NamedVersionFact as NamedVersionFact,
+    StatedFact as StatedFact,
+    Translation as Translation,
+    UnstatedFact as UnstatedFact,
+    kind_units_of as kind_units_of,
+    named_unit_of as named_unit_of,
+    translation_of as translation_of,
+)
 from .body import Written, body_hash, empty_body, print_body
 from .command import Operation
 from .declaration import limits_name
 from .definitions import Defined, declaration_of
 from .base import SregError
-from .fact import FactValue, Stance, decode_value, stance_of
+from .fact import Stance
 from .fields import Fields
-from .ids import Id, parse_id
+from .ids import Id
 from .names import attribute_of
-from .octets import I64_LEAST, I64_MOST, from_base64
+from .octets import I64_LEAST, I64_MOST
 
 
 @dataclass(frozen=True)
@@ -171,128 +185,13 @@ def change_body(reason: str, unit: Id, facts: Mapping[str, FactInput], defined: 
     return Written(print_body(body), Operation.STATE)
 
 
-@dataclass(frozen=True)
-class Translated:
-    """The front's translation of a body written with names."""
-
-    body: str
-    """The body as the engine reads it. The exact text the act is signed over."""
-    hash: bytes
+Translated = Translation
+"""The front's translation of a body written with names, its hash checked against its text (`translated_of`)."""
 
 
 def translated_of(fields: Fields) -> Translated:
     """The answer of `POST /v1/walls/{wall}/acts/named`, its hash checked against its text here."""
-    body = fields.text("body")
-    digest = from_base64(fields.text("hash"))
-    if digest != body_hash(body):
+    translated = translation_of(fields)
+    if translated.hash != body_hash(translated.body):
         raise TranslationHashWrong()
-    return Translated(body, digest)
-
-
-@dataclass(frozen=True)
-class StatedFact:
-    """A fact the unit states now: its value and the transaction that stated it."""
-
-    name: str
-    value: FactValue
-    transaction: Id
-
-
-@dataclass(frozen=True)
-class UnstatedFact:
-    """A fact the unit states none of."""
-
-    name: str
-
-
-NamedFactState = StatedFact | UnstatedFact
-
-
-@dataclass(frozen=True)
-class NamedVersionFact:
-    """One fact a version of the unit states or takes back, by the name it was asked as."""
-
-    name: str
-    value: FactValue
-    stance: Stance
-    line: int
-
-
-@dataclass(frozen=True)
-class NamedVersion:
-    """One version of the unit: its number, the transaction that made it, its time in microseconds and the asked facts it states."""
-
-    version: int
-    transaction: Id
-    time: int
-    facts: tuple[NamedVersionFact, ...]
-
-
-@dataclass(frozen=True)
-class NamedUnit:
-    """A unit read by fact names: its kind and the kind's version, each name asked and every version of the unit."""
-
-    unit: Id
-    kind: str
-    kind_version: int
-    facts: tuple[NamedFactState, ...]
-    versions: tuple[NamedVersion, ...]
-
-
-def _named_fact_of(fields: Fields) -> NamedFactState:
-    name = fields.text("name")
-    if not fields.boolean("stated"):
-        return UnstatedFact(name)
-    return StatedFact(name, decode_value(fields.number("value_type"), from_base64(fields.text("value"))), parse_id(fields.text("transaction")))
-
-
-def named_unit_of(fields: Fields) -> NamedUnit:
-    """The answer of `POST /v1/walls/{wall}/units/{unit}/named`, read by its fields."""
-    return NamedUnit(
-        unit=parse_id(fields.text("unit")),
-        kind=fields.text("kind"),
-        kind_version=fields.number("kind_version"),
-        facts=tuple(_named_fact_of(each) for each in fields.entries("facts")),
-        versions=tuple(
-            NamedVersion(
-                version=each.number("version"),
-                transaction=parse_id(each.text("transaction")),
-                time=each.number("time"),
-                facts=tuple(
-                    NamedVersionFact(
-                        fact.text("name"),
-                        decode_value(fact.number("value_type"), from_base64(fact.text("value"))),
-                        stance_of(fact.number("stance")),
-                        fact.number("line"),
-                    )
-                    for fact in each.entries("facts")
-                ),
-            )
-            for each in fields.entries("versions")
-        ),
-    )
-
-
-@dataclass(frozen=True)
-class KindUnit:
-    unit: Id
-    kind: str
-    version: int
-    transaction: Id
-
-
-@dataclass(frozen=True)
-class KindUnits:
-    kind: str
-    units: tuple[KindUnit, ...]
-
-
-def kind_units_of(fields: Fields) -> KindUnits:
-    """The answer of `GET /v1/walls/{wall}/units?kind={name}`."""
-    return KindUnits(
-        fields.text("kind"),
-        tuple(
-            KindUnit(parse_id(each.text("unit")), each.text("kind"), each.number("version"), parse_id(each.text("transaction")))
-            for each in fields.entries("units")
-        ),
-    )
+    return translated

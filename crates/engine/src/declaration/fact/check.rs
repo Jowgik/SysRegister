@@ -36,7 +36,7 @@ impl FactDeclaration {
             }
             FactValue::Text { 0: text, .. } => {
                 let Limits::Text(limits) = &self.limits else { return Err(DeclarationRefusal::ValueTypeMismatch.into()) };
-                TextLimits::fits(&limits.format, limits.length.clone(), text)?;
+                TextLimits::fits(&limits.format, &limits.length, text)?;
                 limits.choices.check(text)?;
                 value.clone()
             }

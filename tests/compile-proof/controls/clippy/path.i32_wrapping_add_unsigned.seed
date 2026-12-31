@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i32::wrapping_add_unsigned
+pub fn f(x: i32, y: u32) {
+    let _value = x.wrapping_add_unsigned(y);
+}

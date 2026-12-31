@@ -4,7 +4,6 @@ use super::grouped::Grouped;
 use super::recomputed::Recomputed;
 use super::rows::Rows;
 use crate::refusal::Refusal;
-use base::id::Uuid;
 use base::mark::Read;
 use record::refusal::Refusal as RecordRefusal;
 use record::state::Change;
@@ -14,18 +13,18 @@ use seal::table::Table as SealTable;
 use seal::verify::Observed;
 
 impl Rows {
-    /// The facts a unit's version of one transaction recorded, then the holdings its paths make, as `plan` listed them. The
+    /// The facts the unit's version `row` recorded in its transaction, then the holdings its paths make, as `plan` listed them. The
     /// holdings are the ones the paths derive (`derive_holdings`), never the stored rows, which are compared with them.
-    fn changes(&self, tx: Uuid, unit: Uuid) -> Result<Vec<Change<Read>>, Refusal> {
-        let facts = self.facts.under(&(tx, unit))?.iter().cloned().map(Change::Fact);
-        let holdings = self.derived.under(&(tx, unit))?.iter().cloned().map(Change::Holding);
+    fn changes(&self, row: &VersionRow<Read>) -> Result<Vec<Change<Read>>, Refusal> {
+        let facts = self.facts.under(&(row.tx(), row.unit()))?.iter().cloned().map(Change::Fact);
+        let holdings = self.derived.under(&(row.tx(), row.unit()))?.iter().cloned().map(Change::Holding);
         Ok(facts.chain(holdings).collect())
     }
 
     /// One version as the rows recompute it, told to the commit `seen` it is sealed in: what `version_of` gives, and that the
     /// version's holdings do not agree with its transaction's holding rows when they do not.
     pub(super) fn version_into(&self, row: &VersionRow<Read>, seen: &mut Observed<Refusal>) -> Result<Recomputed, Refusal> {
-        if !self.holdings_agree(row.tx(), row.unit())? {
+        if !self.holdings_agree(row)? {
             seen.differs(SealTable::UnitVersions);
         }
         let recomputed = self.version_of(row)?;
@@ -48,7 +47,7 @@ impl Rows {
         if let Some(refusal) = self.derived_refused.get(&row.tx()) {
             return Ok(Recomputed::refused(Refusal::Record(refusal.clone())));
         }
-        let changes = self.changes(row.tx(), row.unit())?;
+        let changes = self.changes(row)?;
         // The version row stands and states its leaf; the fact and holding rows of its transaction are what it changed. When
         // those rows no longer make a change of it (a fact or holding row removed or changed outside the engine), the version's
         // content is not what was sealed: the row differs, named changed. A refusal of the rebuilt version itself stays the
@@ -58,7 +57,7 @@ impl Rows {
         };
         Ok(match row.changes(changes) {
             Err(_rows_no_longer_a_change) => Recomputed::Differs,
-            Ok(rows) => match row.remade(last, &rows.under(under)) {
+            Ok(rows) => match row.remade(&last, &rows.under(under)) {
                 Ok(made) => {
                     if made.version() == row.version() {
                         Recomputed::To(made.leaf())

@@ -82,7 +82,7 @@ impl Reads for FactRow<Read> {
     fn read(cells: &dyn Cells<FactColumn>) -> Result<Self, Refusal> {
         let (wall, unit, attribute) = (cells.id(&FactColumn::Wall)?, cells.id(&FactColumn::Unit)?, cells.id(&FactColumn::Attribute)?);
         let fact_type = FactType::from_number(cells.int(&FactColumn::Tag)?)?;
-        let value = FactValue::decode(fact_type, cells.bytes(&FactColumn::Value)?)?;
+        let value = FactValue::decode(&fact_type, cells.bytes(&FactColumn::Value)?)?;
         let stance = Stance::from_number(cells.int(&FactColumn::Stance)?)?;
         Self::stored(wall, unit, cells.id(&FactColumn::Tx)?, cells.int(&FactColumn::Line)?, attribute, value, stance)
     }

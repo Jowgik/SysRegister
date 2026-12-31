@@ -2,12 +2,13 @@
 //! the treasury and one unit started, all by commands made in Rust, so an act of the old form sits in the record beside the body's),
 //! and the body as the developer writes it: every part named, each list present.
 
-use crate::common::{Holder, Lane, RecordedWorld, World, founded, kind_name, shown};
+use crate::common::{Holder, Lane, RecordedWorld, World, founded, kind_name};
 use action::operation::Operation;
 use engine::command::{Command, Unparsed, Written};
 use engine::writer::{Clock, Writer};
 use fixture::outcome::ok;
 use serde_json::{Value, json};
+use support::failure::Failure;
 
 /// A wall with its writer, the world that signs for it, the treasury and one unit that may hold but not owe.
 pub(crate) struct Scene {
@@ -22,7 +23,7 @@ impl Scene {
     /// The wall founded under its project, its two kinds in force, the treasury and the unit started, each by the act of a command made
     /// in Rust. The project declares each kind and the wall moves to it carrying that act sealed (design.md 4.7); the project's wall
     /// holds no unit.
-    pub(crate) async fn built() -> Result<Self, String> {
+    pub(crate) async fn built() -> Result<Self, Failure> {
         let mut world = World::new();
         let (lane, writer) = founded(&mut world, Clock::System).await?;
         let (tight, open) = (world.kind_of(World::sides(false, true))?, world.kind_of(World::sides(true, true))?);
@@ -51,7 +52,7 @@ impl Scene {
     /// The start of a unit of the kind that owes and holds, by its name and version, in its state with one fact.
     pub(crate) fn start(&self) -> Value {
         json!({
-            "kind": kind_name(World::sides(true, true)),
+            "kind": kind_name(&World::sides(true, true)),
             "version": 1,
             "facts": [
                 {"attribute": self.world.state_attribute().to_string(), "value": {"type": "text", "value": "active"}, "stance": "assert"},
@@ -124,15 +125,15 @@ impl Body {
     }
 
     /// The body's exact bytes, as text.
-    pub(crate) fn text(self) -> Result<String, String> {
-        serde_json::to_string(&Value::Object(self.parts)).map_err(shown)
+    pub(crate) fn text(self) -> Result<String, Failure> {
+        Ok(serde_json::to_string(&Value::Object(self.parts))?)
     }
 }
 
 /// The command that carries `body`, signed by the world's origin over the hash of the body's exact bytes, naming the action of
 /// `operation`.
-pub(crate) fn signed(world: &World, body: &str, operation: Operation) -> Result<Unparsed, String> {
+pub(crate) fn signed(world: &World, body: &str, operation: &Operation) -> Result<Unparsed, Failure> {
     let bytes = body.as_bytes().to_vec();
-    let received = world.received()?.sign(Written::hash_of(&bytes).map_err(shown)?, operation.action().map_err(shown)?).map_err(shown)?;
+    let received = world.received()?.sign(Written::hash_of(&bytes)?, operation.action()?)?;
     Ok(Unparsed::new(received, bytes))
 }

@@ -38,7 +38,7 @@ impl<M> Stored for KeyEndRow<M> {
                 .from(EndColumn::Table, (EndColumn::Wall, EndColumn::Key))
                 .to(KeyColumn::Table, (KeyColumn::Wall, KeyColumn::Id)),
         );
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<EndColumn> {

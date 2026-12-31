@@ -1,6 +1,6 @@
 //! A kind version a wall carries or moves to names only attributes the wall declares (founder-rulings.md#the-test, 2026-11-19: "make
 //! engine strict."): `Carried::read` is the one door, and it is read here against the wall's own declarations, built as the
-//! writer's memory holds them (`Terms`). Each check is named by its bar. No assert macro (clippy.toml): each returns `Result<(), String>`.
+//! writer's memory holds them (`Terms`). Each check is named by its bar. No assert macro (clippy.toml): each returns `Result<(), Failure>`.
 //! The writer's call of the door (`Writer::carried_declared`) is outside this lane's files; its test is the four JG056 checks of
 //! tests/bars/kinds, listed in docs/runs/2026-11-19/lanes/strict-carried/needs.md.
 
@@ -21,30 +21,26 @@ use unit::operations::Bound;
 use unit::records::{Entity, Sensitivity};
 use unit::shelf::{Body, Shelf, Version};
 use engine::kind_rules::kinds::HeldKind;
+use support::failure::Failure;
 
 /// What a check that could not build its own declarations returns: no check of the door gives it.
 const UNBUILT: Cause = Cause::Declaration(Declaration::DeclarationUnknown);
 const REFUSED: Cause = Cause::Declaration(Declaration::AttributeNotDeclared);
 
-fn shown<E: std::fmt::Debug>(failure: E) -> String {
-    format!("{failure:?}")
-}
-
 fn attribute() -> Uuid {
-    base::id::issue()
+    id::issue()
 }
 
 /// The wall's standing declarations of `declared`, as `Memory::terms` reads them for the attributes asked.
-fn terms(wall: Uuid, declared: &[Uuid], asked: &[Uuid]) -> Result<Terms, String> {
+fn terms(wall: Uuid, declared: &[Uuid], asked: &[Uuid]) -> Result<Terms, Failure> {
     let any = StatedLimits::text(1, 1_048_576, engine::declaration::format::every());
     let rows = declared
         .iter()
         .zip(1_i64..)
         .filter(|(held, _line)| asked.contains(held))
         .map(|(held, line)| FactDeclarationRow::stored(wall, wall, line, *held, &any))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(shown)?;
-    Terms::of(wall, rows, &std::collections::BTreeMap::new(), Vec::new(), &std::collections::BTreeMap::new()).map_err(shown)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Terms::of(wall, rows, &std::collections::BTreeMap::new(), Vec::new(), &std::collections::BTreeMap::new())?)
 }
 
 /// The door as the writer calls it: the wall `wall` declares `declared`.
@@ -58,7 +54,10 @@ fn door(carried: &Carried, wall: Uuid, declared: &[Uuid]) -> Result<(), Cause> {
 
 /// The door as the writer calls it, with the wall's standing declarations `standing` as given.
 fn door_with(carried: &Carried, standing: &Terms) -> Result<(), Cause> {
-    let Ok(facts) = carried.facts() else { return Err(UNBUILT) };
+    let facts = match carried.facts() {
+        Ok(facts) => facts,
+        Err(_unbuildable) => return Err(UNBUILT),
+    };
     match Carried::read(&facts.into_iter().collect::<ActFacts>(), &[], |_asked| Ok(standing.clone())) {
         Ok(Some(_carried)) => Ok(()),
         Ok(None) => Err(UNBUILT),
@@ -66,42 +65,42 @@ fn door_with(carried: &Carried, standing: &Terms) -> Result<(), Cause> {
     }
 }
 
-fn entity(state: Uuid, facts: &[Uuid]) -> Result<Version<Entity>, String> {
-    let mut body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?;
+fn entity(state: Uuid, facts: &[Uuid]) -> Result<Version<Entity>, Failure> {
+    let mut body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?;
     for fact in facts {
-        body = body.with(*fact, Sensitivity::NotSensitive).map_err(shown)?;
+        body = body.with(*fact, Sensitivity::NotSensitive)?;
     }
-    Ok(Shelf::<Entity>::of(Uuid::nil()).declared("purse", body).map_err(shown)?.1)
+    Ok(Shelf::<Entity>::of(Uuid::nil()).declared("purse", body)?.1)
 }
 
-fn agent(state: Uuid, facts: &[Uuid]) -> Result<Version<Agent>, String> {
-    let mut body = Agent::new(state, "active", Sensitivity::NotSensitive, Access::Open).map_err(shown)?;
+fn agent(state: Uuid, facts: &[Uuid]) -> Result<Version<Agent>, Failure> {
+    let mut body = Agent::new(state, "active", Sensitivity::NotSensitive, Access::Open)?;
     for fact in facts {
-        body = body.with(*fact, Sensitivity::NotSensitive).map_err(shown)?;
+        body = body.with(*fact, Sensitivity::NotSensitive)?;
     }
-    Ok(Shelf::<Agent>::of(Uuid::nil()).declared("agent", body).map_err(shown)?.1)
+    Ok(Shelf::<Agent>::of(Uuid::nil()).declared("agent", body)?.1)
 }
 
-fn membership(state: Uuid, facts: &[Uuid]) -> Result<Version<Membership>, String> {
-    let mut stating = Membership::stating(state, Sensitivity::NotSensitive, Access::Open, &["open"], &["member"], Direction::Flat).map_err(shown)?;
+fn membership(state: Uuid, facts: &[Uuid]) -> Result<Version<Membership>, Failure> {
+    let mut stating = Membership::stating(state, Sensitivity::NotSensitive, Access::Open, &["open"], &["member"], Direction::Flat)?;
     for fact in facts {
-        stating = stating.fact(*fact, Sensitivity::NotSensitive).map_err(shown)?;
+        stating = stating.fact(*fact, Sensitivity::NotSensitive)?;
     }
-    let body = stating.rule("open", "member", Count::any(), Count::any()).and_then(Stating::declared).map_err(shown)?;
-    Ok(Shelf::<Membership>::of(Uuid::nil()).declared("node", body).map_err(shown)?.1)
+    let body = stating.rule("open", "member", Count::any(), Count::any()).and_then(Stating::declared)?;
+    Ok(Shelf::<Membership>::of(Uuid::nil()).declared("node", body)?.1)
 }
 
-fn operation() -> Result<Version<unit::operations::Operation>, String> {
+fn operation() -> Result<Version<unit::operations::Operation>, Failure> {
     // A step names an attribute for every parameter it reads, so the operation kind that names no attribute reads no parameter: it starts a
     // unit of the kind `account` with no fact.
-    let steps = vec![Bound::start("unit", "account", &[]).map_err(shown)?];
-    let body = unit::operations::Operation::declared(&[], action::operation::Operation::Start, steps, &[]).map_err(shown)?;
-    Ok(Shelf::<unit::operations::Operation>::of(Uuid::nil()).declared("call", body).map_err(shown)?.1)
+    let steps = vec![Bound::start("unit", "account", &[])?];
+    let body = unit::operations::Operation::declared(&[], action::operation::Operation::Start, steps, &[])?;
+    Ok(Shelf::<unit::operations::Operation>::of(Uuid::nil()).declared("call", body)?.1)
 }
 
-fn transaction() -> Result<Version<unit::transactions::Transaction>, String> {
-    let body = unit::transactions::Transaction::allowing(&[unit::transactions::Effect::Fact], &[]).map_err(shown)?;
-    Ok(Shelf::<unit::transactions::Transaction>::of(Uuid::nil()).declared("moves", body).map_err(shown)?.1)
+fn transaction() -> Result<Version<unit::transactions::Transaction>, Failure> {
+    let body = unit::transactions::Transaction::allowing(&[unit::transactions::Effect::Fact], &[])?;
+    Ok(Shelf::<unit::transactions::Transaction>::of(Uuid::nil()).declared("moves", body)?.1)
 }
 
 fn said(got: &Result<(), Cause>) -> String {
@@ -111,134 +110,133 @@ fn said(got: &Result<(), Cause>) -> String {
     }
 }
 
-fn want(got: &Result<(), Cause>, expected: Result<(), Cause>, what: &str) -> Result<(), String> {
-    if *got == expected { Ok(()) } else { Err(format!("{what}: want {}, got {}", said(&expected), said(got))) }
+fn want(got: &Result<(), Cause>, expected: &Result<(), Cause>, what: &str) -> Result<(), Failure> {
+    if got == expected { Ok(()) } else { Err(Failure::unequal("the door's answer", &said(expected), &said(got)).within(what)) }
 }
 
 /// The proof that declarations stand for `attributes`, the ones the version carried names: the typed door a carry is made through.
-fn standing_declarations(attributes: &[Uuid]) -> Result<Vec<FactDeclaration>, String> {
+fn standing_declarations(attributes: &[Uuid]) -> Result<Vec<FactDeclaration>, Failure> {
     let any = StatedLimits::text(1, 1_048_576, engine::declaration::format::every());
-    let declarations: Vec<FactDeclaration> = attributes.iter().map(|attribute| FactDeclaration::parse(&attribute.to_string(), &any).map_err(shown)).collect::<Result<_, _>>()?;
+    let declarations: Vec<FactDeclaration> = attributes.iter().map(|attribute| FactDeclaration::parse(&attribute.to_string(), &any)).collect::<Result<_, _>>()?;
     Ok(declarations)
 }
 
 /// `version` as `project` declares it, through `Carried`, the attributes it names being `attributes`.
-fn declared<B: Body>(project: Uuid, version: &Version<B>, attributes: &[Uuid]) -> Result<Carried, String> {
-    Carried::declared(project, version, &standing_declarations(attributes)?).map_err(shown)
+fn declared<B: Body>(project: Uuid, version: &Version<B>, attributes: &[Uuid]) -> Result<Carried, Failure> {
+    Ok(Carried::declared(project, version, &standing_declarations(attributes)?)?)
 }
 
 /// `version` as a wall moves to it, through `Carried`, the attributes it names being `attributes`: the project is a real wall on
 /// Postgres that declares those attributes and then the version by an act of its own (design.md 4.7), and the move carries that act as
 /// the project's wall sealed it, under the project's own id, which is returned with the act.
-fn moved<B: Body>(version: &Version<B>, attributes: &[Uuid]) -> Result<(Uuid, Carried), String> {
+fn moved<B: Body>(version: &Version<B>, attributes: &[Uuid]) -> Result<(Uuid, Carried), Failure> {
     let (project, declaring) = support::project::project_declaring(&[version], attributes)?;
-    Ok((project, Carried::moved(project, version, declaring, &standing_declarations(attributes)?).map_err(shown)?))
+    Ok((project, Carried::moved(project, version, declaring, &standing_declarations(attributes)?)?))
 }
 
 /// Both acts that carry a version, for one body whose carried names are `attributes`, and the project wall they are made under.
-fn both<B: Body>(version: &Version<B>, attributes: &[Uuid]) -> Result<(Uuid, [Carried; 2]), String> {
+fn both<B: Body>(version: &Version<B>, attributes: &[Uuid]) -> Result<(Uuid, [Carried; 2]), Failure> {
     let (project, moved) = moved(version, attributes)?;
     Ok((project, [declared(project, version, attributes)?, moved]))
 }
 
 #[test]
-fn correct_a_version_naming_only_declared_attributes_is_carried_by_both_acts() -> Result<(), String> {
+fn correct_a_version_naming_only_declared_attributes_is_carried_by_both_acts() -> Result<(), Failure> {
     let (state, one, two) = (attribute(), attribute(), attribute());
     let held = [state, one, two];
     let acts = [both(&entity(state, &[one, two])?, &[state, one, two])?, both(&agent(state, &[one])?, &[state, one])?, both(&membership(state, &[two])?, &[state, two])?];
     for (wall, pair) in &acts {
         for carried in pair {
-            want(&door(carried, *wall, &held), Ok(()), "a version of declared attributes")?;
+            want(&door(carried, *wall, &held), &Ok(()), "a version of declared attributes")?;
         }
     }
     Ok(())
 }
 
 #[test]
-fn enforced_an_entity_an_agent_and_a_membership_kind_of_an_undeclared_attribute_are_refused_jg056_by_both_acts() -> Result<(), String> {
+fn enforced_an_entity_an_agent_and_a_membership_kind_of_an_undeclared_attribute_are_refused_jg056_by_both_acts() -> Result<(), Failure> {
     let (state, noted, other) = (attribute(), attribute(), attribute());
     let cases: [(&str, (Uuid, [Carried; 2])); 3] =
         [("entity", both(&entity(state, &[noted])?, &[state, noted])?), ("agent", both(&agent(state, &[noted])?, &[state, noted])?), ("membership", both(&membership(state, &[noted])?, &[state, noted])?)];
     for (class, (wall, carried)) in &cases {
         let wall = *wall;
         for act in carried {
-            want(&door(act, wall, &[state]), Err(REFUSED), &format!("a {class} kind naming an undeclared fact attribute"))?;
-            want(&door(act, wall, &[noted]), Err(REFUSED), &format!("a {class} kind naming an undeclared state attribute"))?;
-            want(&door(act, wall, &[other]), Err(REFUSED), &format!("a {class} kind of attributes the wall declares none of"))?;
-            want(&door(act, wall, &[state, noted]), Ok(()), &format!("a {class} kind once both are declared"))?;
+            want(&door(act, wall, &[state]), &Err(REFUSED), &format!("a {class} kind naming an undeclared fact attribute"))?;
+            want(&door(act, wall, &[noted]), &Err(REFUSED), &format!("a {class} kind naming an undeclared state attribute"))?;
+            want(&door(act, wall, &[other]), &Err(REFUSED), &format!("a {class} kind of attributes the wall declares none of"))?;
+            want(&door(act, wall, &[state, noted]), &Ok(()), &format!("a {class} kind once both are declared"))?;
         }
     }
     Ok(())
 }
 
 #[test]
-fn enforced_an_operation_and_a_transaction_kind_name_no_attribute_so_the_wall_declares_nothing_for_them() -> Result<(), String> {
+fn enforced_an_operation_and_a_transaction_kind_name_no_attribute_so_the_wall_declares_nothing_for_them() -> Result<(), Failure> {
     let acts = [both(&operation()?, &[])?, both(&transaction()?, &[])?];
     for (wall, pair) in &acts {
         for carried in pair {
-            want(&door(carried, *wall, &[]), Ok(()), "a kind that names no attribute")?;
+            want(&door(carried, *wall, &[]), &Ok(()), "a kind that names no attribute")?;
         }
     }
     Ok(())
 }
 
 #[test]
-fn atomic_a_refused_version_is_the_same_version_after_and_the_door_keeps_nothing() -> Result<(), String> {
+fn atomic_a_refused_version_is_the_same_version_after_and_the_door_keeps_nothing() -> Result<(), Failure> {
     let (state, noted) = (attribute(), attribute());
     let (wall, carried) = moved(&entity(state, &[noted])?, &[state, noted])?;
     let before = carried.clone();
-    want(&door(&carried, wall, &[state]), Err(REFUSED), "the refusal")?;
-    if carried == before { Ok(()) } else { Err(String::from("the door changed the version it refused")) }
+    want(&door(&carried, wall, &[state]), &Err(REFUSED), "the refusal")?;
+    if carried == before { Ok(()) } else { Err(Failure::unequal("the version the door refused, the same after as before", &before, &carried)) }
 }
 
 #[test]
-fn audited_the_refusal_is_a_cause_with_its_code_jg056() -> Result<(), String> {
+fn audited_the_refusal_is_a_cause_with_its_code_jg056() -> Result<(), Failure> {
     let (state, noted) = (attribute(), attribute());
     let (wall, [declared, _moved]) = both(&entity(state, &[noted])?, &[state, noted])?;
     let got = door(&declared, wall, &[state]);
     match got {
         Err(cause) if cause.code() == "JG056" && cause == REFUSED => Ok(()),
-        other => Err(format!("want refused JG056, got {}", said(&other))),
+        other => Err(Failure::unequal("the refusal and its code", &(REFUSED, "JG056"), &said(&other))),
     }
 }
 
 #[test]
-fn deterministic_the_same_version_and_declarations_give_the_same_outcome_each_time() -> Result<(), String> {
+fn deterministic_the_same_version_and_declarations_give_the_same_outcome_each_time() -> Result<(), Failure> {
     let (state, noted) = (attribute(), attribute());
     let (wall, carried) = moved(&entity(state, &[noted])?, &[state, noted])?;
     let first = door(&carried, wall, &[state]);
-    for _round in 0..20 {
-        want(&door(&carried, wall, &[state]), first.clone(), "a repeat of the same check")?;
+    for _round in 0_i32..20_i32 {
+        want(&door(&carried, wall, &[state]), &first, "a repeat of the same check")?;
     }
     Ok(())
 }
 
 #[test]
-fn isolated_another_walls_declaration_does_not_count() -> Result<(), String> {
+fn isolated_another_walls_declaration_does_not_count() -> Result<(), Failure> {
     let (other, state, noted) = (id::issue(), attribute(), attribute());
     let (wall, carried) = moved(&entity(state, &[noted])?, &[state, noted])?;
     // The other wall declares both; the wall asked declares none of its own, so the rows it is given belong to another.
     let held = [state, noted];
     let others = terms(other, &held, &held)?;
-    let got = door_with(&carried, &Terms::of(wall, Vec::new(), &std::collections::BTreeMap::new(), Vec::new(), &std::collections::BTreeMap::new()).map_err(shown)?);
-    want(&got, Err(REFUSED), "the wall declares none")?;
+    let got = door_with(&carried, &Terms::of(wall, Vec::new(), &std::collections::BTreeMap::new(), Vec::new(), &std::collections::BTreeMap::new())?);
+    want(&got, &Err(REFUSED), "the wall declares none")?;
     let rows: Vec<FactDeclarationRow<base::mark::Read>> = held
         .iter()
         .zip(1_i64..)
         .map(|(attribute, line)| FactDeclarationRow::stored(other, other, line, *attribute, &StatedLimits::text(1, 10, engine::declaration::format::every())))
-        .collect::<Result<_, _>>()
-        .map_err(shown)?;
-    let crossed = door_with(&carried, &Terms::of(wall, rows.clone(), &std::collections::BTreeMap::new(), Vec::new(), &std::collections::BTreeMap::new()).map_err(shown)?);
-    want(&crossed, Err(REFUSED), "declarations of another wall")?;
-    let own = others.declares(state).map_err(shown);
-    if own.is_ok() { Ok(()) } else { Err(String::from("the other wall's own terms stand for its own attributes")) }
+        .collect::<Result<_, _>>()?;
+    let crossed = door_with(&carried, &Terms::of(wall, rows.clone(), &std::collections::BTreeMap::new(), Vec::new(), &std::collections::BTreeMap::new())?);
+    want(&crossed, &Err(REFUSED), "declarations of another wall")?;
+    let own = others.declares(state);
+    if own.is_ok() { Ok(()) } else { Err(Failure::unequal("the other wall's own terms, asked of its own attribute", &"declared", &own)) }
 }
 
 #[test]
-fn connected_the_attributes_a_version_names_are_its_state_then_its_facts_of_every_class_that_has_any() -> Result<(), String> {
+fn connected_the_attributes_a_version_names_are_its_state_then_its_facts_of_every_class_that_has_any() -> Result<(), Failure> {
     let (state, one, two) = (attribute(), attribute(), attribute());
-    let row = |carried: &Carried| -> Result<Row<base::mark::Read>, String> { Ok(carried.row(id::issue(), id::issue())) };
-    let named = |carried: &Carried| -> Result<Vec<Uuid>, String> { Ok(row(carried)?.held().named_attributes()) };
+    let row = |carried: &Carried| -> Result<Row<base::mark::Read>, Failure> { Ok(carried.row(id::issue(), id::issue())) };
+    let named = |carried: &Carried| -> Result<Vec<Uuid>, Failure> { Ok(row(carried)?.held().named_attributes()) };
     let found = [
         named(&moved(&entity(state, &[one])?, &[state, one])?.1)?,
         named(&moved(&agent(state, &[one])?, &[state, one])?.1)?,
@@ -247,41 +245,42 @@ fn connected_the_attributes_a_version_names_are_its_state_then_its_facts_of_ever
         named(&moved(&transaction()?, &[])?.1)?,
     ];
     let expected: [Vec<Uuid>; 5] = [vec![state, one], vec![state, one], vec![state, one], Vec::new(), Vec::new()];
-    if found == expected && two != one { Ok(()) } else { Err(format!("named {found:?}, expected {expected:?}")) }
+    if found == expected && two != one { Ok(()) } else { Err(Failure::unequal("the attributes each version names", &expected, &found)) }
 }
 
 #[test]
-fn immutable_the_version_carried_states_the_same_six_facts_before_and_after_the_check() -> Result<(), String> {
+fn immutable_the_version_carried_states_the_same_six_facts_before_and_after_the_check() -> Result<(), Failure> {
     let (state, noted) = (attribute(), attribute());
     let (wall, [carried, _moved]) = both(&entity(state, &[noted])?, &[state, noted])?;
-    let before = carried.facts().map_err(shown)?;
+    let before = carried.facts()?;
     let _refused = door(&carried, wall, &[state]);
     let _applied = door(&carried, wall, &[state, noted]);
-    if before == carried.facts().map_err(shown)? { Ok(()) } else { Err(String::from("the check changed the facts the version states")) }
+    let after = carried.facts()?;
+    if before == after { Ok(()) } else { Err(Failure::unequal("the facts the version states, the same after the check as before", &before, &after)) }
 }
 
 #[test]
-fn ssot_the_walls_declarations_alone_decide_the_outcome_of_one_version() -> Result<(), String> {
+fn ssot_the_walls_declarations_alone_decide_the_outcome_of_one_version() -> Result<(), Failure> {
     let (state, noted) = (attribute(), attribute());
     let (wall, carried) = moved(&entity(state, &[noted])?, &[state, noted])?;
-    want(&door(&carried, wall, &[state]), Err(REFUSED), "without the declaration")?;
-    want(&door(&carried, wall, &[state, noted]), Ok(()), "with the declaration, the one thing that changed")
+    want(&door(&carried, wall, &[state]), &Err(REFUSED), "without the declaration")?;
+    want(&door(&carried, wall, &[state, noted]), &Ok(()), "with the declaration, the one thing that changed")
 }
 
 #[test]
-fn concurrent_eight_callers_of_one_check_get_one_outcome_each_in_20_rounds() -> Result<(), String> {
+fn concurrent_eight_callers_of_one_check_get_one_outcome_each_in_20_rounds() -> Result<(), Failure> {
     let (state, noted) = (attribute(), attribute());
     let (wall, carried) = moved(&entity(state, &[noted])?, &[state, noted])?;
-    for _round in 0..20 {
+    for _round in 0_i32..20_i32 {
         let outcomes: Vec<Result<(), Cause>> = std::thread::scope(|scope| {
-            let callers: Vec<_> = (0..8).map(|_caller| scope.spawn(|| door(&carried, wall, &[state]))).collect();
+            let callers: Vec<_> = (0_i32..8_i32).map(|_caller| scope.spawn(|| door(&carried, wall, &[state]))).collect();
             callers.into_iter().map(|caller| match caller.join() {
                 Ok(outcome) => outcome,
                 Err(_panicked) => Err(UNBUILT),
             }).collect()
         });
         for got in &outcomes {
-            want(got, Err(REFUSED), "a concurrent caller")?;
+            want(got, &Err(REFUSED), "a concurrent caller")?;
         }
     }
     Ok(())
@@ -292,7 +291,7 @@ fn concurrent_eight_callers_of_one_check_get_one_outcome_each_in_20_rounds() -> 
 /// is the one that must compile, a caller making a carried version from a version alone. The refusal cannot be skipped by a caller
 /// of the writer, since the writer is the only door that puts a version in force (`WallKinds` is replaced only by `Memory::keep_kinds`).
 #[test]
-fn compile_proof_a_carried_version_is_a_plain_value_any_caller_makes_and_its_check_is_the_writers() -> Result<(), String> {
+fn compile_proof_a_carried_version_is_a_plain_value_any_caller_makes_and_its_check_is_the_writers() -> Result<(), Failure> {
     compile_proof::alone::all(
         "carried",
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/strict_carried/programs"),
@@ -303,16 +302,16 @@ fn compile_proof_a_carried_version_is_a_plain_value_any_caller_makes_and_its_che
 }
 
 #[test]
-fn load_a_kind_of_200_attributes_is_checked_whole() -> Result<(), String> {
+fn load_a_kind_of_200_attributes_is_checked_whole() -> Result<(), Failure> {
     let state = attribute();
-    let facts: Vec<Uuid> = (0..200).map(|_n| attribute()).collect();
+    let facts: Vec<Uuid> = (0_i32..200_i32).map(|_n| attribute()).collect();
     let (wall, carried) = moved(&entity(state, &facts)?, &[&[state][..], &facts[..]].concat())?;
     let mut declared = vec![state];
     declared.extend(facts.iter().copied());
     let started = std::time::Instant::now();
-    want(&door(&carried, wall, &declared), Ok(()), "200 attributes all declared")?;
-    let last_missing: Vec<Uuid> = declared.iter().copied().take(declared.len().saturating_sub(1)).collect();
-    want(&door(&carried, wall, &last_missing), Err(REFUSED), "the 200th attribute undeclared")?;
-    println!("load: a kind of 200 attributes checked twice in {:?}", started.elapsed());
+    want(&door(&carried, wall, &declared), &Ok(()), "200 attributes all declared")?;
+    let last_missing: Vec<Uuid> = declared.iter().copied().take(declared.len().checked_sub(1).ok_or_else(|| Failure::overflow("nothing declared"))?).collect();
+    want(&door(&carried, wall, &last_missing), &Err(REFUSED), "the 200th attribute undeclared")?;
+    support::say!("load: a kind of 200 attributes checked twice in {:?}", started.elapsed());
     Ok(())
 }

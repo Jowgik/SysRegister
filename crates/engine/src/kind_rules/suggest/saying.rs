@@ -4,6 +4,7 @@ use crate::kind_rules::suggest::breaks::Breaks;
 use crate::kind_rules::suggest::limit::Limit;
 use crate::kind_rules::suggest::said::Said;
 use crate::kind_rules::suggest::suggestion::Suggestion;
+use base::time::Date;
 use unit::membership::Top;
 
 impl Said {
@@ -57,6 +58,11 @@ impl Suggestion {
                 "{unit}: it holds a value of the unique fact {attribute} that another unit of the kind holds under the new version: change one of the two values"
             ),
             Breaks::Refused(refusal) => format!("{unit}: the new version refuses it ({refusal:?}): change it until the version admits it"),
+            Breaks::KindRetired { kind, at } => match Date::of_time(*at) {
+                Ok(day) => format!("{unit}: the kind `{kind}` retired on {}: it is read as it stands; use a kind in force", day.text()),
+                // A stored time no calendar day holds is shown as it is stored.
+                Err(refusal) => format!("{unit}: the kind `{kind}` retired at {at} microseconds ({refusal:?}): it is read as it stands; use a kind in force"),
+            },
         }
     }
 }

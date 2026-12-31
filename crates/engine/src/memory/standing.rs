@@ -2,12 +2,15 @@
 
 use super::whole::Memory;
 use crate::kind_rules::act_plan::{AssertedBy, Blocks, Declarer, InMeasure, Indexed, Pinning, Standing as KindStanding, Stated as FactStated};
+use crate::kind_rules::kinds::JudgedUnder;
+use crate::kind_rules::refusal::Rule;
 use base::id::Uuid;
 use node::member::Member;
 use node::roster::Joined;
+use operators::rule::Headcount;
 use record::fact::Stance;
 use std::collections::{BTreeMap, BTreeSet};
-use unit::unique::Comparison;
+use unit::unique::{Comparison, UniqueKey};
 
 /// What the kind judge reads of the wall: the current assertion of a unit's or a node's fact and the nodes a kind pins with their
 /// members, from memory, in the writer's turn.
@@ -32,11 +35,11 @@ impl KindStanding for Memory {
         let mut held: BTreeMap<Uuid, base::fact::Fact> = self
             .facts
             .range((unit, Uuid::nil())..=(unit, Uuid::from_u128(u128::MAX)))
-            .filter(|(_key, row)| matches!(row.stance(), record::fact::Stance::Assert))
+            .filter(|(_key, row)| matches!(row.stance(), Stance::Assert))
             .map(|((_unit, attribute), row)| (*attribute, base::fact::Fact::of(*attribute, row.value().clone())))
             .collect();
         for (attribute, row) in self.node_rows.get(&unit).into_iter().flat_map(|rows| &rows.last) {
-            if matches!(row.stance(), record::fact::Stance::Assert) {
+            if matches!(row.stance(), Stance::Assert) {
                 let _before = held.insert(*attribute, row.fact().clone());
             }
         }
@@ -62,8 +65,16 @@ impl KindStanding for Memory {
         self.kind_units.get(kind).into_iter().flatten().copied().collect()
     }
 
+    fn required_attributes(&self) -> Result<Vec<Uuid>, crate::cause::Cause> {
+        self.required_facts(self.wall())
+    }
+
     fn indexed(&self, declarer: &Declarer, attribute: Uuid, comparison: &Comparison) -> Indexed<'_> {
-        self.marked(declarer, attribute, comparison)
+        self.marked(declarer, &UniqueKey::single(attribute, comparison.clone()))
+    }
+
+    fn indexed_key(&self, declarer: &Declarer, key: &UniqueKey) -> Indexed<'_> {
+        self.marked(declarer, key)
     }
 
     fn agent_of(&self, unit: Uuid, attribute: Uuid) -> AssertedBy {
@@ -88,7 +99,7 @@ impl KindStanding for Memory {
     fn nodes_holding(&self, unit: Uuid) -> BTreeSet<Uuid> {
         let mut holding = BTreeSet::new();
         for member in [Member::Record(unit), Member::Node(unit)] {
-            match self.roster.nodes_of(member) {
+            match self.roster.nodes_of(&member) {
                 Joined::Ever(nodes) => holding.extend(nodes.iter().copied()),
                 Joined::Never => {}
             }
@@ -98,10 +109,25 @@ impl KindStanding for Memory {
 
     /// The current members of `node`, read by the node's key in the roster.
     fn members_of(&self, node: Uuid, _kind: &str) -> BTreeSet<Uuid> {
+        self.member_ids(node)
+    }
+
+    /// Whether `node` holds `member`, a unit or a node, read by both keys in the roster.
+    fn is_member(&self, node: Uuid, member: Uuid) -> bool {
         match self.roster.members(node) {
-            Joined::Ever(members) => members.iter().map(|member| member.id()).collect(),
-            Joined::Never => BTreeSet::new(),
+            Joined::Ever(members) => members.contains(&Member::Record(member)) || members.contains(&Member::Node(member)),
+            Joined::Never => false,
         }
+    }
+
+    /// The kept count of the node's members, read by the node's key (`Census`).
+    fn members_counted(&self, judged: &JudgedUnder<'_>, node: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule> {
+        self.heads_in(self, judged,node, kind, without)
+    }
+
+    /// The kept count of the member's nodes, read by the member's key (`Census`).
+    fn nodes_counted(&self, judged: &JudgedUnder<'_>, member: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule> {
+        self.nodes_in(self, judged,member, kind, without)
     }
 
     fn blocks_containing(&self, _unit: Uuid) -> Blocks {
@@ -116,7 +142,7 @@ impl KindStanding for Memory {
             .flatten()
             .filter(|node| !self.grants.contains_key(*node))
             .map(|node| match self.roster.members(*node) {
-                Joined::Ever(members) => (*node, members.iter().map(|member| member.id()).collect()),
+                Joined::Ever(members) => (*node, members.iter().map(Member::id).collect()),
                 Joined::Never => (*node, BTreeSet::new()),
             })
             .collect()

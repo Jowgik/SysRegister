@@ -3,6 +3,9 @@
 use crate::refusal::Refusal;
 
 /// The text a percent-encoded query value holds: each `%` and its two hexadecimal digits are the byte they name.
+///
+/// # Errors
+/// `KindUnnamed` when a `%` has no two hexadecimal digits after it, or the bytes are not UTF-8.
 pub fn unescaped(text: &str) -> Result<String, Refusal> {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text.bytes();

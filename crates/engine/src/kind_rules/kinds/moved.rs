@@ -19,14 +19,26 @@ impl WallKinds {
     /// kind's.
     pub fn moved<M>(&self, row: &Declaration<M>) -> Result<Self, Rule> {
         let held = row.held().clone();
-        match self.in_force(row.name()) {
-            Some(was) if was.class() != held.class() => return Err(Rule::ClassChanged),
-            Some(was) if row.version() <= was.version() => return Err(Rule::VersionRepeated),
+        let prior = self.in_force.get(row.name());
+        match prior {
+            Some(was) if was.held.class() != held.class() => return Err(Rule::ClassChanged),
+            Some(was) if row.version() <= was.held.version() => return Err(Rule::VersionRepeated),
             Some(_) | None => {}
         }
+        // A state a version this wall held marked final cannot gain an outgoing step in a later version it moves to.
+        let mut closed = match prior {
+            Some(kept) => kept.closed.clone(),
+            None => std::collections::BTreeSet::new(),
+        };
+        for state in &closed {
+            if held.has_outgoing(state) {
+                return Err(Rule::Unit(unit::refusal::Refusal::FinalStateReopened));
+            }
+        }
+        closed.extend(held.final_states());
         let project = self.project_after(row)?;
         let mut in_force = self.in_force.clone();
-        let _kept = in_force.insert(row.name().to_owned(), Kept { held, standing: Standing::Moved });
+        let _kept = in_force.insert(row.name().to_owned(), Kept { held, standing: Standing::Moved, ends: self.ends_of(row.name()), closed });
         Ok(Self { wall: self.wall, project, in_force })
     }
 }

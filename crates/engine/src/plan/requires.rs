@@ -43,38 +43,29 @@ mod tests {
     use base::id;
     use record::fact::Statement;
     use record::refusal::Refusal as RecordRefusal;
+    use support::failure::{Failure, same};
 
     #[test]
-    fn correct_a_business_date_is_a_time_fact_and_a_missing_required_one_is_refused_jg314() -> Result<(), String> {
+    fn correct_a_business_date_is_a_time_fact_and_a_missing_required_one_is_refused_jg314() -> Result<(), Failure> {
         // The business date is a fact a record carries (founder-rulings.md#time), of the declared time type with its range.
         let attribute = id::issue();
-        let declaration = FactDeclaration::of(attribute, &StatedLimits::time(0, 1_000).needing(Need::Required))
-            .map_err(|refusal| format!("a declaration refused: {refusal:?}"))?;
-        let date = FactValue::time(900).map_err(|refusal| format!("a time refused: {refusal:?}"))?;
-        let _held = declaration.check(&date).map_err(|refusal| format!("a date within its limits refused: {refusal:?}"))?;
+        let declaration = FactDeclaration::of(attribute, &StatedLimits::time(0, 1_000).needing(Need::Required))?;
+        let date = FactValue::time(900)?;
+        let _held = declaration.check(&date)?;
         // No engine order against the system time: a later date within the declared range stands; only a declared rule orders it.
-        let later = FactValue::time(999).map_err(|refusal| format!("a time refused: {refusal:?}"))?;
-        let _held = declaration.check(&later).map_err(|refusal| format!("a later date within its limits refused: {refusal:?}"))?;
+        let later = FactValue::time(999)?;
+        let _held = declaration.check(&later)?;
         // Above the declared range it is refused with its own limit's code.
-        let above = FactValue::time(1_001).map_err(|refusal| format!("a time refused: {refusal:?}"))?;
-        let refused = declaration.check(&above);
-        if refused != Err(FactRefusal::FactAboveRange) {
-            return Err(format!("want JG083 FactAboveRange, got {refused:?}"));
-        }
+        let above = FactValue::time(1_001)?;
+        same("a date above its range, by JG083", &declaration.check(&above), &Err(FactRefusal::FactAboveRange))?;
         // A value of another type than the declared time is refused (JG060).
         let wrong = declaration.check(&FactValue::yes_no(true));
-        if wrong != Err(FactRefusal::Declaration(DeclarationRefusal::ValueTypeMismatch)) {
-            return Err(format!("want JG060 ValueTypeMismatch, got {wrong:?}"));
-        }
+        same("a value of another type, by JG060", &wrong, &Err(FactRefusal::Declaration(DeclarationRefusal::ValueTypeMismatch)))?;
         // A date the declaration requires and a start leaves out is refused (JG314); stated, the start passes.
-        if declaration.need() != Need::Required {
-            return Err(String::from("a required business date's declaration does not require it at a start"));
-        }
+        same("the need of a required business date at a start", &declaration.need(), &Need::Required)?;
         let missing = Plan::requires(&[attribute], &[]);
-        if missing != Err(Halt::Rule(Cause::Record(RecordRefusal::StartWithoutFact))) {
-            return Err(format!("want JG314 StartWithoutFact, got {missing:?}"));
-        }
+        same("a start without its required date, by JG314", &missing, &Err(Halt::Rule(Cause::Record(RecordRefusal::StartWithoutFact))))?;
         let stated = [Statement::assert(Fact::of(attribute, date))];
-        Plan::requires(&[attribute], &stated).map_err(|halt| format!("a stated business date refused: {halt:?}"))
+        Ok(Plan::requires(&[attribute], &stated)?)
     }
 }

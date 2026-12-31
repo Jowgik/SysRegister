@@ -15,7 +15,7 @@ use node::member::Member as Joined;
 use record::fact::Stance;
 use record::path::Move;
 use std::collections::BTreeMap;
-use unit::operations::{NodeName, Part, Place};
+use unit::operations::{Joins, NodeName, Part, Place};
 
 /// The tag of the seed the id of a unit a call starts is derived from.
 const UNIT_TAG: &str = "call.unit";
@@ -23,33 +23,34 @@ const UNIT_TAG: &str = "call.unit";
 impl Naming {
     /// The change set of the call: the units it starts, the nodes it begins and the paths it moves, made from the arguments and the held
     /// kind's steps alone (docs/design.md 4.2: "the change set is the operation's own expansion"). Each step's parts are the kind's own
-    /// (`Kind::call`); the kind a unit or a node is made under is the version in force on the wall, its sides and its first state its
+    /// (`Naming::flat`), a nested call's and each list item's among them; the kind a unit or a node is made under is the version in force on the wall, its sides and its first state its
     /// kind's. The id of each unit is derived from the wall, the transaction `tx` and its position among the units the call starts, at
     /// `time`, so the same call at the same time expands to the same change set.
     ///
     /// # Errors
     /// As `resolve`; `UnitOfNoKindInForce` for a unit made under a kind the wall does not hold or one that is no unit kind with a
-    /// start, or a node begun under a kind that is no membership kind; `OperationArgumentsWrong` for a name or a position the call does not give; the refusal of the unit below, whole, for a unit name, a fact text, a node or a path it refuses (`KindRule::Unit`, `KindRule::Node`).
+    /// start, a node begun under a kind that is no membership kind, or a node joined whose parameter's kind is none; `OperationArgumentsWrong` for a name or a position the call does not give; the refusal of the unit below, whole, for a unit name, a fact text, a node or a path it refuses (`KindRule::Unit`, `KindRule::Node`).
     pub(crate) fn expand(&self, content: Content, kinds: &WallKinds, time: i64) -> Result<Content, KindRule> {
-        let held = self.held(kinds)?;
-        let parts = held.call_with(&self.borrowed(), &self.borrowed_units()).map_err(KindRule::Unit)?;
+        let parts = self.flat(kinds)?.into_parts();
         let (wall, tx) = (kinds.wall(), content.transaction());
-        // Each unit argument keyed by its unit, with the kind of the first parameter that names it: a change of a unit argument whose
-        // parameter declares a membership kind names that node (`Changing::aimed`).
-        let mut handed: BTreeMap<Uuid, &str> = BTreeMap::new();
+        // Each unit a step can name, keyed by its id, with its kind: a unit argument's is that of the first parameter that names it, and a
+        // unit the call starts is added with the kind it is started under. A change of a unit of a membership kind names that node
+        // (`Changing::aimed`).
+        let mut reached: BTreeMap<Uuid, String> = BTreeMap::new();
         for (unit, kind) in self.handed_kinds(kinds)? {
-            let _first = handed.entry(unit).or_insert(kind);
+            let _first = reached.entry(unit).or_insert_with(|| kind.to_owned());
         }
         let mut content = content;
         // The nodes the call begins, in order: a node's position is how many were begun before it.
         let mut nodes: Vec<Uuid> = Vec::new();
-        let mut named: BTreeMap<String, Uuid> = BTreeMap::new();
-        let mut begun: BTreeMap<String, Uuid> = BTreeMap::new();
+        // Each name with its scope: two items of a list, or two nested calls, that make a unit under one name make two units.
+        let mut named: BTreeMap<(usize, String), Uuid> = BTreeMap::new();
+        let mut begun: BTreeMap<(usize, String), Uuid> = BTreeMap::new();
         // The leaves follow every node the call begins, as the links of a content are asked.
         let mut leaves: Vec<(Joined, Uuid)> = Vec::new();
         for part in parts {
             match part {
-                Part::Start { unit, kind, facts } => {
+                Part::Start { scope, unit, kind, facts } => {
                     let made = kinds.in_force(&kind).ok_or(KindRule::UnitOfNoKindInForce)?;
                     let (state, first) = made.start()?;
                     let id = Self::unit_id(wall, tx, content.starts().len(), time)?;
@@ -57,10 +58,22 @@ impl Naming {
                     for (attribute, value) in facts {
                         starting = starting.stating(FactAsk::new(attribute, value, Stance::Assert));
                     }
-                    let _first = named.insert(unit, id);
+                    let _first = named.insert((scope, unit), id);
+                    let _new = reached.insert(id, kind);
                     content = content.starting(starting);
                 }
-                Part::Join { node, kind, members, facts } => {
+                // Each unit joins the node by the primitive join of a node that stands, so the node's counts and rules are judged on the act
+                // as a whole, as they are of a join a caller asks (ADR 0020). The plan holds the node to its parameter's kind (`Plan::handed`).
+                Part::Join { into: Joins::Standing(node), members } => {
+                    let kind = reached.get(&node).ok_or(KindRule::OperationArgumentsWrong)?;
+                    if !matches!(kinds.in_force(kind), Some(KindHeld::Membership(_))) {
+                        return Err(KindRule::UnitOfNoKindInForce);
+                    }
+                    for member in &members {
+                        content = content.stepping(Joined::Record(Self::unit_of(member, &named)?), node, node::change::Step::Join);
+                    }
+                }
+                Part::Join { into: Joins::Begun { scope, node, kind, facts }, members } => {
                     let made = kinds.in_force(&kind).ok_or(KindRule::UnitOfNoKindInForce)?;
                     if !matches!(made, KindHeld::Membership(_)) {
                         return Err(KindRule::UnitOfNoKindInForce);
@@ -74,7 +87,7 @@ impl Naming {
                     let asked = facts.into_iter().map(|(attribute, value)| Ask::Fact { attribute, value }).collect();
                     let begins = Beginning::restored(wall, tx, nodes.len(), first.clone(), others, asked, under).map_err(KindRule::from)?;
                     if let NodeName::Named(name) = node {
-                        let _first = begun.insert(name, begins.id());
+                        let _first = begun.insert((scope, name), begins.id());
                     }
                     nodes.push(begins.id());
                     content = content.beginning(begins);
@@ -83,11 +96,11 @@ impl Naming {
                     let moved = Move::declared(measure, minor, Self::unit_of(&from, &named)?, Self::unit_of(&to, &named)?).map_err(KindRule::from)?;
                     content = content.moving(moved);
                 }
-                Part::State { unit, facts } => content = content.changing(Self::changing(unit, facts, Stance::Assert).aimed(&handed, kinds)?),
-                Part::Retract { unit, facts } => content = content.changing(Self::changing(unit, facts, Stance::Retract).aimed(&handed, kinds)?),
-                Part::Leave { unit, node } => {
-                    let left = begun.get(&node).ok_or(KindRule::OperationArgumentsWrong)?;
-                    leaves.push((Joined::Record(unit), *left));
+                Part::State { unit, facts } => content = content.changing(Self::changing(Self::unit_of(&unit, &named)?, facts, &Stance::Assert).aimed(&reached, kinds)?),
+                Part::Retract { unit, facts } => content = content.changing(Self::changing(Self::unit_of(&unit, &named)?, facts, &Stance::Retract).aimed(&reached, kinds)?),
+                Part::Leave { unit, scope, node } => {
+                    let left = begun.get(&(scope, node)).ok_or(KindRule::OperationArgumentsWrong)?;
+                    leaves.push((Joined::Record(Self::unit_of(&unit, &named)?), *left));
                 }
             }
         }
@@ -98,15 +111,15 @@ impl Naming {
     }
 
     /// The id of the unit a part names: the existing unit a unit parameter's argument names, or the unit an earlier part started.
-    fn unit_of(place: &Place, named: &BTreeMap<String, Uuid>) -> Result<Uuid, KindRule> {
+    fn unit_of(place: &Place, named: &BTreeMap<(usize, String), Uuid>) -> Result<Uuid, KindRule> {
         match place {
             Place::Held(unit) => Ok(*unit),
-            Place::Made(name) => named.get(name).copied().ok_or(KindRule::OperationArgumentsWrong),
+            Place::Made { scope, name } => named.get(&(*scope, name.clone())).copied().ok_or(KindRule::OperationArgumentsWrong),
         }
     }
 
-    /// The change of the existing unit `unit` that states, or takes back, each fact.
-    fn changing(unit: Uuid, facts: Vec<(Uuid, FactValue)>, stance: Stance) -> Changing {
+    /// The change of the unit `unit` that states, or takes back, each fact.
+    fn changing(unit: Uuid, facts: Vec<(Uuid, FactValue)>, stance: &Stance) -> Changing {
         facts.into_iter().fold(Changing::new(unit), |change, (attribute, value)| change.stating(FactAsk::new(attribute, value, stance.clone())))
     }
 

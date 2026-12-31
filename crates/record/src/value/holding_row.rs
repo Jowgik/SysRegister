@@ -3,6 +3,7 @@
 use super::holding::Holding;
 use super::sides::Sides;
 use crate::line;
+use crate::path::Nets;
 use crate::refusal::Refusal;
 use base::id::Uuid;
 use base::mark::{Lent, Read};
@@ -43,11 +44,10 @@ impl HoldingRow<Read> {
 }
 
 impl HoldingRow {
-    /// The row for one net of `tx` on `unit`, made only by `Holdings::of`, which holds the transaction's wall and id once
-    /// for every row it makes.
+    /// The row for one net of `nets` on `unit`, made only by `Holdings::of`, its wall and its transaction the nets' own.
     /// Its measure and balance are the checked `holding`'s own, never stated beside it, so `holding()` gives back that holding whole.
-    pub(super) const fn recorded(wall: Uuid, unit: Uuid, tx: Uuid, line: i64, amount: i64, holding: Holding) -> Self {
-        Self { wall, unit, tx, line, measure: holding.measure, amount, balance: holding.balance, mark: PhantomData }
+    pub(super) const fn recorded(nets: &Nets, unit: Uuid, line: i64, amount: i64, holding: &Holding) -> Self {
+        Self { wall: nets.wall(), unit, tx: nets.transaction(), line, measure: holding.measure, amount, balance: holding.balance, mark: PhantomData }
     }
 
 }

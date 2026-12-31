@@ -8,7 +8,7 @@ use base::id::Uuid;
 use unit::agent::Agent;
 use unit::records::{Sensitivity, Stateful};
 use unit::shelf::{Body, Class as KindClass};
-use unit::unique::Comparison;
+use unit::unique::{Comparison, UniqueKey};
 
 impl Definitions {
     /// The body of an agent kind and its class.
@@ -21,9 +21,30 @@ impl Definitions {
                 let compared = Comparison::named(comparison).ok_or(Fault::ComparisonUnknown)?;
                 body = body.unique_by(attribute, compared).map_err(Fault::Kind)?;
             }
+            if fact.is_fixed() {
+                body = body.fixed(attribute).map_err(Fault::Kind)?;
+            }
+            if fact.is_business_date() {
+                body = body.mark_business_date(attribute).map_err(Fault::Kind)?;
+            }
+        }
+        for key in kind.unique_keys() {
+            let key_names = key.names();
+            let mut attributes = Vec::with_capacity(key_names.len());
+            for name in key_names {
+                attributes.push(names.attribute(name).map_err(|refused| refused.fault())?);
+            }
+            let unique = UniqueKey::of(&attributes).map_err(Fault::Kind)?;
+            body = body.unique_key(unique).map_err(Fault::Kind)?;
         }
         for step in &kind.steps {
             body = body.then(&step.from, &step.to).map_err(Fault::Kind)?;
+        }
+        if kind.state_fact().is_some_and(super::fact_file::FactFile::is_fixed) {
+            body = body.fixed(state).map_err(Fault::Kind)?;
+        }
+        for state in kind.final_states() {
+            body = body.settled(state).map_err(Fault::Kind)?;
         }
         for rule in kind.rules.iter().flatten() {
             body = body.ruled(rule.rule(&rule_def::listed(&kind.facts), names)?).map_err(Fault::Kind)?;

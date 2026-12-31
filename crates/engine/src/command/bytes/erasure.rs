@@ -10,16 +10,16 @@ impl Part for Erasure {
     type Refusal = Refusal;
 
     fn put(&self, put: &mut Vec<u8>) {
-        let (first, rest) = self.first_and_rest();
+        let named = self.first_and_rest();
         put.id(self.unit());
-        put.id(first);
-        put.count(rest.len());
-        for each in rest {
+        put.id(named.first);
+        put.count(named.rest.len());
+        for each in named.rest {
             put.id(each);
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (unit, first) = (take.id()?, take.id()?);
         let mut rest = Vec::new();
         for _each in 0..take.count()? {

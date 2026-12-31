@@ -22,7 +22,7 @@ impl Page {
     pub fn select(&self, step: &Step, wanted: u64) -> SelectStatement {
         let mut statement = self.units();
         match step {
-            Step::Held(sort, segment, cut) => self.held(&mut statement, sort, segment.clone(), cut.as_ref()),
+            Step::Held(sort, segment, cut) => self.held(&mut statement, sort, segment, cut.as_ref()),
             Step::Lacking(sort, after) => {
                 let _lacking = statement.and_where(self.holds_now(sort.attribute).not());
                 Self::from_unit(&mut statement, *after);

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i128::wrapping_sub
+pub fn f(x: i128, y: i128) {
+    let _value = x.wrapping_sub(y);
+}

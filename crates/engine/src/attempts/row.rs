@@ -64,7 +64,7 @@ impl<M> Stored for AttemptRow<M> {
             .col(Kind::Int.column(AttemptColumn::Count))
             .col(Kind::Time.column(AttemptColumn::First))
             .col(Kind::Time.column(AttemptColumn::Last));
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<AttemptColumn> {

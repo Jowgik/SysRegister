@@ -44,21 +44,19 @@ impl Front {
         let walls: Vec<Uuid> = theirs.iter().map(SandboxHeld::wall).collect();
         let seated = self.closing(keeper, &walls).await?;
         let mut command = self.platform.command(&format!("removes the developer {member} from the product on the order of its organization's owner, the developer {developer}"))?;
-        let mut standing = 0_usize;
         for sandbox in &theirs {
             match sandbox.standing {
                 SandboxStanding::Joined => {
                     command = command.changing(Changing::new(sandbox.unit).stating(State::Removed.stated()?));
-                    standing = standing.saturating_add(1);
                 }
                 SandboxStanding::Removed => {}
             }
         }
-        if standing > 0 {
+        if theirs.iter().any(|sandbox| sandbox.standing == SandboxStanding::Joined) {
             let opened = self.opened(self.platform.wall()).await?;
             let _removed = Refusal::applied(&opened.writer.apply(command).await?)?;
         }
-        stand(&mut standings, &walls, Standing::Closed);
+        stand(&mut standings, &walls, &Standing::Closed);
         self.begun_ended(&seated).await?;
         self.keys_closed(&seated).await?;
         Ok(Reply::ok(json!(RemovedAnswer { product: product.to_string(), developer: member.to_string(), state: String::from(State::Removed.text()) })))

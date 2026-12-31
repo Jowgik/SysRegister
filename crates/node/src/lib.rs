@@ -45,6 +45,12 @@ pub mod state;
 mod state_rows;
 pub mod version_leaf;
 pub mod version_row;
+#[cfg(test)]
+#[path = "../tests/doors/begun.rs"]
+mod doors;
+#[cfg(test)]
+#[path = "../tests/doors/loops.rs"]
+mod loop_doors;
 
 pub use current::Current;
 pub use fact_row::FactRow;

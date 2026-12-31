@@ -1,11 +1,12 @@
 //! The sealed acts by which a project declared kind versions, kept once for every engine test folder that moves a wall to a version.
 
-use crate::outcome::{applied, shown};
+use crate::outcome::applied;
 use base::id::Uuid;
 use engine::command::Command;
 use engine::walls::Walls;
 use engine::writer::Writer;
 use std::sync::Arc;
+use support::failure::Failure;
 use support::project::sealer_of;
 
 /// The sealed acts by which a project declared kind versions, by the kind's name and version: what a wall's move to a version carries
@@ -26,7 +27,7 @@ impl Sealed {
     ///
     /// # Errors
     /// The act's refusal, or the seal's.
-    pub async fn declared<B: unit::shelf::Body>(&self, walls: &Walls, project: &Writer, command: impl Into<Command>, version: &unit::shelf::Version<B>, what: &str) -> Result<(), String> {
+    pub async fn declared<B: unit::shelf::Body>(&self, walls: &Walls, project: &Writer, command: impl Into<Command>, version: &unit::shelf::Version<B>, what: &str) -> Result<(), Failure> {
         let done = applied(project.apply(command.into()).await, what)?;
         self.sealed(walls, project, done.transaction(), version).await
     }
@@ -35,9 +36,9 @@ impl Sealed {
     ///
     /// # Errors
     /// The seal's refusal.
-    pub async fn sealed<B: unit::shelf::Body>(&self, walls: &Walls, project: &Writer, declared: Uuid, version: &unit::shelf::Version<B>) -> Result<(), String> {
+    pub async fn sealed<B: unit::shelf::Body>(&self, walls: &Walls, project: &Writer, declared: Uuid, version: &unit::shelf::Version<B>) -> Result<(), Failure> {
         let sealed = support::declared_by(walls, project, declared, &sealer_of(project.wall())).await?;
-        let _replaced = self.held.lock().map_err(shown)?.insert((version.name().to_owned(), version.version()), sealed);
+        let _replaced = self.held.lock()?.insert((version.name().to_owned(), version.version()), sealed);
         Ok(())
     }
 
@@ -45,8 +46,8 @@ impl Sealed {
     ///
     /// # Errors
     /// When the project declared no such version.
-    pub fn of<B: unit::shelf::Body>(&self, version: &unit::shelf::Version<B>) -> Result<engine::kind_rules::declaring::Declaring, String> {
-        self.held.lock().map_err(shown)?.get(&(version.name().to_owned(), version.version())).cloned().ok_or_else(|| format!("the project declared no version {} of {}", version.version(), version.name()))
+    pub fn of<B: unit::shelf::Body>(&self, version: &unit::shelf::Version<B>) -> Result<engine::kind_rules::declaring::Declaring, Failure> {
+        self.held.lock()?.get(&(version.name().to_owned(), version.version())).cloned().ok_or_else(|| Failure::missing("sealed act that declares this version", &(version.name(), version.version())))
     }
 }
 

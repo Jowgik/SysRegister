@@ -16,7 +16,7 @@ impl Column {
             Outcome::Applied => (Tag::Applied, Vec::new()),
             Outcome::Refused(cause) => (Tag::Refused, vec![Cell::Int(cause.number()), Cell::Bytes(cause.passage_bytes())]),
         };
-        let held = Self::held(case);
+        let held = Self::held(&case);
         let mut values = values.into_iter();
         let mut cells = Vec::new();
         for (column, kind) in Self::outcome() {

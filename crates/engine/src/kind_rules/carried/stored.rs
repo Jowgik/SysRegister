@@ -9,7 +9,7 @@ use base::fact::FactValue;
 use base::id::Uuid;
 use base::mark::Read;
 use std::collections::BTreeMap;
-use super::version_of;
+use super::{restores_of, version_of};
 
 impl Carried {
     /// The declaration row of the version the stored facts of one sealed act read as, under the wall and the act's transaction: the one
@@ -26,7 +26,7 @@ impl Carried {
             return Err(Rule::BodyMalformed);
         }
         let (act, project, held) = version_of(&stated)?;
-        Ok(Restored { act: act.clone(), row: Declaration::of(wall, tx, held).projected(project).acting(act) })
+        Ok(Restored { act: act.clone(), row: Declaration::of(wall, tx, held).projected(project).acting(act), restores: restores_of(&stated)? })
     }
 
     /// The declaration rows of every kind version the sealed acts of `wall` carry, read from `facts`, the wall's action facts: each

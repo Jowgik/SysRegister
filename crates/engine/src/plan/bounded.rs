@@ -48,7 +48,7 @@ impl<'c> Bounded<'c> {
             .ok_or(TransactionRefusal::MembershipsOverCeiling)?;
         let asked = Asked::of(memberships, content.starts().len(), beyond);
         // The ceilings first, before the transaction's facts are admitted or anything else is checked.
-        let counted = Counted::of(content.moves().to_vec(), content.transaction_facts().stated().count(), asked)?;
+        let counted = Counted::of(content.moves().to_vec(), content.transaction_facts().stated().count(), &asked)?;
         let facts = match memory.admitted(wall, content.transaction_facts()) {
             Admitted::Checked(checked) => checked,
             Admitted::Refused(cause) => return Err(Halt::Rule(cause)),

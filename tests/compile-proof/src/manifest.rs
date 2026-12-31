@@ -68,26 +68,25 @@ pub(crate) fn workspace_list(text: &str, key: &str) -> Result<Option<Vec<String>
     let mut items: Option<Vec<String>> = None;
     for raw in text.lines() {
         let line = raw.trim();
-        let first = match items.as_mut() {
-            Some(_) => line,
-            None => {
-                if line.starts_with('[') {
-                    inside = line == WORKSPACE;
-                    continue;
+        let first = if items.is_some() {
+            line
+        } else {
+            if line.starts_with('[') {
+                inside = line == WORKSPACE;
+                continue;
+            }
+            let opened = line
+                .strip_prefix(key)
+                .map(str::trim_start)
+                .and_then(|rest| rest.strip_prefix('='))
+                .map(str::trim_start)
+                .and_then(|rest| rest.strip_prefix('['));
+            match (inside, opened) {
+                (true, Some(rest)) => {
+                    items = Some(Vec::new());
+                    rest
                 }
-                let opened = line
-                    .strip_prefix(key)
-                    .map(str::trim_start)
-                    .and_then(|rest| rest.strip_prefix('='))
-                    .map(str::trim_start)
-                    .and_then(|rest| rest.strip_prefix('['));
-                match (inside, opened) {
-                    (true, Some(rest)) => {
-                        items = Some(Vec::new());
-                        rest
-                    }
-                    (true, None) | (false, Some(_) | None) => continue,
-                }
+                (true, None) | (false, Some(_) | None) => continue,
             }
         };
         let Some(found) = items.as_mut() else {

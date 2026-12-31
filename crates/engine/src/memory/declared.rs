@@ -14,6 +14,19 @@ impl Memory {
         self.declared.terms(wall, attributes, measures, &self.built_in).map_err(|refusal| Cause::of_declaration(refusal.into()))
     }
 
+    /// The fact type of the standing declaration of `attribute` in `wall`, for opening the sealed copy a stored command holds.
+    ///
+    /// # Errors
+    /// `AttributeAlreadyDeclared` for two standing declarations of one attribute; `AttributeNotDeclared` when none stands;
+    /// the declaration unit's refusal of a stored row.
+    pub(crate) fn fact_type(&self, wall: Uuid, attribute: Uuid) -> Result<base::fact::FactType, crate::refusal::Refusal> {
+        let terms = self
+            .declared
+            .terms(wall, &[attribute], &[], &self.built_in)
+            .map_err(|refusal| crate::refusal::Refusal::from(crate::declaration::refusal::FactRefusal::from(refusal)))?;
+        terms.fact_type_of(attribute).map_err(crate::refusal::Refusal::from)
+    }
+
     /// The attributes whose declarations stand and require their fact at a start (JG314), from memory.
     ///
     /// # Errors

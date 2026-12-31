@@ -3,13 +3,14 @@
 //! the buyer then reviews the seller. The rules are the developer's, written in the definitions file over the generic operators
 //! (founder, 2026-11-17: "we define set of generic operations allowed. the kinds and values will be only compared."): a car moves
 //! to `deregistered` only when it holds its VIN, and a review below three stars carries a comment. The engine judges both at each act
-//! and refuses with the operator's own code; nothing of a refused act is written. The harness is link_expand's, read from its file.
-//! Tests use no assert macro (clippy.toml): each returns `Result<(), String>`.
+//! and refuses with the operator's own code; nothing of a refused act is written. The harness is `link_expand`'s, read from its file.
+//! Tests use no assert macro (clippy.toml): each returns `Result<(), Failure>`.
 
 #[path = "../link_expand/harness.rs"]
 mod harness;
 
-use crate::harness::{Deployer, Reply, Server, Wall, shown};
+use crate::harness::{Deployer, Reply, Server, KeyedWall};
+use support::failure::Failure;
 use action::operation::Operation;
 use base::id::Uuid;
 use contract::definitions::{Definitions, Fault};
@@ -32,7 +33,7 @@ fn text(longest: i64, format: &[&str], choices: Option<&[&str]>) -> Value {
     json!({"type": "text", "shortest": 1, "longest": longest, "format": format, "choices": choices})
 }
 
-fn fact(name: &str, required: bool, limits: Value) -> Value {
+fn fact(name: &str, required: bool, limits: &Value) -> Value {
     json!({"name": name, "sensitive": false, "required": required, "limits": limits})
 }
 
@@ -45,7 +46,7 @@ fn state_of(name: &str) -> String {
 /// rules.
 fn entity(name: &str, states: &[&str], steps: &[(&str, &str)], facts: &[Value], links: Option<Value>, rules: Option<Value>) -> Value {
     let state = state_of(name);
-    let mut all = vec![fact(&state, true, text(16, &["letter"], Some(states)))];
+    let mut all = vec![fact(&state, true, &text(16, &["letter"], Some(states)))];
     all.extend(facts.iter().cloned());
     let steps: Vec<Value> = steps.iter().map(|(from, to)| json!({"from": from, "to": to})).collect();
     let mut kind = json!({"name": name, "atom": "entity", "access": "open", "state": state, "first": states.first(), "steps": steps, "facts": all});
@@ -75,7 +76,7 @@ fn deal() -> Value {
     json!({
         "name": "Deal", "atom": "membership", "access": "open", "state": "deal_state", "first": "open",
         "steps": [{"from": "open", "to": "closed"}],
-        "facts": [fact("deal_state", true, text(16, &["letter"], Some(&["open", "closed"])))],
+        "facts": [fact("deal_state", true, &text(16, &["letter"], Some(&["open", "closed"])))],
         "membership": {
             "node_states": ["open", "closed"], "member_states": MEMBER_STATES, "member_kinds": ["Sale", "Vehicle", "Buyer", "Review", "Seller"],
             "counts": counts,
@@ -109,11 +110,11 @@ fn yard(vehicle_rules: &Value) -> String {
         "Vehicle",
         &["registered", "sold", "deregistered"],
         &[("registered", "sold"), ("sold", "deregistered")],
-        &[fact("vin", false, text(17, &["letter", "digit"], None))],
+        &[fact("vin", false, &text(17, &["letter", "digit"], None))],
         None,
         Some(vehicle_rules.clone()),
     );
-    let buyer = entity("Buyer", &["active", "closed"], &[("active", "closed")], &[fact("country", true, text(16, &["letter"], Some(&["korea", "japan", "russia", "kenya"])))], None, None);
+    let buyer = entity("Buyer", &["active", "closed"], &[("active", "closed")], &[fact("country", true, &text(16, &["letter"], Some(&["korea", "japan", "russia", "kenya"])))], None, None);
     let seller = entity("Seller", &["active", "closed"], &[("active", "closed")], &[], None, None);
     let sale_links = json!([
         {"field": "vehicle", "kind": "Vehicle", "through": "Deal", "state": "open", "required": true},
@@ -125,7 +126,7 @@ fn yard(vehicle_rules: &Value) -> String {
         "Review",
         &["posted", "hidden"],
         &[("posted", "hidden")],
-        &[fact("rating", true, json!({"type": "number", "least": 1, "most": 5})), fact("comment", false, text(200, &["letter", "digit", "space"], None))],
+        &[fact("rating", true, &json!({"type": "number", "least": 1_i64, "most": 5_i64})), fact("comment", false, &text(200, &["letter", "digit", "space"], None))],
         Some(review_links),
         Some(low_rating_needs_comment()),
     );
@@ -143,22 +144,22 @@ fn number_fact(name: &str, value: i64) -> Value {
 /// A project wall (live) and a developer's sandbox wall under it, the yard's kinds deployed to the sandbox.
 struct Yard {
     server: Server,
-    project: Wall,
-    sandbox: Wall,
+    project: KeyedWall,
+    sandbox: KeyedWall,
 }
 
 impl Yard {
-    fn made() -> Result<Self, String> {
+    fn made() -> Result<Self, Failure> {
         let server = Server::start()?;
-        let project = Wall::found(&server, Environment::Live)?;
-        let sandbox = Wall::found_under(&server, Environment::Sandbox, &project)?;
+        let project = KeyedWall::found(&server, &Environment::Live)?;
+        let sandbox = KeyedWall::found_under(&server, &Environment::Sandbox, &project)?;
         let yard = Self { server, project, sandbox };
         let answers = Deployer { server: &yard.server, project: &yard.project, wall: &yard.sandbox, target: Target::Sandbox }.run(&self::yard(&papers_need_vin()))?;
-        if answers.last().is_some_and(serve::deploy::DeployAnswer::done) { Ok(yard) } else { Err(format!("the deploy did not finish: {answers:?}")) }
+        if answers.last().is_some_and(serve::deploy::DeployAnswer::done) { Ok(yard) } else { Err(Failure::missing("end of the deploy", &answers)) }
     }
 
     /// The reply to `starts` and `changes`, written with names, translated by the front and signed for `operation`.
-    fn act(&self, starts: Value, changes: Value, operation: Operation) -> Result<Reply, String> {
+    fn act(&self, starts: &Value, changes: &Value, operation: &Operation) -> Result<Reply, Failure> {
         let body = json!({
             "reason": "the yard's story",
             "declarations": [], "kinds_declared": [], "nodes_begun": [], "transfers": [],
@@ -167,28 +168,28 @@ impl Yard {
             "call": "nothing",
         });
         let text = body.to_string();
-        let proof = self.sandbox.proof_json(Asked::Written.named(self.sandbox.wall, &text).map_err(shown)?)?;
+        let proof = self.sandbox.proof_json(Asked::Written.named(self.sandbox.wall, &text)?)?;
         let asked = json!({"project": self.project.wall.to_string(), "body": text, "proof": proof});
         let turned = self.server.send("POST", &format!("/v1/walls/{}/acts/named", self.sandbox.wall), None, Some(&asked))?;
         self.sandbox.act_text(&self.server, &turned.text("body", "the translation")?, operation)
     }
 
     /// The reply to a start of `kind` stating `facts` and naming `links` as `{field, unit}`.
-    fn start(&self, kind: &str, facts: &[Value], links: &[(&str, Uuid)]) -> Result<Reply, String> {
+    fn start(&self, kind: &str, facts: &[Value], links: &[(&str, Uuid)]) -> Result<Reply, Failure> {
         let linked: Vec<Value> = links.iter().map(|(field, unit)| json!({"field": field, "unit": unit.to_string()})).collect();
-        self.act(json!([{"kind": kind, "facts": facts, "links": linked}]), json!([]), Operation::Start)
+        self.act(&json!([{"kind": kind, "facts": facts, "links": linked}]), &json!([]), &Operation::Start)
     }
 
     /// The one unit a start of `kind` made, which must be applied.
-    fn started(&self, kind: &str, facts: &[Value], links: &[(&str, Uuid)], what: &str) -> Result<Uuid, String> {
+    fn started(&self, kind: &str, facts: &[Value], links: &[(&str, Uuid)], what: &str) -> Result<Uuid, Failure> {
         let reply = self.start(kind, facts, links)?;
         let _transaction = reply.applied(what)?;
-        reply.units()?.first().copied().ok_or_else(|| format!("{what}: want one unit, got {reply:?}"))
+        reply.units()?.first().copied().ok_or_else(|| Failure::missing("one unit", &reply).within(what))
     }
 
     /// The reply to a change of `unit` stating `facts`, signed for `operation`.
-    fn change(&self, unit: Uuid, facts: &[Value], operation: Operation) -> Result<Reply, String> {
-        self.act(json!([]), json!([{"target": {"unit": unit.to_string()}, "facts": facts}]), operation)
+    fn change(&self, unit: Uuid, facts: &[Value], operation: &Operation) -> Result<Reply, Failure> {
+        self.act(&json!([]), &json!([{"target": {"unit": unit.to_string()}, "facts": facts}]), operation)
     }
 }
 
@@ -196,17 +197,17 @@ impl Yard {
 /// (JG1332, the operator's own code), then deregistered once the VIN is stated; the buyer's two-star review of the seller refused
 /// without a comment and applied with one.
 #[test]
-fn enforced_a_car_sold_abroad_is_deregistered_only_with_its_vin_and_a_low_review_carries_a_comment() -> Result<(), String> {
+fn enforced_a_car_sold_abroad_is_deregistered_only_with_its_vin_and_a_low_review_carries_a_comment() -> Result<(), Failure> {
     let yard = Yard::made()?;
     let car = yard.started("Vehicle", &[text_fact("vehicle_state", "registered")], &[], "a car registered with no VIN")?;
     let buyer = yard.started("Buyer", &[text_fact("buyer_state", "active"), text_fact("country", "japan")], &[], "a buyer in Japan")?;
     let seller = yard.started("Seller", &[text_fact("seller_state", "active")], &[], "the seller")?;
     let _sale = yard.started("Sale", &[text_fact("sale_state", "agreed")], &[("vehicle", car), ("buyer", buyer)], "the sale of the car to the buyer")?;
-    let _sold = yard.change(car, &[text_fact("vehicle_state", "sold")], Operation::State)?.applied("the car sold, its VIN still missing")?;
-    yard.change(car, &[text_fact("vehicle_state", "deregistered")], Operation::State)?.refused(409, MUST_IMPLY, "papers for a car with no VIN")?;
-    let _vin = yard.change(car, &[text_fact("vin", "KMHD84LF5JU123456")], Operation::State)?.applied("the VIN stated")?;
-    let _papers = yard.change(car, &[text_fact("vehicle_state", "deregistered")], Operation::State)?.applied("papers once the VIN is held")?;
-    let review = |facts: &[Value]| -> Result<Reply, String> {
+    let _sold = yard.change(car, &[text_fact("vehicle_state", "sold")], &Operation::State)?.applied("the car sold, its VIN still missing")?;
+    yard.change(car, &[text_fact("vehicle_state", "deregistered")], &Operation::State)?.refused(409, MUST_IMPLY, "papers for a car with no VIN")?;
+    let _vin = yard.change(car, &[text_fact("vin", "KMHD84LF5JU123456")], &Operation::State)?.applied("the VIN stated")?;
+    let _papers = yard.change(car, &[text_fact("vehicle_state", "deregistered")], &Operation::State)?.applied("papers once the VIN is held")?;
+    let review = |facts: &[Value]| -> Result<Reply, Failure> {
         let mut all = vec![text_fact("review_state", "posted")];
         all.extend(facts.iter().cloned());
         yard.start("Review", &all, &[("seller", seller)])
@@ -219,10 +220,10 @@ fn enforced_a_car_sold_abroad_is_deregistered_only_with_its_vin_and_a_low_review
 
 /// A rule that names a fact its kind does not list is refused at the file, with its code, before any kind is built.
 #[test]
-fn enforced_a_rule_over_a_fact_the_kind_does_not_list_is_refused_with_its_code() -> Result<(), String> {
+fn enforced_a_rule_over_a_fact_the_kind_does_not_list_is_refused_with_its_code() -> Result<(), Failure> {
     let wrong = json!([{"left": {"present": "plate"}, "operator": "equal", "right": {"value": {"type": "yes_no", "value": true}}}]);
     let written = yard(&wrong);
-    let parsed = Definitions::parse(&written).map_err(shown)?;
-    let refused = parsed.compile(&Names::of(base::id::issue()), &written).err().ok_or_else(|| String::from("a rule over an unlisted fact compiled"))?;
-    if refused.fault() == Fault::RuleFactUnknown && refused.code() == RULE_FACT_UNKNOWN { Ok(()) } else { Err(format!("want {RULE_FACT_UNKNOWN}, got {:?} {}", refused.fault(), refused.code())) }
+    let parsed = Definitions::parse(&written)?;
+    let refused = parsed.compile(&Names::of(base::id::issue()), &written).err().ok_or_else(|| Failure::missing("refusal of a rule over an unlisted fact", &written))?;
+    if refused.fault() == Fault::RuleFactUnknown && refused.code() == RULE_FACT_UNKNOWN { Ok(()) } else { Err(Failure::unequal("the fault and its code", &(Fault::RuleFactUnknown, RULE_FACT_UNKNOWN), &refused)) }
 }

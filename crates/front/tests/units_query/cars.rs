@@ -1,7 +1,8 @@
 //! What the query tests stand on: a product with its sandbox wall holding the kinds `Car` and `Bike`, twelve cars started by the names of
 //! their facts, and the signed read of a query.
 
-use crate::harness::{Deployer, Reply, Server, Wall, shown};
+use crate::harness::{Deployer, Reply, Server, KeyedWall};
+use support::failure::Failure;
 use crate::product::Made;
 use action::operation::Operation;
 use base::id::Uuid;
@@ -27,7 +28,7 @@ pub(crate) const STOCK: [(i64, i64, &str); 12] = [
 
 /// The definitions file: a car with a price, a year, a colour and a sensitive owner, and a bike whose fact the car lacks.
 fn definitions() -> String {
-    let text = |only: &Value| json!({"type": "text", "shortest": 1, "longest": 40, "format": ["letter", "space"], "choices": only});
+    let text = |only: &Value| json!({"type": "text", "shortest": 1_i64, "longest": 40_i64, "format": ["letter", "space"], "choices": only});
     let entity = |name: &str, facts: Vec<Value>| {
         json!({"name": name, "atom": "entity", "access": "open", "state": "status", "first": "listed", "steps": [{"from": "listed", "to": "sold"}, {"from": "sold", "to": "listed"}], "facts": facts})
     };
@@ -48,8 +49,8 @@ fn definitions() -> String {
 /// A product with its sandbox wall holding the kinds, and the project the names are of.
 pub(crate) struct Lot {
     pub(crate) server: Server,
-    pub(crate) project: Wall,
-    pub(crate) sandbox: Wall,
+    pub(crate) project: KeyedWall,
+    pub(crate) sandbox: KeyedWall,
 }
 
 /// The act body asking for nothing, with `part` set to `value`.
@@ -82,27 +83,27 @@ fn car(price: i64, year: i64, color: &str) -> Value {
 
 impl Lot {
     /// The product, its sandbox wall with the kinds deployed, and the twelve cars started in one act: the units in the order started.
-    pub(crate) fn stocked() -> Result<(Self, Vec<Uuid>), String> {
+    pub(crate) fn stocked() -> Result<(Self, Vec<Uuid>), Failure> {
         let server = Server::start()?;
         let made = Made::started(&server)?;
         let sandbox = made.sandbox(&server)?;
         let answers = Deployer { server: &server, project: &made.project, wall: &sandbox, target: Target::Sandbox }.run(&definitions())?;
         if !answers.last().is_some_and(serve::deploy::DeployAnswer::done) {
-            return Err(format!("the deploy did not finish: {answers:?}"));
+            return Err(Failure::missing("end of the deploy", &answers));
         }
         let lot = Self { server, project: made.project, sandbox };
         let starts: Vec<Value> = STOCK.iter().map(|(price, year, color)| car(*price, *year, color)).collect();
-        let units = lot.written(&body("stocks the lot", "starts", Value::Array(starts)), Operation::Start)?.units()?;
+        let units = lot.written(&body("stocks the lot", "starts", Value::Array(starts)), &Operation::Start)?.units()?;
         if units.len() != STOCK.len() {
-            return Err(format!("want {} cars started, got {units:?}", STOCK.len()));
+            return Err(Failure::unequal("the count of cars started", &STOCK.len(), &units));
         }
         Ok((lot, units))
     }
 
     /// `body` written with names, turned into the engine's body, signed for `operation` and posted: the act's reply.
-    pub(crate) fn written(&self, body: &Value, operation: Operation) -> Result<Reply, String> {
+    pub(crate) fn written(&self, body: &Value, operation: &Operation) -> Result<Reply, Failure> {
         let text = body.to_string();
-        let proof = self.sandbox.proof_json(Asked::Written.named(self.sandbox.wall, &text).map_err(shown)?)?;
+        let proof = self.sandbox.proof_json(Asked::Written.named(self.sandbox.wall, &text)?)?;
         let asked = json!({"project": self.project.wall.to_string(), "body": text, "proof": proof});
         let turned = self.server.send("POST", &format!("/v1/walls/{}/acts/named", self.sandbox.wall), None, Some(&asked))?;
         if turned.status != 200 {
@@ -112,15 +113,15 @@ impl Lot {
     }
 
     /// A change of the car `unit`: `name` stated as `value`.
-    pub(crate) fn changed(&self, unit: Uuid, name: &str, value: &Value) -> Result<Reply, String> {
+    pub(crate) fn changed(&self, unit: Uuid, name: &str, value: &Value) -> Result<Reply, Failure> {
         let change = body("changes a car", "changes", json!([{"target": {"unit": unit.to_string()}, "facts": [fact(name, value)]}]));
-        self.written(&change, Operation::State)
+        self.written(&change, &Operation::State)
     }
 
     /// The units of `kind` held to `query` (its JSON), signed as the front reads it, the query sent as it is.
-    pub(crate) fn queried(&self, kind: &str, query: &Value) -> Result<Reply, String> {
+    pub(crate) fn queried(&self, kind: &str, query: &Value) -> Result<Reply, Failure> {
         let text = query.to_string();
-        let proof = self.sandbox.proof_json(Asked::Query.listing(self.sandbox.wall, &[String::from(kind), text.clone()]).map_err(shown)?)?;
+        let proof = self.sandbox.proof_json(Asked::Query.listing(self.sandbox.wall, &[String::from(kind), text.clone()])?)?;
         self.server.send("GET", &format!("/v1/walls/{}/units?kind={}&query={}", self.sandbox.wall, escaped(kind), escaped(&text)), Some(&proof), None)
     }
 
@@ -144,13 +145,13 @@ pub(crate) fn escaped(text: &str) -> String {
 }
 
 /// The units a page lists, in its order.
-pub(crate) fn listed(page: &Reply) -> Result<Vec<String>, String> {
-    let units = page.body.get("units").and_then(Value::as_array).ok_or_else(|| format!("no units in {page:?}"))?;
-    units.iter().map(|unit| unit.get("unit").and_then(Value::as_str).map(String::from).ok_or_else(|| format!("no unit in {unit:?}"))).collect()
+pub(crate) fn listed(page: &Reply) -> Result<Vec<String>, Failure> {
+    let units = page.body.get("units").and_then(Value::as_array).ok_or_else(|| Failure::missing("units", page))?;
+    units.iter().map(|unit| unit.get("unit").and_then(Value::as_str).map(String::from).ok_or_else(|| Failure::missing("unit", unit))).collect()
 }
 
 /// The cursor of the next page, none on the last.
-pub(crate) fn next(page: &Reply) -> Result<Option<String>, String> {
-    let cursor = page.body.get("next").and_then(Value::as_str).ok_or_else(|| format!("no next in {page:?}"))?;
+pub(crate) fn next(page: &Reply) -> Result<Option<String>, Failure> {
+    let cursor = page.body.get("next").and_then(Value::as_str).ok_or_else(|| Failure::missing("next", page))?;
     Ok(if cursor.is_empty() { None } else { Some(String::from(cursor)) })
 }

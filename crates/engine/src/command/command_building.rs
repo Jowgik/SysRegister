@@ -15,7 +15,7 @@ use node::fact::Ask;
 use node::link::{Beginning, Held, Meeting};
 use record::state::VersionRow;
 use trigger::claim::Received;
-use trigger::key::PublicKey;
+use trigger::key::{KeyMeta, PublicKey};
 
 impl Command {
     /// The act's node is asked to state this fact: a fact, or the approval of the deciding act (founder-rulings.md#transaction,
@@ -82,6 +82,15 @@ impl Command {
     #[must_use]
     pub fn beginning_key(mut self, public: PublicKey) -> Self {
         self.content.keyings.push(Keying::Begin(Box::new(public)));
+        self
+    }
+
+    /// The command begins this public key for the wall's origin with the metadata its begin act records: its name, reason, tag
+    /// and role, and who ordered it. The act needs the grant for beginning a key like every act, and the acting key's role must
+    /// permit it.
+    #[must_use]
+    pub fn beginning_key_named(mut self, public: PublicKey, meta: KeyMeta) -> Self {
+        self.content.keyings.push(Keying::Named { public: Box::new(public), meta: Box::new(meta) });
         self
     }
 

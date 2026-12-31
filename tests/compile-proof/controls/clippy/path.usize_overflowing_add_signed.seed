@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: usize::overflowing_add_signed
+pub fn f(x: usize, y: isize) {
+    let _value = x.overflowing_add_signed(y);
+}

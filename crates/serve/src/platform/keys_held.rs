@@ -18,8 +18,8 @@ impl Front {
     pub(crate) async fn product_keys(&self, product: Uuid) -> Result<ProductKeys, Refusal> {
         let facts = self.platform_facts(product).await?;
         let project = Stated::of(&facts, PROJECT_WALL).id()?.ok_or(Refusal::ProductUnknown)?;
-        let (_unit, kept) = self.keeper_unit(product).await?.ok_or(Refusal::ProductKeysUnheld)?;
-        let holder = Stated::of(&kept, KEYHOLDER).id()?.ok_or(Refusal::ProductKeysUnheld)?;
+        let keeper = self.keeper_unit(product).await?.ok_or(Refusal::ProductKeysUnheld)?;
+        let holder = Stated::of(&keeper.facts, KEYHOLDER).id()?.ok_or(Refusal::ProductKeysUnheld)?;
         Ok(ProductKeys { project, live: Stated::of(&facts, LIVE_WALL).id()?, holder })
     }
 }

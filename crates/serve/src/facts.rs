@@ -11,7 +11,7 @@ impl Front {
     /// `POST /v1/walls/{wall}/reads`: the facts a unit holds now.
     pub(crate) async fn facts(&self, wall: Uuid, read: SignedRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let scope = self.proven(&opened, read.received()).await?.scope(vec![read.target()]).await?;
+        let scope = self.proven(&opened, read.received(), &action::operation::Operation::Read).await?.scope(vec![read.target()]).await?;
         let rows: Vec<_> = self.walls(&opened.environment).current_facts(&opened.writer, read.target()).await?.into_iter().filter(|row| scope.reads(row.attribute(), read.target())).collect();
         let facts: Vec<Value> = rows
             .iter()

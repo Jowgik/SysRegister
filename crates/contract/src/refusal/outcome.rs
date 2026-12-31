@@ -1,9 +1,20 @@
 //! Turns an act's outcome into its transaction or its refusal.
 
-use crate::refusal::Refusal;
 use crate::refusal::repeat::Repeat;
+use crate::refusal::{Answered, Refusal};
 use base::id::Uuid;
 use engine::outcome::Outcome;
+
+impl Answered {
+    /// How an act's outcome is answered: whole when it was applied, or under the class of its refusal.
+    #[must_use]
+    pub fn of_outcome(outcome: &Outcome) -> Self {
+        match Refusal::applied(outcome) {
+            Ok(_transaction) => Self::Whole,
+            Err(refusal) => Self::Refused(refusal.class()),
+        }
+    }
+}
 
 impl Refusal {
     /// The act was applied: its transaction; a refusal of the platform's own act is refused with its engine code, a repeat with

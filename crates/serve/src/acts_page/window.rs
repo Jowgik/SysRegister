@@ -5,7 +5,7 @@ use crate::ops::parse_utc;
 use contract::refusal::Refusal;
 
 /// The last microsecond of an ISO 8601 UTC second: a window's `to` includes its whole second.
-pub(super) const SECOND_LAST: i64 = 999_999;
+pub(crate) const SECOND_LAST: i64 = 999_999;
 
 /// The window of `GET /v1/walls/{wall}/acts/count`: both ends named, each an ISO 8601 UTC second, the window holding both seconds.
 #[derive(Debug)]

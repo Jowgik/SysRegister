@@ -158,3 +158,7 @@ path = "tests/body/main.rs"
 [[test]]
 name = "kind_codes"
 path = "tests/kind_codes/main.rs"
+
+[[test]]
+name = "erasure_keys"
+path = "tests/erasure_keys/main.rs"

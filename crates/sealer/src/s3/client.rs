@@ -1,6 +1,7 @@
 //! The client that reaches a store.
 
 use super::credential::HeadCredential;
+use super::request_retry::request_retry;
 use super::trust::Trust;
 use super::unconfigured::Unconfigured;
 use aws_sdk_s3::Client;
@@ -19,14 +20,14 @@ pub fn https_client(trust: &Trust) -> Result<SharedHttpClient, Refusal> {
 }
 
 impl HeadCredential {
-    /// A client over the store at this credential and region, addressed by path when an endpoint of its own names a store that is
-    /// not AWS.
-    pub(super) fn client(&self, trust: &Trust) -> Result<Client, Unconfigured> {
+    /// A client over the store at this credential's file, whose session credential is read anew on each SDK credential
+    /// refresh; addressed by path when an endpoint of its own names a store that is not AWS.
+    pub(super) fn client(self, trust: &Trust) -> Result<Client, Unconfigured> {
         let http = https_client(trust).map_err(Unconfigured::Refused)?;
-        let credentials = aws_sdk_s3::config::Credentials::new(self.access.clone(), self.secret.clone(), self.session.clone(), None, "head-store");
         let region = aws_sdk_s3::config::Region::new(self.region.clone());
-        let mut builder = aws_sdk_s3::config::Builder::new().credentials_provider(credentials).region(region).http_client(http);
-        if let Some(endpoint) = self.endpoint.as_deref() {
+        let endpoint = self.endpoint.clone();
+        let mut builder = aws_sdk_s3::config::Builder::new().credentials_provider(self).region(region).http_client(http).retry_config(request_retry());
+        if let Some(endpoint) = endpoint.as_deref() {
             builder = builder.endpoint_url(endpoint).force_path_style(true);
         }
         Ok(Client::from_conf(builder.build()))

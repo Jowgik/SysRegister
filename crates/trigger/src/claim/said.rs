@@ -2,6 +2,7 @@
 
 use super::custom::Custom;
 use super::named::Named;
+use super::operation_key::OperationKey;
 use crate::key::OriginKey;
 use crate::refusal::Refusal;
 use base::id::Uuid;
@@ -97,5 +98,14 @@ impl Claim {
     #[must_use]
     pub const fn custom(&self) -> &Custom {
         &self.custom
+    }
+
+    /// The typed engine operation identity the claim carries, or none when it names no key. The identity is the origin and the
+    /// key text, independent of the trigger id `id` and of the caller's framework call id.
+    ///
+    /// # Errors
+    /// `CustomKeyLength`, `CustomKeyBlank` or the abstract unit's text refusal for a key text outside its one check.
+    pub fn operation_key(&self) -> Result<Option<OperationKey>, Refusal> {
+        OperationKey::of(self.origin, &self.custom)
     }
 }

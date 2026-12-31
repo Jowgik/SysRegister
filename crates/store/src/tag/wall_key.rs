@@ -1,6 +1,7 @@
 //! The key a wall's rows are tagged under.
 
 use crate::tag::tag_refusal::TagRefusal;
+use base::hashed::feed;
 use base::id::Uuid;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -37,9 +38,7 @@ impl WallKey {
 
     fn start(&self, row: &[u8; 32]) -> Result<Hmac<Sha256>, TagRefusal> {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.secret.as_slice()).map_err(|_unusable| TagRefusal::KeyUnusable)?;
-        mac.update(NAME.as_bytes());
-        mac.update(self.wall.as_bytes());
-        mac.update(row);
+        feed(&mut mac, &[NAME.as_bytes(), self.wall.as_bytes(), row]);
         Ok(mac)
     }
 

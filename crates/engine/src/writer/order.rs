@@ -37,7 +37,7 @@ impl Writer {
 
     /// Look at the wall's clock and start the act of each due time of each scheduled kind, in one batch of their own: the writer
     /// starts them itself, no key signs them, and each trigger records the kind, its version and the due time. Given back is what
-    /// each came to, in the order started. A wall's writer looks at its clock by itself as well (`TICK`); this is the same look,
+    /// each came to, in the order started. A wall's writer looks at its clock by itself as well (`DUE_LOOK_WAIT`); this is the same look,
     /// asked for.
     ///
     /// # Errors
@@ -69,11 +69,23 @@ impl Writer {
     /// record holds as refused destroys nothing. Nothing is written to the record.
     ///
     /// # Errors
-    /// `RowNotFound` when the wall holds no act or no command of that id; `EraseNotSensitive` for a fact no kind in force marks
-    /// sensitive now; `WriterClosed` or `AnswerLost` when the writer is gone; the key service's refusal.
+    /// `RowNotFound` when the wall holds no act or no command of that id; `WriterClosed` or `AnswerLost` when the writer is gone; the
+    /// key service's refusal.
     pub async fn erase_again(&self, transaction: Uuid) -> Result<u64, Refusal> {
         let (answer, heard) = oneshot::channel();
         self.running.inbox.send(Envelope::Control(Control::EraseAgain { transaction, answer })).await.map_err(|_closed| self.running.gone())?;
+        heard.await.map_err(|_lost| Refusal::AnswerLost)?
+    }
+
+    /// One typed effect or outbox act, applied by the writer's one path at the writer's time and appended once to its
+    /// append-only table.
+    ///
+    /// # Errors
+    /// `OperationStateRefused` for a transition the effect or outbox state model does not allow; the abstract unit's refusal of
+    /// the key or the time; `WriterClosed` or `AnswerLost` when the writer is gone; the database's refusal of the append.
+    pub async fn effect(&self, act: crate::effect::EffectAct) -> Result<crate::effect::EffectAnswer, Refusal> {
+        let (answer, heard) = oneshot::channel();
+        self.running.inbox.send(Envelope::Control(Control::Effect { act, answer })).await.map_err(|_closed| self.running.gone())?;
         heard.await.map_err(|_lost| Refusal::AnswerLost)?
     }
 }

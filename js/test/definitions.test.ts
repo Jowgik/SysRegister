@@ -11,6 +11,7 @@ import {
   carriedFacts,
   called,
   compileDefinitions,
+  declarationCase,
   declarationFields,
   DefinitionsUnreadable,
   emptyContent,
@@ -138,6 +139,20 @@ test("a text's allowed values are part of its declaration, in the engine's order
   const only = putBytes(text(["é", "a"]));
   const tail = Buffer.from(only).subarray(-(8 + 8 + (8 + 1) + (8 + 2)));
   assert.equal(toHex(tail), toHex(Buffer.concat([u64(2), u64(2), u64(1), Buffer.from("a"), u64(2), Buffer.from("é")])));
+});
+
+test("a fact declaration states its name in the hash, the stored bytes and the declaring case", () => {
+  const unnamed = text(null);
+  const named: FactDeclaration = { ...unnamed, name: "status" };
+  assert.notEqual(
+    JSON.stringify(declarationFields(named).map((each) => (each.case === "text" ? each.text : each.case))),
+    JSON.stringify(declarationFields(unnamed).map((each) => each.case)),
+  );
+  assert.equal(declarationCase(named), 4n);
+  assert.equal(declarationCase(unnamed), 1n);
+  assert.deepEqual(declarationFields(named).at(-1), { case: "text", text: "status" });
+  const stored = putBytes(named);
+  assert.deepEqual([...stored.subarray(-(8 + "status".length))], [...Buffer.concat([u64("status".length), Buffer.from("status")])]);
 });
 
 function u64(number: number): Buffer {

@@ -13,7 +13,7 @@ pub enum Step {
 }
 
 // Each step's number, as the store holds it: given once, read back by `from_number`, one match.
-base::numbered!(Step, number, Refusal::StepUnknown, Join = 1, Leave = 2);
+base::numbered!(Step, number, Refusal::StepUnknown | SentStepUnknown, Join = 1, Leave = 2);
 
 impl Step {
     /// The step as a field of a leaf: its number, as the store holds it, so the case is written once, by its table, and no yes or
@@ -21,5 +21,14 @@ impl Step {
     #[must_use]
     pub const fn field(&self) -> Field<'static> {
         Field::Int(self.number())
+    }
+
+    /// Whether the member joins: after its last step, whether it stands in the node.
+    #[must_use]
+    pub const fn joins(&self) -> bool {
+        match self {
+            Self::Join => true,
+            Self::Leave => false,
+        }
     }
 }

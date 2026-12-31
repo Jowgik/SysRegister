@@ -20,8 +20,8 @@ impl VersionRow {
         if wall != changes.wall || tx != changes.tx {
             return Err(Refusal::RowForeign);
         }
-        let Self { wall, unit, version, tx, time, leaf, mark: _ } = last.made_after(changes, time)?;
-        Ok(Version { wall, unit, version, tx, time, leaf })
+        let Self { wall: made_wall, unit, version, tx: made_tx, time, leaf, mark: _ } = last.made_after(changes, time)?;
+        Ok(Version { wall: made_wall, unit, number: version, tx: made_tx, time, leaf })
     }
 
 }

@@ -20,7 +20,7 @@ pub enum ValueKeyColumn {
 impl Iden for ValueKeyColumn {
     fn unquoted(&self) -> &str {
         match self {
-            Self::Table => "personal_value_keys",
+            Self::Table => store::table::Unsealed::PersonalValueKeys.name(),
             Self::Wall => store::stored::shared::WALL,
             Self::Value => "value",
             Self::Wrapped => "wrapped_key",

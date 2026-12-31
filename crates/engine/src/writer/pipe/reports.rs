@@ -4,6 +4,7 @@ use super::done::Done;
 use super::ended::Ended;
 use super::in_flight::Pipe;
 use crate::refusal::Refusal;
+use tokio::sync::mpsc::error::TryRecvError;
 
 impl Pipe {
     /// Note that a batch ended.
@@ -25,11 +26,14 @@ impl Pipe {
     /// Note every batch that has ended already.
     ///
     /// # Errors
-    /// As `settle`.
+    /// As `settle`; `WriterCrashed` when every writer task is gone, so no batch is reported again.
     pub(in crate::writer) fn collect(&mut self) -> Result<(), Refusal> {
-        while let Ok(done) = self.done.try_recv() {
-            self.settle(done)?;
+        loop {
+            match self.done.try_recv() {
+                Ok(done) => self.settle(done)?,
+                Err(TryRecvError::Empty) => return Ok(()),
+                Err(TryRecvError::Disconnected) => return Err(Refusal::WriterCrashed),
+            }
         }
-        Ok(())
     }
 }

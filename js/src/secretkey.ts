@@ -52,6 +52,41 @@ export class SecretKeyAbsent extends Error {
   }
 }
 
+/** The key's text was taken already: it is given once, and nothing here holds it after. */
+export class KeyTextTaken extends Error {
+  constructor() {
+    super("the key's text was taken already: it is given once, and a lost key is replaced by making another");
+    this.name = "KeyTextTaken";
+  }
+}
+
+/** A key's text as the one answer that shows it: `take` gives it to be saved, once, and after that nothing here holds it. */
+export class ShownOnce {
+  #text: string | null;
+
+  constructor(text: string) {
+    this.#text = text;
+  }
+
+  /** The key's text, given to the first call; every later call throws `KeyTextTaken`. */
+  take(): string {
+    const text = this.#text;
+    this.#text = null;
+    if (text === null) {
+      throw new KeyTextTaken();
+    }
+    return text;
+  }
+
+  toJSON(): string {
+    return "ShownOnce(text redacted)";
+  }
+
+  [Symbol.for("nodejs.util.inspect.custom")](): string {
+    return "ShownOnce(text redacted)";
+  }
+}
+
 /** The 80 bytes of the base64url `body`: exactly 107 characters of the alphabet whose unused last bits are zero, the one form the front writes and reads. */
 function decoded(body: string): Uint8Array {
   if (body.length !== ENCODED_CHARACTERS) {

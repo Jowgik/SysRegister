@@ -74,7 +74,7 @@ impl<'a> Context<'a> {
         held(self.facts_of(holder)?, attribute)
     }
 
-    pub(super) fn read(&self, holder: Holder, attribute: Uuid, fact_type: FactType) -> Result<Value, Refusal> {
+    pub(super) fn read(&self, holder: Holder, attribute: Uuid, fact_type: &FactType) -> Result<Value, Refusal> {
         Self::value_of(self.fact(holder, attribute)?, fact_type)
     }
 }

@@ -18,7 +18,7 @@ pub enum Standing {
 
 impl Standing {
     /// The standing of a version a project declares, by the class of its kind: the one place the classes are told apart, matched whole.
-    pub(super) const fn declared(class: Class) -> Self {
+    pub(super) const fn declared(class: &Class) -> Self {
         match class {
             Class::Agent => Self::Agent,
             Class::Entity | Class::Membership | Class::Operation | Class::Transaction | Class::Trigger => Self::Declaring,

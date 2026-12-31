@@ -34,10 +34,10 @@ impl Roster {
         let mut tally: BTreeMap<Uuid, Tally> = BTreeMap::new();
         for change in changes.as_slice() {
             let key = (change.node(), change.member());
-            let held = self.stood(&standing, key.clone());
+            let held = self.stood(&standing, &key);
             let follows = held.follows(change.step());
             let numbered = Numbered::checked(change.member(), change.node(), change.step(), change.sequence(), change.place(), change.count_after(), held)?;
-            let (place, count) = self.counted(&tally, change.node()).after(change.step())?;
+            let (place, count) = self.counted(&tally, change.node()).after(&change.step())?;
             if !follows || numbered.place() != place || numbered.count_after() != count {
                 return Err(Refusal::MembershipsOutOfStep);
             }

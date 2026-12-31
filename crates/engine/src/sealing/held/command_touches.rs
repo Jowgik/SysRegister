@@ -40,7 +40,7 @@ pub fn touched(&self) -> BTreeSet<Uuid> {
     }
     for keying in content.keyings() {
         match keying {
-            Keying::Begin(_new) => {}
+            Keying::Begin(_new) | Keying::Named { public: _new, meta: _ } => {}
             Keying::End(key) => {
                 let _key = touched.insert(*key);
             }

@@ -111,6 +111,7 @@ pub enum RefusalKind {
 }
 
 impl Refusal {
+    #[must_use]
     pub const fn kind(&self) -> RefusalKind {
         match self {
             Self::Io { .. } => RefusalKind::Io,
@@ -152,6 +153,7 @@ impl Refusal {
         }
     }
 
+    #[must_use]
     pub fn io(what: &str, error: &std::io::Error) -> Self {
         Self::Io { what: what.to_owned(), error: error.to_string() }
     }

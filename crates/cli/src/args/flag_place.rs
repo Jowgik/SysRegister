@@ -17,7 +17,7 @@ impl Flag {
     pub(super) fn place_on(&self, values: &mut BTreeMap<Self, String>, wall: &str) -> Result<Place, Failure> {
         let [_wall, origin, key, agent, action] = self.of_place();
         let wall = id::parse(wall).map_err(Failure::refused)?;
-        let ids = KeyIds::new(Uuid::read(values, origin)?, Uuid::read(values, key)?, Uuid::read(values, agent)?);
-        Ok(Place::new(wall, ids, Uuid::read(values, action)?))
+        let ids = KeyIds::new(Uuid::read(values, &origin)?, Uuid::read(values, &key)?, Uuid::read(values, &agent)?);
+        Ok(Place::new(wall, ids, Uuid::read(values, &action)?))
     }
 }

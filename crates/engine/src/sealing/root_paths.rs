@@ -1,7 +1,7 @@
 //! The path of the wall's root each batch stored, held to the path the units' hashes give.
 
 use super::batched::Batched;
-use super::blocks::Blocks;
+use super::blocks::{Blocks, SealedUnder};
 use super::changes::Changes;
 use super::observation::Remade;
 use super::rows::Rows;
@@ -9,7 +9,7 @@ use crate::refusal::Refusal;
 use base::id::Uuid;
 use seal::verify::Finding;
 use seal::wall_root::WallRoot;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Rows {
     /// The path of the wall's root each batch stored, held to the path the units' hashes give (docs/design.md 4.6; section 8:
@@ -22,7 +22,7 @@ impl Rows {
     /// named once, by its own finding), so the runs after it are not named for it. A transaction no block names changes the tree
     /// all the same and is named by no commit: it joins the run around it when the commits after it hold that run's root, and
     /// changes the tree before the next run otherwise. A path row that was itself edited or added is named.
-    pub(super) fn paths(&self, blocks: &Blocks, made: &HashMap<Uuid, Vec<Remade>>) -> Result<BTreeSet<Finding<Refusal>>, Refusal> {
+    pub(super) fn paths(&self, blocks: &Blocks, made: &BTreeMap<Uuid, Vec<Remade>>) -> Result<BTreeSet<Finding<Refusal>>, Refusal> {
         let versioned: BTreeSet<Uuid> = self.by_unit.keys().map(|(unit, _number)| *unit).collect();
         let mut tree = WallRoot::new()?;
         let mut broken = BTreeSet::new();
@@ -31,7 +31,7 @@ impl Rows {
         for tx in self.ordered(blocks) {
             let changes = self.changes_of(tx, made)?;
             match blocks.sealed_under(tx) {
-                Some((number, root)) => match open.take() {
+                Some(&SealedUnder { number, root }) => match open.take() {
                     Some(mut run) if run.root == root => {
                         if let Some(between) = loose.take() {
                             run.absorb(between);

@@ -8,7 +8,7 @@ use contract::webhook::Address;
 /// inside our own network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issuer {
-    pub(super) issuer: String,
+    pub(super) name: String,
     pub(super) discovery: Address,
     pub(super) audience: String,
 }
@@ -20,13 +20,13 @@ impl Issuer {
     /// `IssuerDiscoveryNotHttps` for a discovery address that is not public https.
     pub(super) fn of(body: IssuerBody) -> Result<Self, Refusal> {
         let discovery = Address::parse(&body.discovery).map_err(|_not_public_https| Refusal::IssuerDiscoveryNotHttps)?;
-        Ok(Self { issuer: body.issuer, discovery, audience: body.audience })
+        Ok(Self { name: body.issuer, discovery, audience: body.audience })
     }
 
     /// The issuer's `iss`.
     #[must_use]
     pub fn issuer(&self) -> &str {
-        &self.issuer
+        &self.name
     }
 
     /// The https address of the issuer's discovery document, from which its key set is read.

@@ -34,7 +34,7 @@ impl LimitsBody {
             Self::Amount { least, most } => StatedLimits::amount(*least, *most),
             Self::YesNo { low, high } => StatedLimits::yes_no(*low, *high),
             Self::Text { shortest, longest, format, choices } => {
-                let classes: BTreeSet<Class> = format.iter().map(|each| each.class()).collect();
+                let classes: BTreeSet<Class> = format.iter().map(ClassBody::class).collect();
                 match choices {
                     ChoicesBody::Any => StatedLimits::text(*shortest, *longest, classes),
                     ChoicesBody::Only(allowed) => StatedLimits::text_of(*shortest, *longest, classes, &allowed.iter().map(String::as_str).collect::<Vec<_>>()),

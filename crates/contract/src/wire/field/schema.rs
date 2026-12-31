@@ -5,10 +5,12 @@ use serde_json::{Value, json};
 
 impl Kind {
     /// The field as the contract shows it.
+    #[must_use]
     pub fn schema(self) -> Value {
         match self {
             Self::Id => json!({"type": "id"}),
             Self::Flag(says) => json!({"type": "flag", "says": says}),
+            Self::OptionalFlag(says) => json!({"type": "flag", "optional": true, "says": says}),
             Self::List(schema) => json!({"type": "list", "of": {"type": "object", "fields": schema()}}),
             Self::Text(holds) => json!({"type": "text", "holds": holds}),
             Self::OptionalText(holds) => json!({"type": "text", "nullable": true, "holds": holds}),
@@ -23,6 +25,7 @@ impl Kind {
             Self::Object(schema) => json!({"type": "object", "fields": schema()}),
             Self::Optional(schema) => json!({"type": "object", "optional": true, "fields": schema()}),
             Self::OptionalId(names) => json!({"type": "id", "optional": true, "names": names}),
+            Self::Json(holds) => json!({"type": "json", "holds": holds}),
         }
     }
 }

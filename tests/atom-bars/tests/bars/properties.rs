@@ -7,7 +7,7 @@
 //! naming it (ban 7: kept failing, never weakened). State is a versioned row of the unit at a time, as the record's versions
 //! are (founder-rulings.md#state).
 
-use crate::common::{World, acts, applied, one, rows, run, shown};
+use crate::common::{Failure, World, acts, applied, one, rows, run};
 use engine::writer::Writer;
 use seal::publish::Publication;
 use action::Row as ActionRow;
@@ -48,7 +48,7 @@ enum Holds {
 /// Which atom each step's table belongs to and what it holds for it. The seal's own tables and the declarations belong to no
 /// atom: a declaration is no unit (founder-rulings.md#fact-and-unit). The paths and the membership changes are the
 /// transaction's own rows (founder-rulings.md#transaction, rule 1; design.md section 3).
-const fn holder(step: Step) -> Option<(Atom, Holds)> {
+const fn holder(step: &Step) -> Option<(Atom, Holds)> {
     match step {
         Step::Units | Step::UnitLookup => Some((Atom::Record, Holds::Row)),
         Step::Versions | Step::Holdings | Step::HoldingLookup => Some((Atom::Record, Holds::State)),
@@ -56,9 +56,8 @@ const fn holder(step: Step) -> Option<(Atom, Holds)> {
         Step::Triggers | Step::TriggerTimes | Step::TriggerKeysShared | Step::TriggerAsks | Step::TriggerTransactions => Some((Atom::Trigger, Holds::Row)),
         Step::Transactions | Step::Paths => Some((Atom::Transaction, Holds::Row)),
         Step::TransactionFacts => Some((Atom::Transaction, Holds::Facts)),
-        Step::Actions | Step::ActionTransactions => Some((Atom::Action, Holds::Row)),
+        Step::Actions | Step::ActionTransactions | Step::ActionLookup => Some((Atom::Action, Holds::Row)),
         Step::ActionFacts => Some((Atom::Action, Holds::Facts)),
-        Step::ActionLookup => Some((Atom::Action, Holds::Row)),
         Step::TriggerFacts => Some((Atom::Trigger, Holds::Facts)),
         // A node's state is its memberships and its versions (founder-rulings.md#atoms-and-units, "agreed with the
         // recommendation."): the membership changes and the references that hold them to the atoms' tables.
@@ -67,15 +66,15 @@ const fn holder(step: Step) -> Option<(Atom, Holds)> {
         }
         Step::Nodes | Step::ActNodes | Step::GrantNodes => Some((Atom::Node, Holds::Row)),
         Step::NodeFacts | Step::NodeFactLookup => Some((Atom::Node, Holds::Facts)),
-        Step::Blocks | Step::FactDeclarations | Step::FactDeclarationEnds | Step::Measures | Step::MeasureEnds | Step::OriginKeys | Step::OriginKeyEnds | Step::WallRootNodes | Step::Commands | Step::Repeats | Step::RepeatBlocks | Step::VerdictColumn => None,
-        Step::OriginKeyLookup | Step::OriginKeyEndLookup | Step::Attempts => None,
-        Step::RowSecurity | Step::FoundedWalls => None,
+        Step::Blocks | Step::FactDeclarations | Step::FactDeclarationEnds | Step::Measures | Step::MeasureEnds | Step::OriginKeys | Step::OriginKeyEnds | Step::WallRootNodes | Step::Commands | Step::Repeats | Step::RepeatBlocks | Step::VerdictColumn
+        | Step::OriginKeyLookup | Step::OriginKeyEndLookup | Step::OriginKeyMeta | Step::OriginKeyMetaTable | Step::Attempts
+        | Step::RowSecurity | Step::FoundedWalls | Step::RequestLog | Step::RefusalUnits | Step::RefusalSeals => None,
     }
 }
 
 /// Whether the atom is written once, so that its one version and its leaf are its state (founder-rulings.md#atoms-and-units,
 /// "agreed with the recommendation."): the record and the node are versioned and hold their state in tables of their own.
-const fn written_once(atom: Atom) -> bool {
+const fn written_once(atom: &Atom) -> bool {
     match atom {
         Atom::Trigger | Atom::Action | Atom::Transaction => true,
         Atom::Record | Atom::Node => false,
@@ -83,7 +82,7 @@ const fn written_once(atom: Atom) -> bool {
 }
 
 /// Which atom a sealed table belongs to; none for a table outside the seal (the attempts, the wall's root paths).
-const fn sealed(table: SealTable) -> Option<Atom> {
+const fn sealed(table: &SealTable) -> Option<Atom> {
     match table {
         SealTable::ActionFacts | SealTable::Actions => Some(Atom::Action),
         SealTable::Commands | SealTable::Memberships | SealTable::Repeats | SealTable::TransactionFacts | SealTable::Transactions | SealTable::Paths => Some(Atom::Transaction),
@@ -102,21 +101,21 @@ const fn sealed(table: SealTable) -> Option<Atom> {
 }
 
 /// The id, time and leaf of the one unit of `atom` the commit `done` wrote, read back as the atom's own type.
-async fn realized(walls: &Walls, by: &Writer, atom: Atom, done: &Applied) -> Result<(Uuid, i64, [u8; 32]), String> {
+async fn realized(walls: &Walls, by: &Writer, atom: Atom, done: &Applied) -> Result<(Uuid, i64, [u8; 32]), Failure> {
     let tx = done.transaction();
     let headers: Vec<Header<engine::cause::Cause, base::mark::Read>> = rows(walls, by, TransactionColumn::Table).await?;
-    let header = headers.into_iter().find(|header| header.id() == tx).ok_or_else(|| String::from("the commit's transaction is not held"))?;
+    let header = headers.into_iter().find(|header| header.id() == tx).ok_or_else(|| Failure::missing("header of the commit's transaction", &tx))?;
     let act_nodes: Vec<action::node::Row<engine::cause::Cause, base::mark::Read>> = rows(walls, by, store::action::node::Column::Table).await?;
     let ours: Vec<&action::node::Row<engine::cause::Cause, base::mark::Read>> = act_nodes.iter().filter(|row| row.transaction() == tx).collect();
     match atom {
         Atom::Record => {
             let versions: Vec<VersionRow<base::mark::Read>> = rows(walls, by, VersionColumn::Table).await?;
-            let version = versions.into_iter().find(|row| row.tx() == tx).ok_or_else(|| String::from("the start wrote no version"))?;
+            let version = versions.into_iter().find(|row| row.tx() == tx).ok_or_else(|| Failure::missing("version the start wrote", &tx))?;
             Ok((version.unit(), version.time(), version.leaf()))
         }
         Atom::Trigger => {
             let triggers = acts(walls, by).await?.triggers;
-            let trigger = triggers.into_iter().find(|row| row.id() == header.trigger()).ok_or_else(|| String::from("the trigger is not held"))?;
+            let trigger = triggers.into_iter().find(|row| row.id() == header.trigger()).ok_or_else(|| Failure::missing("trigger of the transaction", &header.trigger()))?;
             Ok((trigger.id(), trigger.time(), trigger.leaf()))
         }
         Atom::Transaction => Ok((header.id(), header.time(), header.leaf())),
@@ -125,7 +124,7 @@ async fn realized(walls: &Walls, by: &Writer, atom: Atom, done: &Applied) -> Res
             let action = actions
                 .into_iter()
                 .find(|row| ours.iter().any(|act| act.node() == row.node()))
-                .ok_or_else(|| String::from("no action is at the commit's act node"))?;
+                .ok_or_else(|| Failure::missing("action at the commit's act node", &ours))?;
             Ok((action.id(), action.time(), action.leaf()))
         }
         Atom::Node => {
@@ -133,14 +132,14 @@ async fn realized(walls: &Walls, by: &Writer, atom: Atom, done: &Applied) -> Res
             let version = versions
                 .into_iter()
                 .find(|row| row.tx() == tx && ours.iter().any(|act| act.node() == row.node()))
-                .ok_or_else(|| String::from("the commit's node has no version written by it"))?;
+                .ok_or_else(|| Failure::missing("version of the commit's node that the commit wrote", &ours))?;
             Ok((version.node(), version.time(), version.leaf()))
         }
     }
 }
 
 /// The properties of `atom` its realized unit lacks; none when it holds all six.
-async fn lacking(atom: Atom) -> Result<Vec<&'static str>, String> {
+async fn lacking(atom: Atom) -> Result<Vec<&'static str>, Failure> {
     let mut world = World::new();
     let (lane, writer) = one(&mut world).await?;
     let done = applied(writer.apply(world.start()?.0).await, "a start, which writes a unit of every atom")?;
@@ -151,20 +150,20 @@ async fn lacking(atom: Atom) -> Result<Vec<&'static str>, String> {
         lacks.push("time");
     }
     // The hash: the leaf the row states is what its fields give, so the seal recomputes it and finds nothing.
-    let report = lane.walls.verify(&writer, &Publication::Nothing).await.map_err(shown)?;
+    let report = lane.walls.verify(&writer, &Publication::Nothing).await?;
     if !report.findings().is_empty() || leaf == [0; 32] {
         lacks.push("hash");
     }
     let blocks: Vec<BlockRow<base::mark::Read>> = rows(&lane.walls, &writer, BlockColumn::Table).await?;
-    let block = blocks.into_iter().find(|row| row.sealed() == engine::sealing::Sealed::Act(done.transaction())).ok_or_else(|| String::from("the commit has no block"))?;
-    if !block.entries().keys().any(|named| sealed(named.clone()) == Some(atom.clone())) {
+    let block = blocks.into_iter().find(|row| row.sealed() == engine::sealing::Sealed::Act(done.transaction())).ok_or_else(|| Failure::missing("block of the commit", &done.transaction()))?;
+    if !block.entries().keys().any(|named| sealed(named) == Some(atom.clone())) {
         lacks.push("seal");
     }
-    let held: Vec<Holds> = Step::each().filter_map(holder).filter(|(owner, _what)| *owner == atom).map(|(_owner, what)| what).collect();
+    let held: Vec<Holds> = Step::each().filter_map(|step| holder(&step)).filter(|(owner, _what)| *owner == atom).map(|(_owner, what)| what).collect();
     if !held.contains(&Holds::Row) {
         lacks.push("a table of its own");
     }
-    if !held.contains(&Holds::State) && !written_once(atom) {
+    if !held.contains(&Holds::State) && !written_once(&atom) {
         lacks.push("state");
     }
     if !held.contains(&Holds::Facts) {
@@ -173,32 +172,32 @@ async fn lacking(atom: Atom) -> Result<Vec<&'static str>, String> {
     Ok(lacks)
 }
 
-async fn holds_all(atom: Atom) -> Result<(), String> {
+async fn holds_all(atom: Atom) -> Result<(), Failure> {
     let lacks = lacking(atom.clone()).await?;
-    if lacks.is_empty() { Ok(()) } else { Err(format!("a unit of the {atom:?} atom lacks {}", lacks.join(", "))) }
+    if lacks.is_empty() { Ok(()) } else { Err(Failure::standing("property a unit of the atom lacks", &lacks).within(&atom)) }
 }
 
 #[test]
-fn correct_every_record_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), String> {
+fn correct_every_record_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), Failure> {
     run(holds_all(Atom::Record))
 }
 
 #[test]
-fn correct_every_trigger_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), String> {
+fn correct_every_trigger_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), Failure> {
     run(holds_all(Atom::Trigger))
 }
 
 #[test]
-fn correct_every_action_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), String> {
+fn correct_every_action_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), Failure> {
     run(holds_all(Atom::Action))
 }
 
 #[test]
-fn correct_every_transaction_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), String> {
+fn correct_every_transaction_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), Failure> {
     run(holds_all(Atom::Transaction))
 }
 
 #[test]
-fn correct_every_node_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), String> {
+fn correct_every_node_unit_holds_id_time_hash_seal_state_and_facts() -> Result<(), Failure> {
     run(holds_all(Atom::Node))
 }

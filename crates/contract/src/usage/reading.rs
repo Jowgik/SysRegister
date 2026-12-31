@@ -8,14 +8,37 @@ use std::io::{Error, ErrorKind};
 use std::path::Path;
 
 impl Ledger {
+    /// Every line of every segment, each source's in its order: what an import moves into the usage tables. None for a ledger with no
+    /// segment.
+    ///
+    /// # Errors
+    /// `InvalidData` for a malformed line or an entry in a segment of another source; the file's own error when a segment cannot be read.
+    pub fn lines(&self) -> Result<Vec<Line>, Error> {
+        let mut lines = Vec::new();
+        for source in [
+            Source::AwakeLedger,
+            Source::CgroupCpu,
+            Source::NetEgress,
+            Source::NetIngress,
+            Source::RequestLedger,
+            Source::TransactionLedger,
+            Source::HeadStore,
+            Source::AnswerLedger,
+            Source::GateTimeouts,
+        ] {
+            lines.extend(self.parsed(&source)?.into_iter().flatten());
+        }
+        Ok(lines)
+    }
+
     /// The lines of `source`'s segment, each checked to belong to it, or `None` when the file does not exist.
-    pub(super) fn parsed(&self, source: Source) -> Result<Option<Vec<Line>>, Error> {
-        let Some(contents) = read_segment(self.segment(source.clone()))? else {
+    pub(super) fn parsed(&self, source: &Source) -> Result<Option<Vec<Line>>, Error> {
+        let Some(contents) = read_segment(self.segment(source))? else {
             return Ok(None);
         };
         let mut lines = Vec::new();
         for line in contents.lines() {
-            lines.push(parse_line(&source, line)?);
+            lines.push(parse_line(source, line)?);
         }
         Ok(Some(lines))
     }

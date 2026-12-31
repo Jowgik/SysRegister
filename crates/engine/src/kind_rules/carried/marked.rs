@@ -1,7 +1,7 @@
 //! Tells an act that carries a version by its facts.
 
 use crate::command::ActFacts;
-use crate::kind_rules::carried::attributes::{ACT, BODY, CLASS, DECLARING, NAME, PROJECT, VERSION};
+use crate::kind_rules::carried::attributes::{ACT, BODY, CLASS, DECLARING, NAME, PROJECT, RESTORES, VERSION};
 use crate::kind_rules::carried::version::Carried;
 use base::id::Uuid;
 
@@ -10,7 +10,7 @@ impl Carried {
     /// describes.
     #[must_use]
     pub const fn owns(attribute: Uuid) -> bool {
-        matches!(attribute, ACT | PROJECT | NAME | VERSION | CLASS | BODY | DECLARING)
+        matches!(attribute, ACT | PROJECT | NAME | VERSION | CLASS | BODY | DECLARING | RESTORES)
     }
 
     /// Whether the action's `facts` mark the act as carrying a version: they state the act number.

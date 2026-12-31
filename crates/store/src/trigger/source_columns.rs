@@ -23,7 +23,7 @@ impl Column {
     }
 
     /// The one statement of which source columns each case holds, in the table's order.
-    pub(super) const fn held(case: SourceCase) -> &'static [Self] {
+    pub(super) const fn held(case: &SourceCase) -> &'static [Self] {
         match case {
             SourceCase::Signed => &[Self::ProofKey, Self::Proof],
             SourceCase::Time => &[Self::CausedKind, Self::CausedVersion, Self::CausedTime],

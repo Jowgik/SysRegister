@@ -5,7 +5,7 @@ export const MILLIS_PER_SECOND = 1000;
 export const MICROS_PER_MILLI = 1000n;
 
 /** The whole wait for a paused product to wake, when neither the caller nor `SREG_COLD_START_MS` names one. */
-export const COLD_START_DEFAULT_MS = 15_000;
+export const COLD_START_DEFAULT_MS = 1_000;
 
 /** The first wait between two asks of a waking product; each later one is twice the one before it. */
 export const WAKE_FIRST_WAIT_MS = 1000;
@@ -16,7 +16,7 @@ export const WAKE_HINT_SECONDS = 1;
 /** The most seconds one Retry-After is followed for. */
 export const WAKE_HINT_MOST_SECONDS = 5;
 
-/** How many calls of the deploy route one deploy makes: a project's facts, its kinds, the wall's facts and its moves, each asked by the answer before it. */
+/** How many calls of the deploy route one deploy makes: a project's facts, its kinds, the wall's facts, its moves and the kinds it deprecates, each asked by the answer before it, and the ends the developer moves. */
 export const DEPLOY_CALLS = 8;
 
 /** The pause between two calls of a deploy that waits for the sealer, when the caller names none. */

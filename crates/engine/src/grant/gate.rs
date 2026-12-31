@@ -9,6 +9,7 @@ use action::operation::{Called, Operation};
 use base::id::Uuid;
 use node::refusal::Refusal as NodeRefusal;
 use std::collections::{BTreeMap, BTreeSet};
+use trigger::key::Role;
 
 impl Decision {
     /// The gate: who may call an operation. The decision for an act that calls `called` (or the extra operations `needed` its
@@ -32,8 +33,11 @@ impl Decision {
     /// - A node's fact is stated by State however the act states it: `begun`, the facts of the nodes the act begins (a node
     ///   begins with no fact taken back, `FactRetractedAtStart`), need the grant for State among the grants the act is decided
     ///   from (`NotGranted` otherwise), as a change of a node's fact after its start does (`Content::called`).
+    /// - The acting key's role is a ceiling on every operation the act calls (`role`, none for a key of an earlier build or a
+    ///   caused trigger): an operation outside the key's role is withheld (`OperationNotInRole`). The grant is still needed:
+    ///   the role permits, the grant decides.
     #[must_use]
-    pub fn decide<H, O>(called: Called<Cause>, needed: &BTreeSet<Operation>, held: &BTreeMap<Uuid, &Row<H>>, own: &BTreeMap<Uuid, Row<O>>, founded: GrantNodes, request: &Request) -> Self {
+    pub fn decide<H, O>(called: Called<Cause>, needed: &BTreeSet<Operation>, held: &BTreeMap<Uuid, &Row<H>>, own: &BTreeMap<Uuid, Row<O>>, founded: GrantNodes, role: Option<&Role>, request: &Request<'_>) -> Self {
         let Request { given, begun, created, reads } = *request;
         // The operations the act calls and the grants they may draw on: its own for a founding act, the grants its agent holds otherwise.
         let (required, from): (BTreeSet<Operation>, BTreeMap<Operation, Uuid>) = match (called, founded) {
@@ -51,6 +55,18 @@ impl Decision {
                 (required, Self::by_operation(held.values().copied()))
             }
         };
+        // The acting key's role permits the operations the act calls before any grant is read: a key never widens its actor's
+        // role (design.md section 8; founder, 2026-12-29: "each key get scoped access, starting from the first one").
+        if let Some(role) = role {
+            for operation in &required {
+                if !crate::grant::role_operations::permits(role, operation) {
+                    return Self::Withheld(NodeRefusal::OperationNotInRole);
+                }
+            }
+            if !begun.is_empty() && !crate::grant::role_operations::permits(role, &Operation::State) {
+                return Self::Withheld(NodeRefusal::OperationNotInRole);
+            }
+        }
         // Every operation the act calls needs its own grant; a missing grant refuses the whole act before any grant given or
         // created is checked, as one operation's gate did.
         let mut grants = BTreeMap::new();

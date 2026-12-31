@@ -41,7 +41,7 @@ impl Front {
     /// # Errors
     /// As `beginners`.
     pub(super) async fn begun_by(&self, opened: &Opened, seat: &Seat) -> Result<BTreeSet<Uuid>, Refusal> {
-        let own = seat.ids.named(KeyNamed::Id);
+        let own = seat.ids.named(&KeyNamed::Id);
         Ok(self.beginners(opened).await?.into_iter().filter(|(key, signer)| *signer == own && *key != own).map(|(key, _signer)| key).collect())
     }
 

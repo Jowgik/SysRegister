@@ -9,5 +9,5 @@ use zeroize::Zeroizing;
 /// a paused product is proven without its sealer or its head store (`control::prove`).
 #[must_use]
 pub fn unheld(seed: &Zeroizing<[u8; 32]>) -> Anchor {
-    Anchor::new(Arc::new(NoHeads::OfAReplay), sealing::sealer_of(seed).key())
+    Anchor::new(Arc::new(NoHeads::OfAReplay), sealing::sealer_of(seed).verifying_key())
 }

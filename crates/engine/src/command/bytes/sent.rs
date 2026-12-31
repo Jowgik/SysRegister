@@ -14,6 +14,18 @@ impl Sent {
     /// The refusals of `Command::decode`, but `BodyNeedsKinds`; the codec's `BodyMalformed` for a written command's bytes cut short or
     /// left over.
     pub fn decode(bytes: &[u8]) -> Result<Self, Refusal> {
+        if let Some((stored, inner)) = super::envelope::unwrap::<&[u8]>(bytes)? {
+            return match Self::decode(inner)? {
+                Self::Made(command) => {
+                    let made = *command;
+                    Ok(Self::Made(Box::new(made.with_stored(stored))))
+                }
+                Self::Written(unparsed) => {
+                    let body = *unparsed;
+                    Ok(Self::Written(Box::new(body.with_stored(stored))))
+                }
+            };
+        }
         let mut take: &[u8] = bytes;
         match Trigger::take(&mut take)? {
             Trigger::Held(origination) => Ok(Self::from(Command::decoded(origination, take)?)),

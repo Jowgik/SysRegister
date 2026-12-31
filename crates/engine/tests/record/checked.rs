@@ -5,17 +5,18 @@
 use base::id::Uuid;
 use engine::declaration::fact::{FactDeclaration, StatedLimits};
 use base::fact::{Fact, FactValue};
+use support::failure::Failure;
 
 /// The scale a decimal value holds: the second eight bytes of its encoding, after its units.
-fn scale_of(value: &FactValue) -> Result<i64, String> {
+fn scale_of(value: &FactValue) -> Result<i64, Failure> {
     let bytes = value.encode();
-    let part = bytes.get(8..16).ok_or_else(|| String::from("a decimal encodes its units and its scale"))?;
-    let scale = <[u8; 8]>::try_from(part).map_err(|failure| format!("{failure:?}"))?;
+    let part = bytes.get(8..16).ok_or_else(|| Failure::missing("scale after the units of a decimal", &bytes))?;
+    let scale = <[u8; 8]>::try_from(part)?;
     Ok(i64::from_be_bytes(scale))
 }
 
 /// `value` checked against a declaration of `attribute` as its own type, no narrower than the type.
-pub(crate) fn checked(attribute: Uuid, value: &FactValue) -> Result<Fact, String> {
+pub(crate) fn checked(attribute: Uuid, value: &FactValue) -> Result<Fact, Failure> {
     let limits = match value {
         FactValue::Time { .. } => StatedLimits::time(0, i64::MAX),
         FactValue::Amount { .. } => StatedLimits::amount(-i64::MAX, i64::MAX),
@@ -25,6 +26,6 @@ pub(crate) fn checked(attribute: Uuid, value: &FactValue) -> Result<Fact, String
         FactValue::Number { .. } => StatedLimits::number(i64::MIN, i64::MAX),
         FactValue::Decimal { .. } => StatedLimits::decimal(scale_of(value)?, -i64::MAX, i64::MAX),
     };
-    let declaration = FactDeclaration::parse(&attribute.to_string(), &limits).map_err(|refusal| format!("a declaration refused: {refusal:?}"))?;
-    declaration.check(value).map(Fact::from).map_err(|refusal| format!("a fact refused: {refusal:?}"))
+    let declaration = FactDeclaration::parse(&attribute.to_string(), &limits)?;
+    Ok(Fact::from(declaration.check(value)?))
 }

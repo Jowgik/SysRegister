@@ -19,7 +19,7 @@ impl Plan {
         for group in groups.iter().chain(node_groups) {
             attributes.extend(group.facts.iter().map(FactAsk::attribute));
         }
-        measures.extend(command.moves().iter().map(|each| each.measure()));
+        measures.extend(command.moves().iter().map(record::path::Move::measure));
         attributes.sort();
         attributes.dedup();
         measures.sort();

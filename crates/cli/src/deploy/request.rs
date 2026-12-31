@@ -1,22 +1,26 @@
-//! What `deploy` is asked.
+//! What a deploy is asked.
 
-use base::id::Uuid;
+use crate::http::Front;
+use contract::place::Place;
+use serve::deploy::Target;
+use std::path::Path;
 
-/// What `deploy` is asked: the definitions file, the environment, the front, the project and the wall moved.
+/// What a deploy is asked: the definitions file, the environment, the front with what its walls are reached under, and where the key signs
+/// on the project and on the wall moved.
 #[derive(Debug)]
 pub struct Request<'a> {
-    pub(super) definitions: &'a str,
-    pub(super) to: &'a str,
-    pub(super) front: &'a str,
-    pub(super) project: Uuid,
-    pub(super) wall: Uuid,
+    pub(super) definitions: &'a Path,
+    pub(super) to: Target,
+    pub(super) front: &'a Front,
+    pub(super) project: &'a Place,
+    pub(super) wall: &'a Place,
 }
 
 impl<'a> Request<'a> {
-    /// What `deploy` is asked: the definitions file's path, the environment's word (sandbox or production), the front's address
-    /// (`http://host:port`), the project wall and the wall the file is moved to.
+    /// What a deploy is asked: the definitions file's path, the environment, the front, the key's place on the project wall and its place
+    /// on the wall the file is moved to.
     #[must_use]
-    pub const fn of(definitions: &'a str, to: &'a str, front: &'a str, project: Uuid, wall: Uuid) -> Self {
+    pub const fn of(definitions: &'a Path, to: Target, front: &'a Front, project: &'a Place, wall: &'a Place) -> Self {
         Self { definitions, to, front, project, wall }
     }
 }

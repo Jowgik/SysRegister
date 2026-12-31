@@ -9,6 +9,7 @@ use crate::grant::{self, Naming};
 use action::operation::Operation;
 use base::fact::FactValue;
 use base::id::Uuid;
+use unit::operations::Arguments;
 
 impl Command {
     /// The command calls the operation kind named `name` at `version` (docs/design.md 4.1, 4.2 and 4.5): one operation with the
@@ -37,18 +38,28 @@ impl Command {
         Ok(self.calling_naming(naming))
     }
 
+    /// The command calls as `calling_handing`, giving `arguments` whole: its fact values, its units and the items of each list parameter
+    /// the operation kind declares, each item one value for each field of the list (ADR 0018). Every one of them is held in the call, in
+    /// its hash and in its stored command.
+    ///
+    /// # Errors
+    /// As `calling`.
+    pub fn calling_giving(self, name: &str, version: i64, grant: Operation, arguments: Arguments) -> Result<Self, unit::refusal::Refusal> {
+        Ok(self.calling_naming(Naming::giving(unit::Pinned::of(name, version)?, grant, arguments)))
+    }
+
     /// The command as the call it makes: its origination and its content, which holds the one kind it calls. A call has no node fact and
     /// no trigger fact, so a command that states one is not a call.
     #[must_use]
     pub(crate) fn into_call(self) -> grant::Call {
-        let Self { origination, trigger_facts: _stated, trigger_under: _named, node_facts: _asked, content } = self;
+        let Self { origination, trigger_facts: _stated, trigger_under: _named, node_facts: _asked, content, stored: _stored } = self;
         grant::Call::of(origination, content)
     }
 
     /// The command a call is: its origination and its content, with no fact of the trigger or of the node.
     #[must_use]
     pub(crate) const fn called(origination: Origination, content: Content) -> Self {
-        Self { origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: Vec::new(), content }
+        Self { origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: Vec::new(), content, stored: None }
     }
 
     /// The command calls as `naming` says, which may hand in existing units (`Naming::with_unit`); `calling` of a call that hands in none.

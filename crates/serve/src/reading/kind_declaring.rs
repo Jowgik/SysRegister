@@ -14,7 +14,7 @@ impl Front {
     /// it: the action, the block, the proof of the action's leaf and the sealer's signature (`Walls::declaring`).
     pub(crate) async fn kind_declaring(&self, wall: Uuid, asked: KindRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _scope = self.proven(&opened, asked.read().received()).await?.scope(Vec::new()).await?;
+        let _scope = self.proven(&opened, asked.read().received(), &action::operation::Operation::Read).await?.scope(Vec::new()).await?;
         let carriages = self.carriages(&opened).await?;
         let in_force = WallKinds::restored(wall, &carriages.declarations).map_err(engine_rule)?;
         let held = in_force.in_force(asked.kind()).ok_or(Refusal::KindUnknown)?;

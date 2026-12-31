@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: usize::wrapping_rem_euclid
+pub fn f(x: usize, y: usize) {
+    let _value = x.wrapping_rem_euclid(y);
+}

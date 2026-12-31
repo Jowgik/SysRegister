@@ -23,8 +23,8 @@ pub enum Seated<'a> {
 
 impl<'a> Seated<'a> {
     /// The member as the context holds it.
-    pub(super) fn of(member: Member<'a>) -> Self {
-        match member {
+    pub(super) fn of(member: &Member<'a>) -> Self {
+        match *member {
             Member::Absent => Self::Absent,
             Member::Present { id, facts } => Self::Present { id, facts: keyed(facts) },
         }

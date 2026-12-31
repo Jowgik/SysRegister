@@ -25,7 +25,7 @@ impl Column {
                 values
             }
         };
-        let held = Self::held(source.case());
+        let held = Self::held(&source.case());
         let mut values = values.into_iter();
         let mut cells = Vec::new();
         for (column, kind) in Self::source() {

@@ -21,7 +21,7 @@ from .fact import (
     fact_type_number,
 )
 from .ids import Id
-from .leaf import Field, f_absent, f_bytes, f_id, f_int
+from .leaf import Field, f_absent, f_bytes, f_id, f_int, f_text
 from .put import Put
 
 
@@ -82,6 +82,8 @@ class FactDeclaration:
     attribute: Id
     limits: Limits
     need: Need
+    name: str | None = None
+    """The name the declaring act states for the fact, so a wall's readback names it; None for a declaration made without one."""
 
 
 def limits_name(limits: Limits) -> str:
@@ -177,11 +179,19 @@ def declaration_fields(declaration: FactDeclaration) -> list[Field]:
             fields.append(f_absent())
             fields.append(f_absent())
     fields.append(f_int(_need_number(declaration.need)))
+    # A name is a field only when the declaration has one, so the hash of a declaration stated without a name is as it always was.
+    if declaration.name is not None:
+        fields.append(f_text(declaration.name))
     return fields
 
 
+def declaration_case(declaration: FactDeclaration) -> int:
+    """The case number a stored command writes for a fact declaration: 1 without a name, 4 with one (`engine::command::bytes::declare`)."""
+    return 1 if declaration.name is None else 4
+
+
 def put_declaration(put: Put, declaration: FactDeclaration) -> None:
-    """The declaration as a stored command holds it, after its case number: the attribute, the need, then the limits."""
+    """The declaration as a stored command holds it, after its case number: the attribute, the need, the limits, then the name."""
     limits = declaration.limits
     low, high = _span(limits)
     put.id(declaration.attribute).number(_need_number(declaration.need))
@@ -200,3 +210,5 @@ def put_declaration(put: Put, declaration: FactDeclaration) -> None:
             put.number(scale)
         case TimeLimits() | AmountLimits() | YesNoLimits() | BytesLimits() | NumberLimits():
             pass
+    if declaration.name is not None:
+        put.text(declaration.name)

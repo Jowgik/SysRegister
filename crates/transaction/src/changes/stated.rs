@@ -15,7 +15,7 @@ impl Changes {
     ///
     /// # Errors
     /// `Counted::of`'s refusals, first; then `Counted::changes`'s.
-    pub fn of(moves: Vec<Move>, facts: Facts, effect: Effect, asked: Asked) -> Result<Self, Refusal> {
+    pub fn of(moves: Vec<Move>, facts: Facts, effect: Effect, asked: &Asked) -> Result<Self, Refusal> {
         let stated = match &facts {
             Facts::None => 0,
             Facts::These(_first, rest) => rest.len().checked_add(1).ok_or(Refusal::FactsOverCeiling)?,

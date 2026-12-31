@@ -20,7 +20,7 @@ impl Rules {
     ///
     /// # Errors
     /// The codec's refusal of a missing count, or the refusal of a rule or of `take`.
-    pub fn get(input: &mut &[u8], mut take: impl FnMut(Rule) -> Result<(), Refusal>) -> Result<(), Refusal> {
+    pub fn get<'a, T: Take<'a>>(input: &mut T, mut take: impl FnMut(Rule) -> Result<(), Refusal>) -> Result<(), Refusal> {
         let declared = input.count()?;
         for _each in 0..declared {
             take(Rule::take(input)?)?;

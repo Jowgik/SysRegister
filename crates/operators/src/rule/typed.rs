@@ -6,10 +6,7 @@ use crate::value::Value;
 use base::fact::{Fact, FactType};
 
 impl Context<'_> {
-    pub(super) fn value_of(fact: &Fact, fact_type: FactType) -> Result<Value, Refusal> {
-        match fact.fact_type() == fact_type {
-            false => Err(Refusal::FactTypeWrong),
-            true => Ok(Value::Fact(fact.value().clone())),
-        }
+    pub(super) fn value_of(fact: &Fact, fact_type: &FactType) -> Result<Value, Refusal> {
+        if fact.fact_type() == *fact_type { Ok(Value::Fact(fact.value().clone())) } else { Err(Refusal::FactTypeWrong) }
     }
 }

@@ -9,7 +9,7 @@ impl<C: Cause> Transaction<C> {
     /// The paths as the rows of the paths table, for the wall and the transaction that hold them.
     #[must_use]
     pub fn rows(&self) -> Vec<Row<'_>> {
-        self.paths.iter().map(|path| Row::of(self.header.body.wall, self.header.body.id, path)).collect()
+        self.paths.iter().map(|path| Row::of(&self.header.body, path)).collect()
     }
 
     /// The facts as the rows of the transaction facts table.

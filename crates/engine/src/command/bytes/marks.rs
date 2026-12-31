@@ -25,4 +25,16 @@ impl<'k> Marks<'k> {
     pub const fn stating(sensitive: BTreeSet<Uuid>, kinds: &'k WallKinds) -> Self {
         Self { sensitive, kinds }
     }
+
+    /// The attributes the kinds mark sensitive.
+    #[must_use]
+    pub(crate) const fn sensitive(&self) -> &BTreeSet<Uuid> {
+        &self.sensitive
+    }
+
+    /// The kinds in force.
+    #[must_use]
+    pub(crate) const fn kinds(&self) -> &'k WallKinds {
+        self.kinds
+    }
 }

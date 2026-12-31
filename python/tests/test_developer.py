@@ -53,11 +53,22 @@ DEFINITIONS = (
     '{"name":"price","sensitive":false,"required":false,"limits":{"type":"amount","least":0,"most":9223372036854775807}}]}]}'
 )
 
+MEASURE_DEFINITIONS = (
+    '{"kinds":[{"name":"Wallet","atom":"entity","access":"open","state":"status","first":"open","steps":[],"facts":['
+    '{"name":"status","sensitive":false,"required":true,"limits":{"type":"text","shortest":1,"longest":10,"format":["letter"],"choices":"any"}}],'
+    '"value":{"owe":false,"hold":true,"measures":["CREDIT"]}}]}'
+)
+
 
 def place_answer(environment: str = "sandbox", founded: bool = True) -> dict[str, object]:
     answer: dict[str, object] = {
         "key": KEY,
-        "name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+        "name": "dev service",
+        "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+        "reason": "a test key",
+        "developer": issue_id(),
+        "tag": "service",
+        "role": "read-write",
         "environment": environment,
         "origin": ORIGIN,
         "project": {"wall": WALL, "agent": PROJECT_AGENT},
@@ -126,9 +137,12 @@ class Front:
             proof_holds(proofs(sent["proof"]), ENV_WALL, digest, agent=ENV_AGENT, action=action_of(operation))
             self.applied_text.append(text)
             transaction = issue_id()
+            started: list[str] = []
             if operation == Operation.START:
-                self.units.append({"unit": issue_id(), "kind": "Note", "version": 1, "transaction": transaction})
-            return httpx.Response(200, json={"outcome": "applied", "transaction": transaction, "time": 1_700_000_000_000_000})
+                unit = issue_id()
+                started.append(unit)
+                self.units.append({"unit": unit, "kind": "Note", "version": 1, "transaction": transaction, "startedAt": 0})
+            return httpx.Response(200, json={"outcome": "applied", "transaction": transaction, "time": 1_700_000_000_000_000, "units": started, "started": started, "first": True})
         if request.method == "GET" and path == f"/v1/walls/{ENV_WALL}/units":
             assert request.url.params["kind"] == "Note"
             proof_holds(header_proof(request), ENV_WALL, read_named_hash(Asked.UNITS, ENV_WALL, "Note"), agent=ENV_AGENT)
@@ -157,7 +171,7 @@ def named_answer(unit: Id, names: list[str]) -> dict[str, object]:
         else:
             facts.append({"name": name, "stated": False, "value_type": 0, "value": "", "transaction": ""})
     version = {"version": 1, "transaction": issue_id(), "time": 5, "facts": [{"name": "status", "value_type": 4, "value": to_base64(b"draft"), "stance": 1, "line": 1}]}
-    return {"unit": unit, "kind": "Note", "kind_version": 1, "facts": facts, "versions": [version]}
+    return {"unit": unit, "kind": "Note", "kind_version": 1, "facts": facts, "versions": [version], "holdings": [], "links": []}
 
 
 def connect(front: Callable[[httpx.Request], httpx.Response], definitions: str | None = None) -> sysregister.Sreg:
@@ -181,8 +195,7 @@ def test_a_start_by_names_is_translated_by_the_front_signed_over_the_text_it_ans
         ("GET", f"/v1/keys/{KEY}/place"),
         ("POST", f"/v1/walls/{ENV_WALL}/acts/named"),
         ("POST", f"/v1/walls/{ENV_WALL}/acts"),
-        ("GET", f"/v1/walls/{ENV_WALL}/units"),
-    ]
+    ], "the start reads its unit id from the act answer and asks for no unit list"
     assert started.unit == front.units[0]["unit"] and started.time == 1_700_000_000_000_000
     sent = json_of(front.seen[1])
     body = json.loads(str(sent["body"]))
@@ -317,6 +330,27 @@ def test_an_answer_outside_the_contract_is_a_wire_error_naming_it_and_a_lost_con
         connect(down).kind("Note").list()
 
 
+def test_a_gateway_redirect_or_error_answer_is_a_transport_error_carrying_its_http_status() -> None:
+    for status in (301, 502, 503, 504):
+        def gateway(request: httpx.Request, code: int = status) -> httpx.Response:
+            return httpx.Response(code, text="<html>gateway</html>")
+
+        with pytest.raises(SregTransportError) as page:
+            connect(gateway).kind("Note").list()
+        assert page.value.status == status and f"HTTP {status}" in str(page.value)
+    with pytest.raises(SregTransportError) as gateway_json:
+        connect(lambda request: httpx.Response(502, json={"error": "bad gateway"})).kind("Note").list()
+    assert gateway_json.value.status == 502
+    with pytest.raises(SregTransportError) as html:
+        connect(lambda request: httpx.Response(500, text="<html>server error</html>")).kind("Note").list()
+    assert html.value.status == 500
+    with pytest.raises(SregTransportError) as gone:
+        def down(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("refused", request=request)
+        connect(down).kind("Note").list()
+    assert gone.value.status is None
+
+
 def test_a_key_whose_environment_wall_is_not_founded_cannot_write_or_read_units() -> None:
     from sysregister.developer import EnvironmentWallNotFounded
 
@@ -357,7 +391,7 @@ def test_a_deploy_posts_the_file_signs_the_steps_each_answer_asks_for_and_posts_
             (200, deploy_answer(applied=[{"wall": ENV_WALL, "transaction": tx}], done=True)),
         ]
     )
-    outcome = connect(front).deploy(DEFINITIONS, "sandbox")
+    outcome = connect(front).deploy(DEFINITIONS, "sandbox", "the first release")
     assert isinstance(outcome, Done) and outcome.calls == 2 and outcome.applied[0].transaction == tx
     first, second = front.bodies
     assert first["definitions"] == DEFINITIONS and first["environment"] == "sandbox" and first["wall"] == ENV_WALL and first["acts"] == []
@@ -369,46 +403,47 @@ def test_a_deploy_posts_the_file_signs_the_steps_each_answer_asks_for_and_posts_
     assert isinstance(act, dict) and act["wall"] == ENV_WALL
     command = from_base64(str(act["command"]))
     assert id_bytes(status) in command and b"declares the facts" in command
+    assert b"status" in command, "the facts act states each fact's name beside its declaration"
     assert id_bytes(ENV_WALL) in command and id_bytes(ENV_AGENT) in command and id_bytes(KEY) in command
 
 
 def test_a_move_the_engine_refused_is_the_outcome_with_its_code_its_transaction_and_every_unit_that_breaks_it_named() -> None:
     unit, tx = issue_id(), issue_id()
     refused = {"wall": ENV_WALL, "code": "JG0900", "transaction": tx, "units": [unit]}
-    outcome = connect(DeployFront([(409, deploy_answer(refused=refused))])).deploy(DEFINITIONS, "sandbox")
+    outcome = connect(DeployFront([(409, deploy_answer(refused=refused))])).deploy(DEFINITIONS, "sandbox", "the first release")
     assert isinstance(outcome, Refused) and outcome.refusal.code == "JG0900" and outcome.refusal.units == (unit,) and outcome.calls == 1
 
 
 def test_kinds_that_wait_for_the_sealer_are_the_outcome_and_a_deploy_that_never_finishes_ends_after_its_calls() -> None:
-    sealing = connect(DeployFront([(200, deploy_answer(sealing=["Note"])) for _ in range(50)])).deploy(DEFINITIONS, "sandbox", interval=0.001, timeout=0.005)
+    sealing = connect(DeployFront([(200, deploy_answer(sealing=["Note"])) for _ in range(50)])).deploy(DEFINITIONS, "sandbox", "the first release", interval=0.001, timeout=0.005)
     assert isinstance(sealing, DeployTimedOut) and sealing.kinds == ("Note",)
     from sysregister.names import attribute_of
 
     step = {"act": "declare_facts", "wall": ENV_WALL, "project": WALL, "reason": "again", "attributes": [attribute_of(WALL, "status")]}
-    never = connect(DeployFront([(200, deploy_answer(next=[step])) for _ in range(8)])).deploy(DEFINITIONS, "sandbox")
+    never = connect(DeployFront([(200, deploy_answer(next=[step])) for _ in range(8)])).deploy(DEFINITIONS, "sandbox", "the first release")
     assert isinstance(never, Unfinished) and never.calls == 8
 
 
 def test_a_deploy_to_the_environment_the_key_is_not_of_is_refused_before_a_deploy_call_and_a_step_for_another_wall_is_never_signed() -> None:
     front = DeployFront([])
     with pytest.raises(sysregister.KeyIsOfAnotherEnvironment):
-        connect(front).deploy(DEFINITIONS, "production")
+        connect(front).deploy(DEFINITIONS, "production", "the first release")
     assert front.bodies == []
     foreign = {"act": "declare_facts", "wall": issue_id(), "project": WALL, "reason": "x", "attributes": []}
     with pytest.raises(StepWallForeign):
-        connect(DeployFront([(200, deploy_answer(next=[foreign]))])).deploy(DEFINITIONS, "sandbox")
+        connect(DeployFront([(200, deploy_answer(next=[foreign]))])).deploy(DEFINITIONS, "sandbox", "the first release")
 
 
 def test_a_step_is_one_of_three_acts_each_read_by_its_own_fields_and_one_outside_the_contract_is_a_wire_error() -> None:
-    with pytest.raises(WireError, match="none of declare_facts, declare_kind or move"):
-        connect(DeployFront([(200, deploy_answer(next=[{"act": "burn", "wall": ENV_WALL, "project": WALL, "reason": "x"}]))])).deploy(DEFINITIONS, "sandbox")
+    with pytest.raises(WireError, match="none of declare_facts, declare_kind, move, deprecate or keep"):
+        connect(DeployFront([(200, deploy_answer(next=[{"act": "burn", "wall": ENV_WALL, "project": WALL, "reason": "x"}]))])).deploy(DEFINITIONS, "sandbox", "the first release")
     with pytest.raises(WireError, match="no field kind"):
-        connect(DeployFront([(200, deploy_answer(next=[{"act": "declare_kind", "wall": WALL, "project": WALL, "reason": "x"}]))])).deploy(DEFINITIONS, "sandbox")
+        connect(DeployFront([(200, deploy_answer(next=[{"act": "declare_kind", "wall": WALL, "project": WALL, "reason": "x"}]))])).deploy(DEFINITIONS, "sandbox", "the first release")
     with pytest.raises(WireError, match="neither sandbox nor production"):
-        connect(DeployFront([(200, deploy_answer(environment="staging"))])).deploy(DEFINITIONS, "sandbox")
+        connect(DeployFront([(200, deploy_answer(environment="staging"))])).deploy(DEFINITIONS, "sandbox", "the first release")
     kind_step = {"act": "declare_kind", "wall": WALL, "project": WALL, "reason": "declares Note", "kind": "Note", "version": 1, "class": 1, "body": to_base64(b"\x01\x02")}
     move_step = {**kind_step, "act": "move", "wall": ENV_WALL, "declaring": to_base64(b"\x09")}
-    outcome = connect(DeployFront([(200, deploy_answer(next=[kind_step, move_step])), (200, deploy_answer(done=True))])).deploy(DEFINITIONS, "sandbox")
+    outcome = connect(DeployFront([(200, deploy_answer(next=[kind_step, move_step])), (200, deploy_answer(done=True))])).deploy(DEFINITIONS, "sandbox", "the first release")
     assert isinstance(outcome, Done) and outcome.calls == 2
 
 
@@ -429,9 +464,23 @@ def test_the_command_a_deploy_signs_names_the_action_of_its_operation() -> None:
 
     step = {"act": "declare_facts", "wall": WALL, "project": WALL, "reason": "declares", "attributes": [attribute_of(WALL, "status")]}
     front = DeployFront([(200, deploy_answer(next=[step])), (200, deploy_answer(done=True))])
-    connect(front).deploy(DEFINITIONS, "sandbox")
+    connect(front).deploy(DEFINITIONS, "sandbox", "the first release")
     command = from_base64(str(proofs_acts(front.bodies[1])[0]["command"]))
     assert id_bytes(action_of(Operation.DECLARE)) in command
+
+
+def test_a_declare_facts_step_signs_a_measure_declared_by_value_beside_its_facts() -> None:
+    from sysregister.measures import measure_of
+    from sysregister.names import attribute_of
+
+    credit = measure_of(WALL, "CREDIT")
+    status = attribute_of(WALL, "status")
+    step = {"act": "declare_facts", "wall": WALL, "project": WALL, "reason": "declares", "attributes": [status, credit]}
+    front = DeployFront([(200, deploy_answer(next=[step])), (200, deploy_answer(done=True))])
+    outcome = connect(front).deploy(MEASURE_DEFINITIONS, "sandbox", "the first release")
+    assert isinstance(outcome, Done) and outcome.calls == 2
+    command = from_base64(str(proofs_acts(front.bodies[1])[0]["command"]))
+    assert id_bytes(status) in command and id_bytes(credit) in command
 
 
 def proofs_acts(body: dict[str, object]) -> list[dict[str, object]]:

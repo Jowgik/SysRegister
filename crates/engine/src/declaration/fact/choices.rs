@@ -14,4 +14,4 @@ pub enum Choices {
 }
 
 // The case number a stored text declaration writes for its allowed values: one table, read back by `from_number`.
-base::numbered!(data Choices, number, ChoicesCase, Fault::CaseUnknown, Choices::Any = 1 as Any, Choices::Only(_) = 2 as Only);
+base::numbered!(data Choices, number, ChoicesCase, Fault::CaseUnknown | SentCaseUnknown, Choices::Any = 1 as Any, Choices::Only(_) = 2 as Only);

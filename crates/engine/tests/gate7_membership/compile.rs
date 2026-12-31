@@ -6,13 +6,14 @@
 
 use compile_proof::alone;
 use std::path::{Path, PathBuf};
+use support::failure::Failure;
 
-fn programs_of(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, String> {
+fn programs_of(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, Failure> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(|failure| format!("{}: {failure}", dir.display()))? {
-        let path = entry.map_err(|failure| format!("{failure}"))?.path();
-        let file = path.file_name().and_then(|file| file.to_str()).map(str::to_owned).ok_or_else(|| String::from("a file with no name"))?;
-        if file.starts_with(prefix) && file.ends_with(".rs") {
+    for entry in std::fs::read_dir(dir).map_err(|why| Failure::file(dir, why))? {
+        let path = entry.map_err(|why| Failure::file(dir, why))?.path();
+        let file = path.file_name().and_then(|file| file.to_str()).map(str::to_owned).ok_or_else(|| Failure::missing("file name in text", &path))?;
+        if file.starts_with(prefix) && path.extension().is_some_and(|kind| kind == "rs") {
             found.push(path);
         }
     }
@@ -21,7 +22,7 @@ fn programs_of(dir: &Path, prefix: &str) -> Result<Vec<PathBuf>, String> {
 }
 
 #[test]
-fn compile_proof_each_program_of_the_items_is_compiled_alone_and_draws_what_it_names() -> Result<(), String> {
+fn compile_proof_each_program_of_the_items_is_compiled_alone_and_draws_what_it_names() -> Result<(), Failure> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let own = manifest.join("tests").join("gate7_membership").join("programs");
     let mut programs = programs_of(&own, "item")?;
@@ -30,13 +31,13 @@ fn compile_proof_each_program_of_the_items_is_compiled_alone_and_draws_what_it_n
     let mut wrong = Vec::new();
     for program in &programs {
         match alone::check(program, &["unit", "operators", "base"], &out) {
-            Ok(said) => println!("held   {said}"),
+            Ok(said) => support::say!("held   {said}"),
             Err(said) => {
-                println!("BROKEN {said}");
+                support::say!("BROKEN {said}");
                 wrong.push(said);
             }
         }
     }
-    println!("compile proof of the items: {} programs, {} broken", programs.len(), wrong.len());
-    if wrong.is_empty() { Ok(()) } else { Err(wrong.join("\n")) }
+    support::say!("compile proof of the items: {} programs, {} broken", programs.len(), wrong.len());
+    if wrong.is_empty() { Ok(()) } else { Err(Failure::standing("programs that did not do what their first line says", &wrong)) }
 }

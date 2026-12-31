@@ -194,8 +194,7 @@ fn bare<'t>(file: &str, mut part: &'t [Token]) -> Result<&'t [Token], Refusal> {
         {
             part = match rest {
                 [Token::Punct('('), inside @ ..] => group(file, ')', inside)?.1,
-                [] => rest,
-                [Token::Ident(_) | Token::Punct(_) | Token::Arrow | Token::Literal | Token::Lifetime, ..] => rest,
+                [] | [Token::Ident(_) | Token::Punct(_) | Token::Arrow | Token::Literal | Token::Lifetime, ..] => rest,
             };
             continue;
         }
@@ -384,26 +383,7 @@ fn items(krate: &str, file: &str, modules: &[String], tokens: &[Token], decls: &
             && frames.iter().all(|frame| matches!(frame, Frame::Module(_)))
             && let Some(args) = macro_args(file, after_bang)?
         {
-            let inside = args.inside;
-            if name == "tables" {
-                emit(decls, krate, modules, &frames, "Table", Shape::Enum { variants: leading_variants(file, inside)? }, Params::none());
-            } else if name == "spans" {
-                for span in span_names(inside) {
-                    emit(decls, krate, modules, &frames, &span, Shape::Braced { fields: vec![String::from("start"), String::from("end")] }, Params::none());
-                }
-            } else if name == "routes" {
-                let mut params = Params::none();
-                params.lifetimes.push(String::from("'l0"));
-                emit(decls, krate, modules, &frames, "Route", Shape::Enum { variants: leading_variants(file, inside)? }, params);
-            } else if name == "flags" {
-                emit(decls, krate, modules, &frames, "Flag", Shape::Enum { variants: leading_variants(file, inside)? }, Params::none());
-            } else if name == "verbs" {
-                emit(decls, krate, modules, &frames, "Ask", Shape::Enum { variants: leading_variants(file, inside)? }, Params::none());
-            } else if name == "numbered"
-                && let Some((case, variants)) = numbered_case(inside)?
-            {
-                emit(decls, krate, modules, &frames, &case, Shape::Enum { variants }, Params::none());
-            }
+            written(decls, krate, file, modules, &frames, name, args.inside)?;
             rest = args.after;
             visibility = Visibility::Private;
             continue;
@@ -503,6 +483,32 @@ fn macro_args<'t>(file: &str, after_bang: &'t [Token]) -> Result<Option<MacroArg
     Ok(None)
 }
 
+// The types the macro `name` writes from the list `inside`; none for a macro that writes no type.
+fn written(decls: &mut Vec<TypeDecl>, krate: &str, file: &str, modules: &[String], frames: &[Frame], name: &str, inside: &[Token]) -> Result<(), Refusal> {
+    if name == "tables" {
+        emit(decls, krate, modules, frames, "Table", Shape::Enum { variants: leading_variants(file, inside)? }, Params::none());
+    } else if name == "spans" {
+        for span in span_names(inside) {
+            emit(decls, krate, modules, frames, &span, Shape::Braced { fields: vec![String::from("start"), String::from("end")] }, Params::none());
+        }
+    } else if name == "routes" {
+        let mut params = Params::none();
+        params.lifetimes.push(String::from("'l0"));
+        emit(decls, krate, modules, frames, "Route", Shape::Enum { variants: leading_variants(file, inside)? }, params);
+    } else if name == "flags" {
+        emit(decls, krate, modules, frames, "Flag", Shape::Enum { variants: leading_variants(file, inside)? }, Params::none());
+    } else if name == "verbs" {
+        if let Some((asks, variants)) = verbs_case(file, inside)? {
+            emit(decls, krate, modules, frames, &asks, Shape::Enum { variants }, Params::none());
+        }
+    } else if name == "numbered"
+        && let Some((case, variants)) = numbered_case(inside)
+    {
+        emit(decls, krate, modules, frames, &case, Shape::Enum { variants }, Params::none());
+    }
+    Ok(())
+}
+
 // A public type a macro writes at this module's path.
 fn emit(decls: &mut Vec<TypeDecl>, krate: &str, modules: &[String], frames: &[Frame], name: &str, shape: Shape, params: Params) {
     let mut path: Vec<String> = vec![krate.to_owned()];
@@ -514,6 +520,17 @@ fn emit(decls: &mut Vec<TypeDecl>, krate: &str, modules: &[String], frames: &[Fr
     }
     path.push(name.to_owned());
     decls.push(TypeDecl { path: path.join("::"), visibility: Visibility::Public, nameable: true, shape, params });
+}
+
+// The enum name and braced variants of a `verbs!` invocation: `$asks:ident { ... }`.
+fn verbs_case(file: &str, inside: &[Token]) -> Result<Option<(String, Vec<String>)>, Refusal> {
+    if let [Token::Ident(name), Token::Punct('{'), rest @ ..] = inside {
+        let (body, after) = group(file, '}', rest)?;
+        if after.is_empty() {
+            return Ok(Some((name.clone(), leading_variants(file, body)?)));
+        }
+    }
+    Ok(None)
 }
 
 // Each entry's leading identifier, its attributes taken off: the variants of a `tables!`, `routes!`, `flags!` or `verbs!` list.
@@ -542,14 +559,14 @@ fn span_names(inside: &[Token]) -> Vec<String> {
 
 // The case enum a `numbered!(data ..)` writes and its variants: the type's name is the third entry, and each `as $case`
 // after it is one variant. `None` for the plain form, whose type is declared by hand.
-fn numbered_case(inside: &[Token]) -> Result<Option<(String, Vec<String>)>, Refusal> {
+fn numbered_case(inside: &[Token]) -> Option<(String, Vec<String>)> {
     let parts = split_top(inside);
     let data = matches!(parts.first().and_then(|part| part.first()), Some(Token::Ident(word)) if word == "data");
     if !data {
-        return Ok(None);
+        return None;
     }
     let Some([Token::Ident(case)]) = parts.get(2).map(Vec::as_slice) else {
-        return Ok(None);
+        return None;
     };
     let mut variants = Vec::new();
     if let Some(tail) = parts.get(4..) {
@@ -563,5 +580,5 @@ fn numbered_case(inside: &[Token]) -> Result<Option<(String, Vec<String>)>, Refu
             }
         }
     }
-    Ok(Some((case.clone(), variants)))
+    Some((case.clone(), variants))
 }

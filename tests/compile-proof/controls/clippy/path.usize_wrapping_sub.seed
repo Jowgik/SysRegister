@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: usize::wrapping_sub
+pub fn f(x: usize, y: usize) {
+    let _value = x.wrapping_sub(y);
+}

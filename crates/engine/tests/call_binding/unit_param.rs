@@ -4,9 +4,9 @@
 //! in the stored command; no fact holds it. The sale of the founder's example, `buy(price, note, opened, buyer: customer)`: start the sale
 //! unit stating the price and the note, start the shop, join the sale and the buyer in a "purchase" node, move the price from the buyer
 //! to the shop. Each check is named by its bar (docs/design/core-rules.md); bar 12 (compatibility) is N/A before a first release; bar 13
-//! (mutant) and bar 15 (privacy) are out by the founder's word. No assert macro (clippy.toml): each check returns `Result<(), String>`.
+//! (mutant) and bar 15 (privacy) are out by the founder's word. No assert macro (clippy.toml): each check returns `Result<(), Failure>`.
 
-use crate::common::{self, World, applied, denied, ok, refused, rows, run, shown, trigger_of, triggers};
+use crate::common::{self, Failure, World, applied, denied, ok, refused, rows, run, trigger_of, triggers};
 use crate::replay::{same_in_order, swapped_differs};
 use crate::scene::{PRICE, SALE_UNIT, SHOP_UNIT, Scene, entity_for as entity, ledger_for as ledger, p99, per_second};
 use action::operation::Operation as Primitive;
@@ -53,44 +53,44 @@ fn argument(why: KindRefusal) -> Cause {
 }
 
 /// The operation `buy`: the sale of the founder's example. `buyer` is the parameter of a unit of the kind `buyers`.
-fn buy_kind(scene: &Scene, buyers: &str) -> Result<Operation, String> {
+fn buy_kind(scene: &Scene, buyers: &str) -> Result<Operation, Failure> {
     let (state, gold) = (scene.world.attribute, scene.world.measure);
     let steps = vec![
-        Bound::start("sale", SALE_UNIT, &[(scene.names.price, "price"), (scene.names.note, "note")]).map_err(shown)?,
-        Bound::start("shop", SHOP_UNIT, &[]).map_err(shown)?,
-        Bound::join_named("purchase", PURCHASE, "sale", &["buyer"], &[(state, "opened")]).map_err(shown)?,
-        Bound::path(gold, "price", "buyer", "shop").map_err(shown)?,
+        Bound::start("sale", SALE_UNIT, &[(scene.names.price, "price"), (scene.names.note, "note")])?,
+        Bound::start("shop", SHOP_UNIT, &[])?,
+        Bound::join_named("purchase", PURCHASE, "sale", &["buyer"], &[(state, "opened")])?,
+        Bound::path(gold, "price", "buyer", "shop")?,
     ];
     let parameters = [("price", ParameterType::Fact(FactType::Amount)), ("note", ParameterType::Fact(FactType::Text)), ("opened", ParameterType::Fact(FactType::Text)), ("buyer", ParameterType::Unit(buyers.to_owned()))];
-    Operation::declared(&parameters, Primitive::Move, steps, &[]).map_err(shown)
+    Ok(Operation::declared(&parameters, Primitive::Move, steps, &[])?)
 }
 
 /// The operation `visit`: a sale unit and a purchase node of it and the buyer, no path, so the buyer is only joined.
-fn visit_kind(scene: &Scene) -> Result<Operation, String> {
+fn visit_kind(scene: &Scene) -> Result<Operation, Failure> {
     let state = scene.world.attribute;
-    let steps = vec![Bound::start("sale", SALE_UNIT, &[(scene.names.note, "note")]).map_err(shown)?, Bound::join(PURCHASE, "sale", &["buyer"], &[(state, "opened")]).map_err(shown)?];
+    let steps = vec![Bound::start("sale", SALE_UNIT, &[(scene.names.note, "note")])?, Bound::join(PURCHASE, "sale", &["buyer"], &[(state, "opened")])?];
     let parameters = [("note", ParameterType::Fact(FactType::Text)), ("opened", ParameterType::Fact(FactType::Text)), ("buyer", ParameterType::Unit(CUSTOMER.to_owned()))];
-    Operation::declared(&parameters, Primitive::Join, steps, &[]).map_err(shown)
+    Ok(Operation::declared(&parameters, Primitive::Join, steps, &[])?)
 }
 
 /// The operation `rename`: the buyer states the note given (`unrename` takes it back).
-fn rename_kind(scene: &Scene, retracting: bool) -> Result<Operation, String> {
+fn rename_kind(scene: &Scene, retracting: bool) -> Result<Operation, Failure> {
     let facts = [(scene.names.note, "note")];
-    let step = if retracting { Bound::retract("buyer", &facts) } else { Bound::state("buyer", &facts) }.map_err(shown)?;
+    let step = if retracting { Bound::retract("buyer", &facts) } else { Bound::state("buyer", &facts) }?;
     let grant = if retracting { Primitive::Retract } else { Primitive::State };
-    Operation::declared(&[("note", ParameterType::Fact(FactType::Text)), ("buyer", ParameterType::Unit(CUSTOMER.to_owned()))], grant, vec![step], &[]).map_err(shown)
+    Ok(Operation::declared(&[("note", ParameterType::Fact(FactType::Text)), ("buyer", ParameterType::Unit(CUSTOMER.to_owned()))], grant, vec![step], &[])?)
 }
 
 /// The operation `leave`: a sale, a purchase node of it and the buyer, and the buyer leaves the node in the same act.
-fn leave_kind(scene: &Scene) -> Result<Operation, String> {
+fn leave_kind(scene: &Scene) -> Result<Operation, Failure> {
     let state = scene.world.attribute;
     let steps = vec![
-        Bound::start("sale", SALE_UNIT, &[(scene.names.note, "note")]).map_err(shown)?,
-        Bound::join_named("purchase", PURCHASE, "sale", &["buyer"], &[(state, "opened")]).map_err(shown)?,
-        Bound::leave("buyer", "purchase").map_err(shown)?,
+        Bound::start("sale", SALE_UNIT, &[(scene.names.note, "note")])?,
+        Bound::join_named("purchase", PURCHASE, "sale", &["buyer"], &[(state, "opened")])?,
+        Bound::leave("buyer", "purchase")?,
     ];
     let parameters = [("note", ParameterType::Fact(FactType::Text)), ("opened", ParameterType::Fact(FactType::Text)), ("buyer", ParameterType::Unit(CUSTOMER.to_owned()))];
-    Operation::declared(&parameters, Primitive::Leave, steps, &[]).map_err(shown)
+    Ok(Operation::declared(&parameters, Primitive::Leave, steps, &[])?)
 }
 
 /// The sides of a buyer that may owe and hold, and of one that may hold and never owe.
@@ -99,8 +99,8 @@ fn sides(owing: bool) -> Sides {
 }
 
 /// A business wall that holds the kinds of the sale and the kinds of a buyer, each declared and moved to.
-async fn buying() -> Result<Scene, String> {
-    let scene = Scene::selling().await?;
+async fn buying() -> Result<Scene, Failure> {
+    let scene = Box::pin(Scene::selling()).await?;
     let (state, gold) = (scene.world.attribute, scene.world.measure);
     let _customer = scene.hold(CUSTOMER, entity(state, &scene.names, gold, sides(true))?).await?;
     let _held = scene.hold(HELD_CUSTOMER, entity(state, &scene.names, gold, sides(false))?).await?;
@@ -115,7 +115,7 @@ async fn buying() -> Result<Scene, String> {
 }
 
 /// The commands by which a bare wall moves to the kinds the replay needs, in order (a replay starts from a bare wall).
-async fn moves(scene: &Scene) -> Result<Vec<Command>, String> {
+async fn moves(scene: &Scene) -> Result<Vec<Command>, Failure> {
     let (state, gold) = (scene.world.attribute, scene.world.measure);
     let mut list = crate::scene::kinds_of(scene).await?;
     let customers = scene.version_of(CUSTOMER, entity(state, &scene.names, gold, sides(true))?)?;
@@ -131,66 +131,66 @@ async fn moves(scene: &Scene) -> Result<Vec<Command>, String> {
 }
 
 /// A unit of the kind `kind` for the business wall, with the command that starts it, by the first agent.
-fn customer(scene: &Scene, kind: &str, owing: bool) -> Result<(Starting, Command), String> {
-    let started = scene.unit_start(kind, sides(owing))?.stating(FactAsk::new(scene.world.attribute, FactValue::text("active").map_err(shown)?, Stance::Assert));
+fn customer(scene: &Scene, kind: &str, owing: bool) -> Result<(Starting, Command), Failure> {
+    let started = scene.unit_start(kind, sides(owing))?.stating(FactAsk::new(scene.world.attribute, FactValue::text("active")?, Stance::Assert));
     let command = scene.world.command("starts a customer", Vec::new())?.starting(started.clone());
     Ok((started, command))
 }
 
 /// A customer started by the first agent, applied; its id.
-async fn started(scene: &Scene) -> Result<Uuid, String> {
+async fn started(scene: &Scene) -> Result<Uuid, Failure> {
     let (starting, command) = customer(scene, CUSTOMER, true)?;
     ok(scene.writer.apply(command).await, "a customer is started")?;
     Ok(starting.unit())
 }
 
 /// The call of `buy` at `price` with `buyer` handed in as the unit of its parameter.
-fn buys(scene: &Scene, price: i64, buyer: Uuid) -> Result<Call, String> {
+fn buys(scene: &Scene, price: i64, buyer: Uuid) -> Result<Call, Failure> {
     handing(scene, "buy", Primitive::Move, &Scene::arguments(price)?, &[("buyer", buyer)])
 }
 
 /// A call of `kind` (version 1) with `arguments` and the units handed in.
-fn handing(scene: &Scene, kind: &str, grant: Primitive, arguments: &[(&str, FactValue)], units: &[(&str, Uuid)]) -> Result<Call, String> {
-    Call::handing(scene.world.received()?, String::from("buys"), kind, 1, grant, arguments, units).map_err(shown)
+fn handing(scene: &Scene, kind: &str, grant: Primitive, arguments: &[(&str, FactValue)], units: &[(&str, Uuid)]) -> Result<Call, Failure> {
+    Ok(Call::handing(scene.world.received()?, String::from("buys"), kind, 1, grant, arguments, units)?)
 }
 
 /// The arguments `note` and `opened` of a call that has no price.
-fn note_arguments() -> Result<Vec<(&'static str, FactValue)>, String> {
-    Ok(vec![("note", FactValue::text("a note").map_err(shown)?), ("opened", FactValue::text("open").map_err(shown)?)])
+fn note_arguments() -> Result<Vec<(&'static str, FactValue)>, Failure> {
+    Ok(vec![("note", FactValue::text("a note")?), ("opened", FactValue::text("open")?)])
 }
 
 /// The start rows of the transaction `tx`, as (unit, kind), sorted.
-async fn started_in(scene: &Scene, tx: Uuid) -> Result<Vec<(Uuid, String)>, String> {
+async fn started_in(scene: &Scene, tx: Uuid) -> Result<Vec<(Uuid, String)>, Failure> {
     let mut found: Vec<(Uuid, String)> = scene.held_starts().await?.iter().filter(|row| row.tx() == tx).map(|row| (row.unit(), row.under().name().to_owned())).collect();
     found.sort();
     Ok(found)
 }
 
 /// The unit the transaction `tx` started under the kind `kind`.
-async fn unit_of(scene: &Scene, tx: Uuid, kind: &str) -> Result<Uuid, String> {
-    started_in(scene, tx).await?.into_iter().find(|(_unit, under)| under == kind).map(|(unit, _under)| unit).ok_or_else(|| format!("the call started no unit of {kind}"))
+async fn unit_of(scene: &Scene, tx: Uuid, kind: &str) -> Result<Uuid, Failure> {
+    started_in(scene, tx).await?.into_iter().find(|(_unit, under)| under == kind).map(|(unit, _under)| unit).ok_or_else(|| Failure::missing("unit of the kind the call started", kind))
 }
 
 /// The membership rows of the wall, read back.
-async fn memberships(scene: &Scene) -> Result<Vec<node::change::Change<Read>>, String> {
+async fn memberships(scene: &Scene) -> Result<Vec<node::change::Change<Read>>, Failure> {
     rows(&scene.lane.walls, &scene.writer, store::node::change::Column::Table).await
 }
 
 /// The fact rows of the wall, read back.
-async fn facts(scene: &Scene) -> Result<Vec<FactRow<Read>>, String> {
+async fn facts(scene: &Scene) -> Result<Vec<FactRow<Read>>, Failure> {
     rows(&scene.lane.walls, &scene.writer, store::record::fact::FactColumn::Table).await
 }
 
 /// The path rows of the wall, read back.
-async fn paths(scene: &Scene) -> Result<Vec<transaction::path::Row<'_, Read>>, String> {
+async fn paths(scene: &Scene) -> Result<Vec<transaction::path::Row<'_, Read>>, Failure> {
     rows(&scene.lane.walls, &scene.writer, store::transaction::path::Column::Table).await
 }
 
 /// The stored command of the transaction `tx`, as text.
-async fn stored(scene: &Scene, tx: Uuid) -> Result<String, String> {
+async fn stored(scene: &Scene, tx: Uuid) -> Result<String, Failure> {
     let all: Vec<engine::recorded::row::CommandRow<Read>> = rows(&scene.lane.walls, &scene.writer, engine::recorded::row::CommandColumn::Table).await?;
-    let row = all.iter().find(|row| row.tx() == tx).ok_or_else(|| String::from("the call has no stored command"))?;
-    Ok(format!("{:?}", row.command().map_err(shown)?))
+    let row = all.iter().find(|row| row.tx() == tx).ok_or_else(|| Failure::missing("stored command of the call", &tx))?;
+    Ok(format!("{:?}", row.command()?))
 }
 
 /// An agent of the wall that is not the first: its unit, and the id and secret of its own key.
@@ -202,30 +202,30 @@ struct Other {
 
 impl Other {
     /// The key of this agent, naming it.
-    fn keyed(&self, world: &World) -> Result<OriginKey, String> {
+    fn keyed(&self, world: &World) -> Result<OriginKey, Failure> {
         let agent = self.unit.unit();
-        OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.key, KeyNamed::Agent => agent }, &self.secret).map_err(shown)
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.key, KeyNamed::Agent => agent }, &self.secret)?)
     }
 
     /// A command signed by this agent's key, naming this agent.
-    fn command(&self, world: &World, reason: &str) -> Result<Command, String> {
+    fn command(&self, world: &World, reason: &str) -> Result<Command, Failure> {
         let mut acting = world.clone();
         acting.agent = self.unit.unit();
-        Command::new(acting.received_with(self.keyed(world)?)?, String::from(reason), Vec::new()).map_err(shown)
+        Ok(Command::new(acting.received_with(self.keyed(world)?)?, String::from(reason), Vec::new())?)
     }
 }
 
 /// The grant node the founding act began for `operation`.
-async fn grant_node(scene: &Scene, operation: Primitive) -> Result<node::Header<Read>, String> {
+async fn grant_node(scene: &Scene, operation: Primitive) -> Result<node::Header<Read>, Failure> {
     let grants: Vec<engine::grant::Row<Read>> = rows(&scene.lane.walls, &scene.writer, store::grant::Column::Table).await?;
-    let granted = grants.into_iter().find(|row| row.operation() == operation).ok_or_else(|| format!("no grant node for {operation:?}"))?;
+    let granted = grants.into_iter().find(|row| row.operation() == operation).ok_or_else(|| Failure::missing("grant node of the operation", &operation))?;
     let nodes: Vec<node::Header<Read>> = rows(&scene.lane.walls, &scene.writer, store::node::Column::Table).await?;
-    nodes.into_iter().find(|node| node.id() == granted.node()).ok_or_else(|| String::from("the grant node has no node row"))
+    nodes.into_iter().find(|node| node.id() == granted.node()).ok_or_else(|| Failure::missing("node row of the grant node", &granted.node()))
 }
 
 /// A second agent of the wall: started, keyed and granted Start by the first agent.
-async fn second_agent(scene: &Scene) -> Result<Other, String> {
-    let unit = Starting::of_version(&scene.world.agent_kind()?).map_err(shown)?.stating(FactAsk::new(scene.world.attribute, FactValue::text("active").map_err(shown)?, Stance::Assert));
+async fn second_agent(scene: &Scene) -> Result<Other, Failure> {
+    let unit = Starting::of_version(&scene.world.agent_kind()?)?.stating(FactAsk::new(scene.world.attribute, FactValue::text("active")?, Stance::Assert));
     let other = Other { unit, key: id::issue(), secret: id::issue().as_bytes().iter().chain(id::issue().as_bytes().iter()).copied().collect() };
     ok(scene.writer.apply(scene.world.command("starts a second agent", Vec::new())?.starting(other.unit.clone())).await, "the second agent is started")?;
     ok(scene.writer.apply(scene.world.command("the second agent's key", Vec::new())?.beginning_key(other.keyed(&scene.world)?.public())).await, "the second agent's key is begun")?;
@@ -235,50 +235,50 @@ async fn second_agent(scene: &Scene) -> Result<Other, String> {
 }
 
 /// A customer the second agent started: another agent's unit; its id.
-async fn others_customer(scene: &Scene, other: &Other) -> Result<Uuid, String> {
-    let starting = scene.unit_start(CUSTOMER, sides(true))?.stating(FactAsk::new(scene.world.attribute, FactValue::text("active").map_err(shown)?, Stance::Assert));
+async fn others_customer(scene: &Scene, other: &Other) -> Result<Uuid, Failure> {
+    let starting = scene.unit_start(CUSTOMER, sides(true))?.stating(FactAsk::new(scene.world.attribute, FactValue::text("active")?, Stance::Assert));
     ok(scene.writer.apply(other.command(&scene.world, "the second agent starts a customer")?.starting(starting.clone())).await, "the second agent starts a customer")?;
     Ok(starting.unit())
 }
 
 #[test]
-fn immutable_a_call_with_a_unit_argument_changes_no_row_of_the_unit_a_refused_one_writes_none_and_no_fact_holds_the_id() -> Result<(), String> {
+fn immutable_a_call_with_a_unit_argument_changes_no_row_of_the_unit_a_refused_one_writes_none_and_no_fact_holds_the_id() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         let buyer = started(&scene).await?;
-        let start_tx = scene.held_starts().await?.iter().find(|row| row.unit() == buyer).map(Start::tx).ok_or_else(|| String::from("no start row of the buyer"))?;
+        let start_tx = scene.held_starts().await?.iter().find(|row| row.unit() == buyer).map(Start::tx).ok_or_else(|| Failure::missing("start row of the buyer", &buyer))?;
         let before = common::image(&scene.lane.walls, &scene.writer).await?;
         let done = applied(scene.writer.apply(buys(&scene, PRICE, buyer)?).await, "a purchase")?;
         let after = common::image(&scene.lane.walls, &scene.writer).await?;
         let kept = |was: &[String], now: &[String]| was.iter().all(|row| now.contains(row));
-        println!("[immutable] after a purchase every unit, version and fact row of before is kept: {} {} {}", kept(&before.units, &after.units), kept(&before.versions, &after.versions), kept(&before.facts, &after.facts));
+        support::say!("[immutable] after a purchase every unit, version and fact row of before is kept: {} {} {}", kept(&before.units, &after.units), kept(&before.versions, &after.versions), kept(&before.facts, &after.facts));
         if !(kept(&before.units, &after.units) && kept(&before.versions, &after.versions) && kept(&before.facts, &after.facts) && kept(&before.holdings, &after.holdings)) {
-            return Err(String::from("a purchase changed a row that was there"));
+            return Err(Failure::unequal("the rows after a purchase, every row that was there among them", &before, &after));
         }
         let held = facts(&scene).await?;
         let own = held.iter().filter(|row| row.unit() == buyer).count();
         let later = held.iter().filter(|row| row.unit() == buyer && row.tx() != start_tx).count();
         let names_it = held.iter().any(|row| row.value().encode() == buyer.as_bytes() || row.value().encode() == buyer.to_string().as_bytes());
-        println!("[immutable] the buyer has {own} fact rows, {later} of them after its start; a fact row names its id: {names_it}");
+        support::say!("[immutable] the buyer has {own} fact rows, {later} of them after its start; a fact row names its id: {names_it}");
         if names_it || later != 0 {
-            return Err(String::from("a fact names the buyer, or the purchase stated a fact on the buyer"));
+            return Err(Failure::unequal("whether a fact names the buyer, and the facts the purchase stated on the buyer", &(false, 0), &(names_it, later)));
         }
         let shop = unit_of(&scene, done.transaction(), SHOP_UNIT).await?;
-        denied(scene.writer.apply(buys(&scene, PRICE, shop)?).await, wrong_kind(), "a unit of another kind")?;
+        denied(scene.writer.apply(buys(&scene, PRICE, shop)?).await, &wrong_kind(), "a unit of another kind")?;
         let unchanged = common::image(&scene.lane.walls, &scene.writer).await?;
         if after.units != unchanged.units || after.versions != unchanged.versions || after.facts != unchanged.facts || after.holdings != unchanged.holdings || after.paths != unchanged.paths {
-            return Err(String::from("a refused call wrote a row"));
+            return Err(Failure::unequal("the units, versions, facts, holdings and paths after a refused call", &after, &unchanged));
         }
         let clean = scene.findings(&scene.writer).await?;
         let touched = scene.forge_holding(buyer, 1).await?;
         let found = scene.findings(&scene.writer).await?;
-        println!("[immutable] the buyer's holding changed around the engine: {touched} rows, findings {clean} before and {found} after");
-        if clean == 0 && touched > 0 && found > clean { Ok(()) } else { Err(format!("findings {clean} before, {found} after, {touched} rows changed")) }
+        support::say!("[immutable] the buyer's holding changed around the engine: {touched} rows, findings {clean} before and {found} after");
+        if clean == 0 && touched > 0 && found > clean { Ok(()) } else { Err(Failure::unequal("the findings before, the findings after and the rows changed", "none before, more after, at least one row", &(clean, found, touched))) }
     })
 }
 
 #[test]
-fn deterministic_a_call_with_a_unit_argument_replays_to_the_same_rows_reading_the_same_id_from_its_stored_command_and_a_swapped_order_differs() -> Result<(), String> {
+fn deterministic_a_call_with_a_unit_argument_replays_to_the_same_rows_reading_the_same_id_from_its_stored_command_and_a_swapped_order_differs() -> Result<(), Failure> {
     run(async {
         let scene = Scene::bare().await?;
         let (starting, start) = customer(&scene, CUSTOMER, true)?;
@@ -290,9 +290,9 @@ fn deterministic_a_call_with_a_unit_argument_replays_to_the_same_rows_reading_th
         list.push(buys(&scene, 5, Uuid::nil())?.into());
         list.push(buys(&scene, 3, starting.unit())?.into());
         let (ran, done) = same_in_order(&scene, &list).await?;
-        println!("[deterministic] replayed {ran} acts, {done} applied and {} refused, 0 differences in outcomes and rows", ran.saturating_sub(done));
+        support::say!("[deterministic] replayed {ran} acts, {done} applied and {} refused, 0 differences in outcomes and rows", ran.checked_sub(done).ok_or(Failure::overflow("the count of acts run and not applied"))?);
         if ran != 14 || done != 13 {
-            return Err(format!("{done} of {ran} acts applied, want 13 of 14: the call of the nil unit is the one refused"));
+            return Err(Failure::unequal("the acts run and applied, the call of the nil unit the one refused", &(14, 13), &(ran, done)));
         }
         let other = Scene::bare().await?;
         let mut swapped: Vec<Command> = vec![other.setup()?.into()];
@@ -300,50 +300,50 @@ fn deterministic_a_call_with_a_unit_argument_replays_to_the_same_rows_reading_th
         let (second, begin) = customer(&other, CUSTOMER, true)?;
         swapped.push(begin);
         swapped.push(buys(&other, PRICE, second.unit())?.into());
-        let last = swapped.len().saturating_sub(1);
-        swapped_differs(&other, &swapped, last.saturating_sub(1), last).await?;
+        let final_act = swapped.len().checked_sub(1).ok_or_else(|| Failure::missing("act to swap", &swapped.len()))?;
+        swapped_differs(&other, &swapped, final_act.checked_sub(1).ok_or_else(|| Failure::missing("second act to swap the last with", &swapped.len()))?, final_act).await?;
         // The id is read from the stored command: the stored call names the same unit it was sent with.
         let first = buying().await?;
         let id = started(&first).await?;
         let applied_call = applied(first.writer.apply(buys(&first, PRICE, id)?).await, "a purchase")?;
         let text = stored(&first, applied_call.transaction()).await?;
-        println!("[deterministic] the stored command holds the buyer's id: {}", text.contains(&id.to_string()));
-        if text.contains(&id.to_string()) { Ok(()) } else { Err(String::from("the stored command does not hold the unit argument")) }
+        support::say!("[deterministic] the stored command holds the buyer's id: {}", text.contains(&id.to_string()));
+        if text.contains(&id.to_string()) { Ok(()) } else { Err(Failure::unequal("the unit argument the stored command holds", &id, &text)) }
     })
 }
 
 #[test]
-fn ssot_the_kind_of_a_unit_argument_is_read_from_its_start_row_only_the_declaration_names_the_kind_once_and_the_stored_command_holds_the_id_once() -> Result<(), String> {
+fn ssot_the_kind_of_a_unit_argument_is_read_from_its_start_row_only_the_declaration_names_the_kind_once_and_the_stored_command_holds_the_id_once() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         // A unit of the kind `shop unit` states the same attributes, the same state and holds the same sides as a customer: only its start row differs.
         let done = applied(scene.writer.apply(buys(&scene, PRICE, started(&scene).await?)?).await, "a purchase")?;
         let shop = unit_of(&scene, done.transaction(), SHOP_UNIT).await?;
         let sale = unit_of(&scene, done.transaction(), SALE_UNIT).await?;
-        denied(scene.writer.apply(buys(&scene, PRICE, shop)?).await, wrong_kind(), "a shop unit, which states what a customer states")?;
-        denied(scene.writer.apply(buys(&scene, PRICE, sale)?).await, wrong_kind(), "a sale unit")?;
-        let start = scene.held_starts().await?.into_iter().find(|row| row.unit() == shop).ok_or_else(|| String::from("no start row of the shop"))?;
-        println!("[ssot] the shop's start row holds the kind {:?}, which is all the check read", start.under().name());
+        denied(scene.writer.apply(buys(&scene, PRICE, shop)?).await, &wrong_kind(), "a shop unit, which states what a customer states")?;
+        denied(scene.writer.apply(buys(&scene, PRICE, sale)?).await, &wrong_kind(), "a sale unit")?;
+        let start = scene.held_starts().await?.into_iter().find(|row| row.unit() == shop).ok_or_else(|| Failure::missing("start row of the shop", &shop))?;
+        support::say!("[ssot] the shop's start row holds the kind {:?}, which is all the check read", start.under().name());
         let body = buy_kind(&scene, CUSTOMER)?;
         let mut out = Vec::new();
         body.put(&mut out);
         let mut input = out.as_slice();
-        let back = Operation::get(&mut input).map_err(shown)?;
-        println!("[ssot] the declaration names the buyer's kind once: {:?}; stored and read back it is the same kind: {}", back.unit_parameters().collect::<Vec<_>>(), back == body);
+        let back = Operation::get(&mut input)?;
+        support::say!("[ssot] the declaration names the buyer's kind once: {:?}; stored and read back it is the same kind: {}", back.unit_parameters().collect::<Vec<_>>(), back == body);
         if back != body || back.unit_parameters().collect::<Vec<_>>() != [("buyer", CUSTOMER)] {
-            return Err(String::from("the unit parameter is not held once in the kind's stored body"));
+            return Err(Failure::unequal("the kind read back from its stored body, its one unit parameter the buyer", &body, &back));
         }
         let buyer = started(&scene).await?;
         let second = applied(scene.writer.apply(buys(&scene, PRICE, buyer)?).await, "another purchase")?;
         let text = stored(&scene, second.transaction()).await?;
         let times = text.matches(&buyer.to_string()).count();
-        println!("[ssot] the stored command holds the buyer's id {times} time(s), in the call, and holds no start and no path");
-        if times == 1 && text.contains("starts: []") && text.contains("moves: []") { Ok(()) } else { Err(format!("the stored command holds the id {times} times or holds a change set")) }
+        support::say!("[ssot] the stored command holds the buyer's id {times} time(s), in the call, and holds no start and no path");
+        if times == 1 && text.contains("starts: []") && text.contains("moves: []") { Ok(()) } else { Err(Failure::unequal("the times the stored command holds the buyer's id, with no start and no path", &1_i32, &(times, text))) }
     })
 }
 
 #[test]
-fn connected_the_sale_relates_to_the_buyer_through_the_node_the_steps_join_the_path_runs_from_the_buyer_and_no_fact_relates_them() -> Result<(), String> {
+fn connected_the_sale_relates_to_the_buyer_through_the_node_the_steps_join_the_path_runs_from_the_buyer_and_no_fact_relates_them() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         let buyer = started(&scene).await?;
@@ -354,26 +354,26 @@ fn connected_the_sale_relates_to_the_buyer_through_the_node_the_steps_join_the_p
         let joined: Vec<&node::change::Change<Read>> = held.iter().filter(|row| row.transaction() == tx).collect();
         let nodes: BTreeSet<Uuid> = joined.iter().map(|row| row.node()).collect();
         let members: BTreeSet<Member> = joined.iter().map(|row| row.member()).collect();
-        println!("[connected] {} membership rows in the purchase, {} node, members {members:?}", joined.len(), nodes.len());
+        support::say!("[connected] {} membership rows in the purchase, {} node, members {members:?}", joined.len(), nodes.len());
         if joined.len() != 2 || nodes.len() != 1 || members != BTreeSet::from([Member::Record(sale), Member::Record(buyer)]) {
-            return Err(String::from("the sale and the buyer are not the two members of the one node the call began"));
+            return Err(Failure::unequal("the membership rows, the nodes and the members of the call: the sale and the buyer in the one node it began", &(2, 1, [Member::Record(sale), Member::Record(buyer)]), &(joined.len(), nodes.len(), &members)));
         }
         let moved = paths(&scene).await?;
-        let own: Vec<&transaction::path::Row<Read>> = moved.iter().filter(|row| row.transaction() == tx).collect();
+        let own: Vec<&transaction::path::Row<'_, Read>> = moved.iter().filter(|row| row.transaction() == tx).collect();
         if own.len() != 1 || own.iter().any(|row| row.path().from() != buyer || row.path().to() != shop || row.path().amount() != PRICE) {
-            return Err(String::from("the path does not run from the buyer to the shop by the price"));
+            return Err(Failure::unequal("the one path of the call, from the buyer to the shop by the price", &(buyer, shop, PRICE), &own));
         }
         let related = facts(&scene).await?.iter().any(|row| row.value().encode() == buyer.as_bytes() || row.value().encode() == buyer.to_string().as_bytes());
-        println!("[connected] a fact relates the sale to the buyer: {related}; the node joins them; the path leaves the buyer");
+        support::say!("[connected] a fact relates the sale to the buyer: {related}; the node joins them; the path leaves the buyer");
         let trigger = trigger_of(&scene.lane.walls, &scene.writer, tx).await?;
         let named = triggers(&scene.lane.walls, &scene.writer).await?;
-        let agent = named.iter().find(|each| each.id() == trigger).map(|each| each.agent());
-        if !related && agent == Some(scene.world.agent) { Ok(()) } else { Err(String::from("a fact relates the units, or the act names another agent")) }
+        let agent = named.iter().find(|each| each.id() == trigger).map(trigger::Trigger::agent);
+        if !related && agent == Some(scene.world.agent) { Ok(()) } else { Err(Failure::unequal("whether a fact relates the units, and the agent the act names", &(false, Some(scene.world.agent)), &(related, agent))) }
     })
 }
 
 #[test]
-fn correct_a_purchase_moves_the_price_from_the_buyer_and_sums_to_zero_and_state_retract_and_leave_steps_act_on_the_unit_argument() -> Result<(), String> {
+fn correct_a_purchase_moves_the_price_from_the_buyer_and_sums_to_zero_and_state_retract_and_leave_steps_act_on_the_unit_argument() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         let gold = scene.world.measure;
@@ -381,34 +381,35 @@ fn correct_a_purchase_moves_the_price_from_the_buyer_and_sums_to_zero_and_state_
         let done = applied(scene.writer.apply(buys(&scene, PRICE, buyer)?).await, "a purchase")?;
         let shop = unit_of(&scene, done.transaction(), SHOP_UNIT).await?;
         let (held_buyer, held_shop, total) = (scene.balance(buyer, gold).await?, scene.balance(shop, gold).await?, scene.held_in(gold).await?);
-        println!("[correct] the buyer holds {held_buyer}, the shop {held_shop}, the wall {total}");
+        support::say!("[correct] the buyer holds {held_buyer}, the shop {held_shop}, the wall {total}");
         if held_buyer != -PRICE || held_shop != PRICE || total != 0 {
-            return Err(String::from("the purchase does not move the price from the buyer and sum to zero"));
+            return Err(Failure::unequal("what the buyer, the shop and the wall hold", &(-PRICE, PRICE, 0), &(held_buyer, held_shop, total)));
         }
-        let note = FactValue::text("renamed").map_err(shown)?;
+        let note = FactValue::text("renamed")?;
         ok(scene.writer.apply(handing(&scene, "rename", Primitive::State, &[("note", note.clone())], &[("buyer", buyer)])?).await, "a State step on the buyer")?;
         let stated = facts(&scene).await?.iter().filter(|row| row.unit() == buyer && row.attribute() == scene.names.note && row.value().encode() == note.encode()).count();
-        println!("[correct] the State step stated the note on the buyer: {stated} row(s)");
+        support::say!("[correct] the State step stated the note on the buyer: {stated} row(s)");
         if stated != 1 {
-            return Err(String::from("the State step did not state the note on the buyer"));
+            return Err(Failure::unequal("the rows of the note the State step stated on the buyer", &1, &stated));
         }
         ok(scene.writer.apply(handing(&scene, "unrename", Primitive::Retract, &[("note", note.clone())], &[("buyer", buyer)])?).await, "a Retract step on the buyer")?;
         let after = facts(&scene).await?.iter().filter(|row| row.unit() == buyer && row.attribute() == scene.names.note).count();
-        println!("[correct] the Retract step took the note back: {after} fact rows of the note on the buyer, the assert and the retract");
+        support::say!("[correct] the Retract step took the note back: {after} fact rows of the note on the buyer, the assert and the retract");
         if after != 2 {
-            return Err(String::from("the Retract step did not take the note back"));
+            return Err(Failure::unequal("the rows of the note on the buyer, the assert and the retract", &2, &after));
         }
-        denied(scene.writer.apply(handing(&scene, "leave", Primitive::Leave, &note_arguments()?, &[("buyer", buyer)])?).await, Cause::of_node(NodeRefusal::NotMember), "a Leave step of a node the same call began")?;
-        println!("[correct] the Leave step expands and is judged by the engine: the buyer is no member of a node that begins in the same act, refused with its own code {}", Cause::of_node(NodeRefusal::NotMember).code());
+        denied(scene.writer.apply(handing(&scene, "leave", Primitive::Leave, &note_arguments()?, &[("buyer", buyer)])?).await, &Cause::of_node(NodeRefusal::NotMember), "a Leave step of a node the same call began")?;
+        support::say!("[correct] the Leave step expands and is judged by the engine: the buyer is no member of a node that begins in the same act, refused with its own code {}", Cause::of_node(NodeRefusal::NotMember).code());
         let visited = applied(scene.writer.apply(handing(&scene, "visit", Primitive::Join, &note_arguments()?, &[("buyer", buyer)])?).await, "a join of the buyer to a node, with no path")?;
         let joined = memberships(&scene).await?.iter().filter(|row| row.transaction() == visited.transaction() && row.member() == Member::Record(buyer)).count();
-        println!("[correct] a call that only joins the buyer wrote {joined} membership row of the buyer");
-        if joined == 1 && scene.held_in(gold).await? == 0 { Ok(()) } else { Err(String::from("the join of the buyer is missing, or the gold does not sum to zero")) }
+        support::say!("[correct] a call that only joins the buyer wrote {joined} membership row of the buyer");
+        let sum = scene.held_in(gold).await?;
+        if joined == 1 && sum == 0 { Ok(()) } else { Err(Failure::unequal("the buyer's membership rows of the join, and the wall's gold", &(1_i32, 0_i32), &(joined, sum))) }
     })
 }
 
 #[test]
-fn enforced_a_missing_unknown_other_wall_wrong_kind_and_not_yours_unit_argument_is_each_refused_with_its_code_and_a_declaration_that_misuses_a_unit_parameter_is_no_kind() -> Result<(), String> {
+fn enforced_a_missing_unknown_other_wall_wrong_kind_and_not_yours_unit_argument_is_each_refused_with_its_code_and_a_declaration_that_misuses_a_unit_parameter_is_no_kind() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         let second = buying().await?;
@@ -422,7 +423,7 @@ fn enforced_a_missing_unknown_other_wall_wrong_kind_and_not_yours_unit_argument_
         let given = Scene::arguments(PRICE)?;
         let before = common::image(&scene.lane.walls, &scene.writer).await?;
         let mut with_text = given.clone();
-        with_text.push(("buyer", FactValue::text("a name").map_err(shown)?));
+        with_text.push(("buyer", FactValue::text("a name")?));
         let refusals: Vec<(&str, Result<Outcome, engine::refusal::Refusal>, Cause)> = vec![
             ("no unit argument", scene.writer.apply(scene.calls("buy", 1, Primitive::Move, &given)?).await, argument(KindRefusal::ArgumentMissing)),
             ("a unit argument no parameter declares", scene.writer.apply(handing(&scene, "buy", Primitive::Move, &given, &[("buyer", buyer), ("seller", buyer)])?).await, argument(KindRefusal::ArgumentUnknown)),
@@ -438,84 +439,83 @@ fn enforced_a_missing_unknown_other_wall_wrong_kind_and_not_yours_unit_argument_
         let mut failed = Vec::new();
         for (what, got, want) in refusals {
             match &got {
-                Ok(Outcome::Refused(done)) if done.cause() == want => println!("[enforced] {what}: refused with {}", want.code()),
-                Ok(Outcome::Repeated(done)) if done.cause() == want => println!("[enforced] {what}: refused with {} (a repeat)", want.code()),
-                other => failed.push(format!("{what}: want {want:?} {}, got {other:?}", want.code())),
+                Ok(Outcome::Refused(done)) if done.cause() == want => support::say!("[enforced] {what}: refused with {}", want.code()),
+                Ok(Outcome::Repeated(done)) if done.cause() == want => support::say!("[enforced] {what}: refused with {} (a repeat)", want.code()),
+                other => failed.push(Failure::unrefused(&want, other).within(what)),
             }
         }
         let after = common::image(&scene.lane.walls, &scene.writer).await?;
         if before.units != after.units || before.holdings != after.holdings || before.facts != after.facts {
-            failed.push(String::from("a refused call wrote a row"));
+            failed.push(Failure::unequal("the units, holdings and facts after the refused calls", &before, &after));
         }
         let customer_unit = || ParameterType::Unit(CUSTOMER.to_owned());
         let cases: Vec<(&str, Result<Operation, KindRefusal>, KindRefusal)> = vec![
-            ("a unit parameter no step reads", Operation::declared(&[("buyer", customer_unit())], Primitive::Start, vec![Bound::start("sale", SALE_UNIT, &[]).map_err(shown)?], &[]), KindRefusal::ParameterUnused),
-            ("a State step on a unit the call made", Operation::declared(&[("note", ParameterType::Fact(FactType::Text))], Primitive::State, vec![Bound::start("sale", SALE_UNIT, &[]).map_err(shown)?, Bound::state("sale", &[(scene.names.note, "note")]).map_err(shown)?], &[]), KindRefusal::UnitUnknown),
-            ("a Retract step on a name no parameter holds", Operation::declared(&[("note", ParameterType::Fact(FactType::Text))], Primitive::Retract, vec![Bound::retract("ghost", &[(scene.names.note, "note")]).map_err(shown)?], &[]), KindRefusal::UnitUnknown),
-            ("a unit made under a unit parameter's name", Operation::declared(&[("buyer", customer_unit())], Primitive::Start, vec![Bound::start("buyer", SALE_UNIT, &[]).map_err(shown)?], &[]), KindRefusal::UnitRepeated),
-            ("a unit parameter named as a fact parameter", Operation::declared(&[("buyer", ParameterType::Fact(FactType::Text)), ("buyer", customer_unit())], Primitive::Start, vec![Bound::start("sale", SALE_UNIT, &[(scene.names.note, "buyer")]).map_err(shown)?], &[]), KindRefusal::ParameterRepeated),
-            ("a Leave of a node no step names", Operation::declared(&[("buyer", customer_unit())], Primitive::Leave, vec![Bound::leave("buyer", "nowhere").map_err(shown)?], &[]), KindRefusal::UnitUnknown),
-            ("a path from a name that is no unit parameter and no made unit", Operation::declared(&[("price", ParameterType::Fact(FactType::Amount))], Primitive::Move, vec![Bound::start("shop", SHOP_UNIT, &[]).map_err(shown)?, Bound::path(gold, "price", "buyer", "shop").map_err(shown)?], &[]), KindRefusal::UnitUnknown),
+            ("a unit parameter no step reads", Operation::declared(&[("buyer", customer_unit())], Primitive::Start, vec![Bound::start("sale", SALE_UNIT, &[])?], &[]), KindRefusal::ParameterUnused),
+            ("a Retract step on a name no parameter holds", Operation::declared(&[("note", ParameterType::Fact(FactType::Text))], Primitive::Retract, vec![Bound::retract("ghost", &[(scene.names.note, "note")])?], &[]), KindRefusal::UnitUnknown),
+            ("a unit made under a unit parameter's name", Operation::declared(&[("buyer", customer_unit())], Primitive::Start, vec![Bound::start("buyer", SALE_UNIT, &[])?], &[]), KindRefusal::UnitRepeated),
+            ("a unit parameter named as a fact parameter", Operation::declared(&[("buyer", ParameterType::Fact(FactType::Text)), ("buyer", customer_unit())], Primitive::Start, vec![Bound::start("sale", SALE_UNIT, &[(scene.names.note, "buyer")])?], &[]), KindRefusal::ParameterRepeated),
+            ("a Leave of a node no step names", Operation::declared(&[("buyer", customer_unit())], Primitive::Leave, vec![Bound::leave("buyer", "nowhere")?], &[]), KindRefusal::UnitUnknown),
+            ("a path from a name that is no unit parameter and no made unit", Operation::declared(&[("price", ParameterType::Fact(FactType::Amount))], Primitive::Move, vec![Bound::start("shop", SHOP_UNIT, &[])?, Bound::path(gold, "price", "buyer", "shop")?], &[]), KindRefusal::UnitUnknown),
         ];
         for (what, got, want) in cases {
             match got {
-                Err(cause) if cause == want => println!("[enforced] {what}: no kind, {}", cause.code()),
-                other => failed.push(format!("{what}: want {want:?}, got {other:?}")),
+                Err(cause) if cause == want => support::say!("[enforced] {what}: no kind, {}", cause.code()),
+                other => failed.push(Failure::unrefused(&want, &other).within(what)),
             }
         }
-        if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
+        if failed.is_empty() { Ok(()) } else { Err(Failure::standing("calls and operation kinds not refused as wanted, or a row a refused call wrote", &failed)) }
     })
 }
 
 #[test]
-fn atomic_a_purchase_whose_path_from_the_unit_argument_is_refused_after_its_starts_and_its_node_were_judged_writes_none_of_them() -> Result<(), String> {
+fn atomic_a_purchase_whose_path_from_the_unit_argument_is_refused_after_its_starts_and_its_node_were_judged_writes_none_of_them() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         let good = applied(scene.writer.apply(buys(&scene, PRICE, started(&scene).await?)?).await, "a purchase")?;
         let (held, command) = customer(&scene, HELD_CUSTOMER, false)?;
         ok(scene.writer.apply(command).await, "a held customer is started")?;
         let before = (common::image(&scene.lane.walls, &scene.writer).await?, memberships(&scene).await?.len(), scene.held_starts().await?.len());
-        let outcome = scene.writer.apply(handing(&scene, "buy held", Primitive::Move, &Scene::arguments(PRICE)?, &[("buyer", held.unit())])?).await.map_err(shown)?;
+        let outcome = scene.writer.apply(handing(&scene, "buy held", Primitive::Move, &Scene::arguments(PRICE)?, &[("buyer", held.unit())])?).await?;
         let caused = match &outcome {
             Outcome::Refused(done) => done.cause(),
             Outcome::Repeated(done) => done.cause(),
-            Outcome::Applied(_) | Outcome::Unproven(_) => return Err(format!("a purchase by a buyer that may not owe was not refused: {outcome:?}")),
+            Outcome::Applied(_) | Outcome::Unproven(_) => return Err(Failure::unequal("a purchase by a buyer that may not owe", "refused", &outcome)),
         };
         let after = (common::image(&scene.lane.walls, &scene.writer).await?, memberships(&scene).await?.len(), scene.held_starts().await?.len());
-        println!("[atomic] the purchase by a buyer that may not owe is refused with {} ({caused:?}); unit rows {} before and {} after, membership rows {} and {}", caused.code(), before.2, after.2, before.1, after.1);
+        support::say!("[atomic] the purchase by a buyer that may not owe is refused with {} ({caused:?}); unit rows {} before and {} after, membership rows {} and {}", caused.code(), before.2, after.2, before.1, after.1);
         let whole = started_in(&scene, good.transaction()).await?.len() == 2 && memberships(&scene).await?.iter().filter(|row| row.transaction() == good.transaction()).count() == 2 && paths(&scene).await?.iter().filter(|row| row.transaction() == good.transaction()).count() == 1;
         if before.2 == after.2 && before.1 == after.1 && before.0.units == after.0.units && before.0.facts == after.0.facts && before.0.holdings == after.0.holdings && before.0.paths == after.0.paths && whole {
             Ok(())
         } else {
-            Err(String::from("a refused call left a row of its steps, or a good call did not write all of its steps"))
+            Err(Failure::unequal("the rows after a refused call, none of its steps, and whether the good call wrote all of its steps", &(&before, true), &(&after, whole)))
         }
     })
 }
 
 #[test]
-fn isolated_a_call_cannot_reach_a_unit_of_another_wall_and_each_wall_writes_into_its_own_rows() -> Result<(), String> {
+fn isolated_a_call_cannot_reach_a_unit_of_another_wall_and_each_wall_writes_into_its_own_rows() -> Result<(), Failure> {
     run(async {
         let first = buying().await?;
         let second = buying().await?;
         let (here, there) = (started(&first).await?, started(&second).await?);
         let before = common::image(&second.lane.walls, &second.writer).await?;
-        denied(first.writer.apply(buys(&first, PRICE, there)?).await, unknown(), "a unit of the second wall named in a call of the first")?;
+        denied(first.writer.apply(buys(&first, PRICE, there)?).await, &unknown(), "a unit of the second wall named in a call of the first")?;
         let on_first = applied(first.writer.apply(buys(&first, PRICE, here)?).await, "the first wall's own buyer")?;
         let on_second = applied(second.writer.apply(buys(&second, PRICE, there)?).await, "the second wall's own buyer")?;
-        denied(second.writer.apply(buys(&second, PRICE, here)?).await, unknown(), "a unit of the first wall named in a call of the second")?;
-        let (held_here, held_there) = (first.balance(here, first.world.measure).await?, second.balance(there, second.world.measure).await?);
+        denied(second.writer.apply(buys(&second, PRICE, here)?).await, &unknown(), "a unit of the first wall named in a call of the second")?;
+        let (held_here, held_second) = (first.balance(here, first.world.measure).await?, second.balance(there, second.world.measure).await?);
         let started_first: BTreeSet<Uuid> = started_in(&first, on_first.transaction()).await?.into_iter().map(|(unit, _kind)| unit).collect();
         let started_second: BTreeSet<Uuid> = started_in(&second, on_second.transaction()).await?.into_iter().map(|(unit, _kind)| unit).collect();
         let reached = first.held_starts().await?.iter().any(|row| row.unit() == there) || second.held_starts().await?.iter().any(|row| row.unit() == here);
-        println!("[isolated] the first wall's buyer holds {held_here}, the second's {held_there}; a wall holds the other's unit: {reached}; units shared {}", started_first.intersection(&started_second).count());
+        support::say!("[isolated] the first wall's buyer holds {held_here}, the second's {held_second}; a wall holds the other's unit: {reached}; units shared {}", started_first.intersection(&started_second).count());
         let after = common::image(&second.lane.walls, &second.writer).await?;
         let kept = before.units.iter().all(|row| after.units.contains(row)) && before.holdings.iter().all(|row| after.holdings.contains(row));
-        if held_here == -PRICE && held_there == -PRICE && !reached && started_first.intersection(&started_second).count() == 0 && kept { Ok(()) } else { Err(String::from("a call reached the other wall's unit, or a wall wrote the other's rows")) }
+        if held_here == -PRICE && held_second == -PRICE && !reached && started_first.intersection(&started_second).count() == 0 && kept { Ok(()) } else { Err(Failure::unequal("what each wall's buyer holds, whether a wall holds the other's unit, whether the second kept its rows, with no unit shared", &(-PRICE, -PRICE, false, true), &(held_here, held_second, reached, kept, &started_first, &started_second))) }
     })
 }
 
 #[test]
-fn concurrent_eight_callers_make_eighty_purchases_by_one_buyer_each_applied_once_and_the_buyer_owes_exactly_what_was_paid() -> Result<(), String> {
+fn concurrent_eight_callers_make_eighty_purchases_by_one_buyer_each_applied_once_and_the_buyer_owes_exactly_what_was_paid() -> Result<(), Failure> {
     run(async {
         let scene = Arc::new(buying().await?);
         let buyer = started(&scene).await?;
@@ -524,65 +524,67 @@ fn concurrent_eight_callers_make_eighty_purchases_by_one_buyer_each_applied_once
         let mut owed = 0_i64;
         for caller in 0..8_i64 {
             for each in 0..10_i64 {
-                owed = owed.checked_add(PRICE.saturating_add(caller.saturating_mul(10).saturating_add(each))).ok_or_else(|| String::from("a sum overflowed"))?;
+                let price = caller.checked_mul(10).and_then(|tens| tens.checked_add(each)).and_then(|more| PRICE.checked_add(more)).ok_or(Failure::overflow("a price"))?;
+                owed = owed.checked_add(price).ok_or(Failure::overflow("a sum of amounts"))?;
             }
             let (scene, barrier) = (Arc::clone(&scene), Arc::clone(&barrier));
             callers.push(tokio::spawn(async move {
                 let _wait = barrier.wait().await;
                 let mut done = Vec::new();
                 for each in 0..10_i64 {
-                    let call = buys(&scene, PRICE.saturating_add(caller.saturating_mul(10).saturating_add(each)), buyer)?;
+                    let price = caller.checked_mul(10).and_then(|tens| tens.checked_add(each)).and_then(|more| PRICE.checked_add(more)).ok_or(Failure::overflow("a price"))?;
+                    let call = buys(&scene, price, buyer)?;
                     done.push(applied(scene.writer.apply(call).await, "a purchase")?.transaction());
                 }
-                Ok::<_, String>(done)
+                Ok::<_, Failure>(done)
             }));
         }
         let mut transactions = BTreeSet::new();
         for caller in callers {
-            transactions.extend(caller.await.map_err(shown)??);
+            transactions.extend(caller.await??);
         }
         let started = scene.held_starts().await?;
-        let units: BTreeSet<Uuid> = started.iter().map(|row| row.unit()).collect();
+        let units: BTreeSet<Uuid> = started.iter().map(Start::unit).collect();
         let held = scene.balance(buyer, scene.world.measure).await?;
         let sums = scene.held_in(scene.world.measure).await?;
-        println!("[concurrent] {} purchases applied by one buyer, who holds {held} (owes {owed}), {} distinct unit ids, the wall's gold sums to {sums}", transactions.len(), units.len());
-        if transactions.len() == 80 && held == -owed && units.len() == started.len() && sums == 0 { Ok(()) } else { Err(String::from("a purchase was lost or doubled, the buyer's holding is not what was paid, or the gold does not sum to zero")) }
+        support::say!("[concurrent] {} purchases applied by one buyer, who holds {held} (owes {owed}), {} distinct unit ids, the wall's gold sums to {sums}", transactions.len(), units.len());
+        if transactions.len() == 80 && held == -owed && units.len() == started.len() && sums == 0 { Ok(()) } else { Err(Failure::unequal("the purchases applied, what the buyer holds, the distinct unit ids and the wall's gold", &(80_i32, -owed, started.len(), 0_i32), &(transactions.len(), held, units.len(), sums))) }
     })
 }
 
 #[test]
-fn audited_a_refused_call_with_a_unit_argument_names_its_agent_its_code_and_its_reason_and_the_stored_call_names_the_unit_it_was_judged_with() -> Result<(), String> {
+fn audited_a_refused_call_with_a_unit_argument_names_its_agent_its_code_and_its_reason_and_the_stored_call_names_the_unit_it_was_judged_with() -> Result<(), Failure> {
     run(async {
         let scene = buying().await?;
         let buyer = started(&scene).await?;
         let shop = unit_of(&scene, applied(scene.writer.apply(buys(&scene, PRICE, buyer)?).await, "a purchase")?.transaction(), SHOP_UNIT).await?;
-        let done = refused(scene.writer.apply(buys(&scene, PRICE, shop)?).await, wrong_kind(), "a unit of another kind")?;
+        let done = refused(scene.writer.apply(buys(&scene, PRICE, shop)?).await, &wrong_kind(), "a unit of another kind")?;
         let good = applied(scene.writer.apply(buys(&scene, PRICE, buyer)?).await, "a second purchase")?;
         let headers: Vec<transaction::Header<Cause, Read>> = rows(&scene.lane.walls, &scene.writer, store::transaction::Column::Table).await?;
-        let header = headers.iter().find(|each| each.id() == done.transaction()).ok_or("the refusal has no transaction row")?;
+        let header = headers.iter().find(|each| each.id() == done.transaction()).ok_or_else(|| Failure::missing("transaction row of the refusal", &done.transaction()))?;
         let recorded = match header.outcome() {
             transaction::outcome::Outcome::Refused(cause) => Some(cause),
             transaction::outcome::Outcome::Applied => None,
         };
-        println!("[audited] the refusal is a transaction row with reason {:?} and cause {:?}", header.reason(), recorded.clone().map(|cause| cause.code()));
+        support::say!("[audited] the refusal is a transaction row with reason {:?} and cause {:?}", header.reason(), recorded.clone().map(|cause| cause.code()));
         for tx in [done.transaction(), good.transaction()] {
             let trigger = trigger_of(&scene.lane.walls, &scene.writer, tx).await?;
             let held = triggers(&scene.lane.walls, &scene.writer).await?;
-            let named = held.iter().find(|each| each.id() == trigger).ok_or("the act names no trigger")?;
+            let named = held.iter().find(|each| each.id() == trigger).ok_or_else(|| Failure::missing("trigger the act names", &trigger))?;
             if named.agent() != scene.world.agent {
-                return Err(String::from("an act names another agent than the one that proved it"));
+                return Err(Failure::unequal("the agent an act names, the one that proved it", &scene.world.agent, &named.agent()));
             }
         }
         let refused_call = stored(&scene, done.transaction()).await?;
         let applied_call = stored(&scene, good.transaction()).await?;
         let names = refused_call.contains(&shop.to_string()) && applied_call.contains(&buyer.to_string()) && applied_call.contains("\"buy\"");
-        println!("[audited] the stored refused call names the unit it was judged with, and the stored applied call names its buyer: {names}");
-        if recorded == Some(wrong_kind()) && names { Ok(()) } else { Err(String::from("the recorded cause is not JG1274, or a stored call does not name its unit")) }
+        support::say!("[audited] the stored refused call names the unit it was judged with, and the stored applied call names its buyer: {names}");
+        if recorded == Some(wrong_kind()) && names { Ok(()) } else { Err(Failure::unequal("the recorded cause, and whether each stored call names its unit", &(wrong_kind(), true), &(recorded, names))) }
     })
 }
 
 #[test]
-fn compile_proof_a_fact_holds_no_unit_id_a_unit_parameter_is_matched_with_its_case_and_a_unit_argument_is_an_id() -> Result<(), String> {
+fn compile_proof_a_fact_holds_no_unit_id_a_unit_parameter_is_matched_with_its_case_and_a_unit_argument_is_an_id() -> Result<(), Failure> {
     crate::programs::all_of(&[
         "a-fact-type-has-no-unit-case.rs",
         "a-fact-holds-no-unit-id.rs",
@@ -595,10 +597,10 @@ fn compile_proof_a_fact_holds_no_unit_id_a_unit_parameter_is_matched_with_its_ca
 }
 
 #[test]
-fn load_two_thousand_purchases_by_eight_callers_each_with_a_buyer_handed_in_and_checked_against_its_start_row() -> Result<(), String> {
+fn load_two_thousand_purchases_by_eight_callers_each_with_a_buyer_handed_in_and_checked_against_its_start_row() -> Result<(), Failure> {
     run(async {
-        let scene = Arc::new(buying().await?);
         const ACTS: usize = 2_000;
+        let scene = Arc::new(buying().await?);
         let mut buyers = Vec::new();
         for _caller in 0..8_usize {
             buyers.push(started(&scene).await?);
@@ -616,26 +618,26 @@ fn load_two_thousand_purchases_by_eight_callers_each_with_a_buyer_handed_in_and_
                     let at = Instant::now();
                     ok(scene.writer.apply(call).await, "a purchase")?;
                     times.push(at.elapsed().as_micros());
-                    each = each.saturating_add(8);
+                    each = each.checked_add(8).ok_or(Failure::overflow("a count of purchases"))?;
                 }
-                Ok::<_, String>(times)
+                Ok::<_, Failure>(times)
             }));
         }
         let mut times = Vec::new();
         for caller in callers {
-            times.extend(caller.await.map_err(shown)??);
+            times.extend(caller.await??);
         }
         let ms = began.elapsed().as_millis();
         let (p99, rate) = (p99(&mut times)?, per_second(ACTS, ms)?);
-        println!("[load] {ACTS} purchases, each with its buyer handed in and checked, by 8 callers: {ms} ms, {rate} acts a second, p99 {} ms (the cell's floor: 500 a second, p99 50 ms)", p99 / 1000);
-        println!("[load] local figures only; the load bar's size (10 companies, 200,000 units, two rounds, the restart) is the box job");
+        support::say!("[load] {ACTS} purchases, each with its buyer handed in and checked, by 8 callers: {ms} ms, {rate} acts a second, p99 {} ms (the cell's floor: 500 a second, p99 50 ms)", p99 / 1000);
+        support::say!("[load] local figures only; the load bar's size (10 companies, 200,000 units, two rounds, the restart) is the box job");
         let gold = scene.held_in(scene.world.measure).await?;
         let mut owed = 0_i64;
         for buyer in &buyers {
-            owed = owed.checked_add(scene.balance(*buyer, scene.world.measure).await?).ok_or_else(|| String::from("a sum overflowed"))?;
+            owed = owed.checked_add(scene.balance(*buyer, scene.world.measure).await?).ok_or(Failure::overflow("a sum of amounts"))?;
         }
-        let expected = i64::try_from(ACTS).map_err(shown)?.checked_mul(PRICE).ok_or_else(|| String::from("a sum overflowed"))?;
-        let made = scene.held_starts().await?.len().saturating_sub(before);
-        if gold == 0 && owed == -expected && made == ACTS.saturating_mul(2) { Ok(()) } else { Err(format!("the purchases did not all land whole: gold {gold}, buyers hold {owed}, want {}, units made {made}", -expected)) }
+        let expected = i64::try_from(ACTS)?.checked_mul(PRICE).ok_or(Failure::overflow("a sum of amounts"))?;
+        let made = scene.held_starts().await?.len().checked_sub(before).ok_or(Failure::overflow("the count of units started by the purchases"))?;
+        if gold == 0 && owed == -expected && Some(made) == ACTS.checked_mul(2) { Ok(()) } else { Err(Failure::unequal("the wall's gold, what the buyers hold and the units made, two a purchase", &(0_i32, -expected, ACTS.checked_mul(2)), &(gold, owed, made))) }
     })
 }

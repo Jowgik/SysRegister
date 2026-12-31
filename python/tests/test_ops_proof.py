@@ -136,15 +136,15 @@ def sent_as(request: httpx.Request, each: Case) -> None:
     proves(json.loads(request.headers[PROOF_HEADER]), bytes.fromhex(each.digest))
 
 
-ACT_ROW: dict[str, object] = {"id": SUBJECT, "at": "2026-12-16T00:00:00Z", "agent": PLACE.agent, "outcome": "refused", "code": "JG1213", "words": "w", "next": "n"}
+ACT_ROW: dict[str, object] = {"id": SUBJECT, "at": "2026-12-16T00:00:00Z", "agent": PLACE.agent, "outcome": "refused", "code": "JG1213", "words": "w", "next": "n", "called": None, "operation": None, "operations": []}
 
 
 def test_acts_of_sends_the_filtered_target_with_its_proof_and_reads_each_act() -> None:
     accepted = {**ACT_ROW, "outcome": "accepted", "code": None, "words": "", "next": ""}
-    request, listed = scripted(200, {"acts": [ACT_ROW, accepted]}, lambda front: front.acts_of(SIGNER, FULL_FILTER))
+    request, listed = scripted(200, {"acts": [ACT_ROW, accepted], "next": ""}, lambda front: front.acts_of(SIGNER, FULL_FILTER))
     sent_as(request, ACTS_FILTERED)
     assert [(act.outcome, act.code) for act in listed.acts] == [("refused", "JG1213"), ("accepted", None)]
-    plain, _ = scripted(200, {"acts": []}, lambda front: front.acts_of(SIGNER, NO_FILTER))
+    plain, _ = scripted(200, {"acts": [], "next": ""}, lambda front: front.acts_of(SIGNER, NO_FILTER))
     sent_as(plain, ACTS_PLAIN)
     with pytest.raises(WireError):
         scripted(200, {"acts": [{**ACT_ROW, "outcome": "applied"}]}, lambda front: front.acts_of(SIGNER, NO_FILTER))
@@ -195,11 +195,11 @@ def test_verify_sends_the_subject_with_its_proof_and_reads_the_heads_32_bytes() 
 def test_the_seven_operations_routes_are_the_routes_the_sdk_lists() -> None:
     listed = sorted({f"{each.operation.route.method} {each.operation.route.path}" for each in CASES})
     assert listed == [
-        "GET /v1/walls/{wall}/acts",
-        "GET /v1/walls/{wall}/readiness-runs",
-        "GET /v1/walls/{wall}/webhooks",
-        "POST /v1/walls/{wall}/exports",
-        "POST /v1/walls/{wall}/readiness-runs",
-        "POST /v1/walls/{wall}/verify",
-        "POST /v1/walls/{wall}/webhooks",
+        "GET /v1/products/{product}/walls/{wall}/acts",
+        "GET /v1/products/{product}/walls/{wall}/readiness-runs",
+        "GET /v1/products/{product}/walls/{wall}/webhooks",
+        "POST /v1/products/{product}/walls/{wall}/exports",
+        "POST /v1/products/{product}/walls/{wall}/readiness-runs",
+        "POST /v1/products/{product}/walls/{wall}/verify",
+        "POST /v1/products/{product}/walls/{wall}/webhooks",
     ]

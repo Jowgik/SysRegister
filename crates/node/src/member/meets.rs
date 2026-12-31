@@ -41,7 +41,7 @@ impl Member {
 
     /// The member of `atom` with `id`: what the row's reference column of that atom names.
     #[must_use]
-    pub const fn of(atom: Atom, id: Uuid) -> Self {
+    pub const fn of(atom: &Atom, id: Uuid) -> Self {
         match atom {
             Atom::Record => Self::Record(id),
             Atom::Trigger => Self::Trigger(id),

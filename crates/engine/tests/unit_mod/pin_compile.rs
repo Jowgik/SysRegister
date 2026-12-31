@@ -4,9 +4,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 #[test]
-fn compile_proof_a_pin_takes_its_mod_only_from_a_kind_property_and_the_kind_it_holds_its_unit_to_is_read_only_inside_the_engine() -> Result<(), String> {
+fn compile_proof_a_pin_takes_its_mod_only_from_a_kind_property_and_the_kind_it_holds_its_unit_to_is_read_only_inside_the_engine() -> Result<(), Failure> {
     alone::all(
         "pin",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/unit_mod/pin_programs"),

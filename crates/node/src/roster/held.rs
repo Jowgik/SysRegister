@@ -47,10 +47,16 @@ impl Roster {
         }
     }
 
+    /// Every current membership, the node and its member, in the order of the nodes: what a reader makes its own index of the roster
+    /// from.
+    pub fn memberships(&self) -> impl Iterator<Item = (Uuid, &Member)> {
+        self.of_node.iter().flat_map(|(node, members)| members.iter().map(move |member| (*node, member)))
+    }
+
     /// The nodes `member` meets now, in order, or `Never` for a member that never joined a node.
     #[must_use]
-    pub fn nodes_of(&self, member: Member) -> Joined<'_, Uuid> {
-        match self.of_member.get(&member) {
+    pub fn nodes_of(&self, member: &Member) -> Joined<'_, Uuid> {
+        match self.of_member.get(member) {
             Some(nodes) => Joined::Ever(nodes),
             None => Joined::Never,
         }

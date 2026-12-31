@@ -54,6 +54,6 @@ impl Front {
         let rows: Vec<FactRow<Marked>> = self.live.select(&opened.writer, &asked).await?;
         let [sealed] = rows.as_slice() else { return Err(Refusal::PlatformSecretMalformed) };
         let seed = Platform::opened_seed(self.keys.as_ref(), self.platform.wall(), sealed).await?;
-        Ok(Usher::of(wall, ids, terms, seed))
+        Ok(Usher::of(wall, unit, ids, terms, seed))
     }
 }

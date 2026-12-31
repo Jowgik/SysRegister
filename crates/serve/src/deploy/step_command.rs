@@ -9,6 +9,7 @@ use contract::wire;
 use engine::command::{Command, Declare, DeclaringCommand};
 use engine::kind_rules::carried::Carried;
 use engine::kind_rules::declaring::Declaring;
+use engine::kind_rules::ending::{EndStep, KindEnd};
 use engine::refusal::Refusal as EngineRefusal;
 use trigger::claim::Signer;
 use unit::shelf::Stored;
@@ -29,9 +30,8 @@ impl StepAnswer {
                     // The ids a step declares are the file's facts' and its measures' (`transaction_def`): the two derivations never meet.
                     declaring = match (compiled.declaration_of(wanted), compiled.name_of(wanted)) {
                         (Some(declaration), Some(name)) => declaring.declaring(Declare::Fact(declaration.clone().named(name)?)),
-                        (Some(_), None) | (None, Some(_)) => return Err(Refusal::StepUnknown),
                         (None, None) if compiled.measures().iter().any(|(measure, _name)| *measure == wanted) => declaring.declaring(Declare::Measure(wanted)),
-                        (None, None) => return Err(Refusal::StepUnknown),
+                        (Some(_) | None, None) | (None, Some(_)) => return Err(Refusal::StepUnknown),
                     };
                 }
                 Ok(Command::from(declaring))
@@ -53,12 +53,23 @@ impl StepAnswer {
                 };
                 Self::stating(Command::new(signer, self.reason.clone(), Vec::new())?, &carried.map_err(EngineRefusal::Carry)?)
             }
+            Act::Deprecate => self.ends(signer, EndStep::Deprecated),
+            Act::Keep => self.ends(signer, EndStep::Kept),
         }
     }
 
     /// The command `command` with the facts of `carried` stated as its action's.
     fn stating(mut command: Command, carried: &Carried) -> Result<Command, Refusal> {
         for fact in carried.facts()? {
+            command = command.action_stating(fact);
+        }
+        Ok(command)
+    }
+
+    /// The command that takes the step `step` of the end of this step's kind.
+    fn ends(&self, signer: Signer, step: EndStep) -> Result<Command, Refusal> {
+        let mut command = Command::new(signer, self.reason.clone(), Vec::new())?;
+        for fact in KindEnd::of(&self.kind, step).facts()? {
             command = command.action_stating(fact);
         }
         Ok(command)

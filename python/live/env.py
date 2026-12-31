@@ -10,7 +10,7 @@ from pathlib import Path
 
 import sysregister
 from sysregister.ids import Id
-from sysregister.platform import MemberJoined, Platform, ProductKeys
+from sysregister.platform import IssuedKey, MemberJoined, Platform, ProductKeys
 
 SALE = (
     '{"kinds":[{"name":"Sale","atom":"entity","access":"open","state":"status","first":"open","steps":[{"from":"open","to":"paid"}],'
@@ -27,8 +27,8 @@ def need(name: str) -> str:
 
 
 def pause() -> None:
-    """A sandbox key may make 25 requests a second (JG1508 past it, crates/front/src/wire.rs `requests_a_second`): one call of the client is several
-    requests, so a test lets a second pass between calls and meets the limit by waiting, not by a retry the client does not make."""
+    """The run's front limits the requests a second of a sandbox key (sdk/python/scripts/test.sh, `SREG_SANDBOX_REQUESTS_A_SECOND`; JG1508 past
+    it): one call of the client is several requests, so a test lets a second pass between calls and meets the limit by waiting, not by a retry the client does not make."""
     time.sleep(1.2)
 
 
@@ -56,15 +56,16 @@ class Product:
 
 
 def made_product(account: str) -> Product:
-    """A developer started and a product made with its project wall and its sandbox wall, the front founding both and showing the keys once."""
+    """A developer started and a product made with its project wall and its sandbox wall, the front founding both; each environment's
+    secret key is then made on the keys route with its metadata."""
     platform = portal()
     started = platform.start_developer(account, "Live Inc")
     project = platform.issue_wall("live")
     sandbox = platform.issue_wall("sandbox")
     made = platform.add_product(started.developer, started.organization, "Live", project)
-    if made.keys is None:
-        raise RuntimeError("the front showed no keys for a project it founded")
     joined = platform.add_member_when_sealed(made.product, started.developer, sandbox)
     if not isinstance(joined, MemberJoined):
         raise RuntimeError(f"the sandbox wall was not founded: {joined.refusal.code}")
-    return Product(platform, started.developer, started.organization, made.product, project, sandbox, made.keys)
+    sandbox_key: IssuedKey = platform.new_key(made.product, started.developer, "sandbox", "sandbox service", "live tests", "service", "read-write")
+    production_key: IssuedKey = platform.new_key(made.product, started.developer, "production", "production service", "live tests", "service", "read-write")
+    return Product(platform, started.developer, started.organization, made.product, project, sandbox, ProductKeys(sandbox_key, production_key))

@@ -19,6 +19,7 @@ use engine::kind_rules::declaring::Declaring;
 use contract::place::{KeyIds, Place};
 use contract::wire::base64;
 use serde_json::{Value, json};
+use support::failure::Failure;
 use test_units::wall::widest;
 use trigger::key::{KeyNamed, OriginKey};
 use unit::access::Access;
@@ -28,11 +29,6 @@ use unit::shelf::{Shelf, Version};
 
 /// The name of the Agent kind a founding declares.
 pub(crate) const AGENT: &str = "Agent";
-
-/// A failure as the text a test returns.
-pub(crate) fn shown<T: std::fmt::Debug>(failure: T) -> String {
-    format!("{failure:?}")
-}
 
 /// A secret of 32 bytes from two issued ids.
 fn secret() -> Vec<u8> {
@@ -44,19 +40,19 @@ fn secret() -> Vec<u8> {
 ///
 /// # Errors
 /// The kind unit's refusal of the kind, shown.
-pub(crate) fn agent_kind(state: Uuid, chosen: Option<Uuid>, project: Uuid) -> Result<Version<Agent>, String> {
-    let body = Agent::new(state, "active", Sensitivity::NotSensitive, Access::Open).map_err(shown)?;
+pub(crate) fn agent_kind(state: Uuid, chosen: Option<Uuid>, project: Uuid) -> Result<Version<Agent>, Failure> {
+    let body = Agent::new(state, "active", Sensitivity::NotSensitive, Access::Open)?;
     let body = match chosen {
         None => body,
-        Some(attribute) => body.with(attribute, Sensitivity::Sensitive).map_err(shown)?,
+        Some(attribute) => body.with(attribute, Sensitivity::Sensitive)?,
     };
-    Ok(Shelf::<Agent>::of(project).declared(AGENT, body).map_err(shown)?.1)
+    Ok(Shelf::<Agent>::of(project).declared(AGENT, body)?.1)
 }
 
 /// The private key of the origin that signs at `place`, from `secret`.
-pub(crate) fn key_of(place: &Place, secret: &[u8]) -> Result<OriginKey, String> {
+pub(crate) fn key_of(place: &Place, secret: &[u8]) -> Result<OriginKey, Failure> {
     let ids = place.key();
-    OriginKey::new(|named: KeyNamed| ids.named(named), secret).map_err(shown)
+    Ok(OriginKey::new(|named: &KeyNamed| ids.named(named), secret)?)
 }
 
 /// A project wall and its declaring act of the Agent kind, sealed: what the founding of a wall under the project carries.
@@ -105,33 +101,32 @@ pub(crate) fn open(founding: Founding, operation: Operation) -> Founding {
 ///
 /// # Errors
 /// A founding act the engine's types refuse, shown.
-pub(crate) fn draw(wall: Uuid, state: Uuid, chosen: Option<Uuid>, placing: Placing<'_>, another: Option<&[u8]>, grant: impl Fn(Founding, Operation) -> Founding) -> Result<(Founded, Value), String> {
+pub(crate) fn draw(wall: Uuid, state: Uuid, chosen: Option<Uuid>, placing: &Placing<'_>, another: Option<&[u8]>, grant: impl Fn(Founding, Operation) -> Founding) -> Result<(Founded, Value), Failure> {
     let project = match placing {
         Placing::Itself => wall,
         Placing::Under(held) => held.wall,
     };
     let kind = agent_kind(state, chosen, project)?;
-    let first = Starting::of_version(&kind).map_err(shown)?;
+    let first = Starting::of_version(&kind)?;
     let place = Place::new(wall, KeyIds::new(id::issue(), id::issue(), first.unit()), id::issue());
     let secret = secret();
-    let mut declarations = vec![contract::state::declared(state).map_err(shown)?];
+    let mut declarations = vec![contract::state::declared(state)?];
     if let Some(attribute) = chosen {
-        declarations.push(FactDeclaration::parse(&attribute.to_string(), &widest(FactType::Bytes)).map_err(shown)?);
+        declarations.push(FactDeclaration::parse(&attribute.to_string(), &widest(&FactType::Bytes))?);
     }
     let carried = match placing {
         Placing::Itself => Carried::declared(wall, &kind, &declarations),
         Placing::Under(held) => Carried::moved(held.wall, &kind, held.declaring.clone(), &declarations),
-    }
-    .map_err(shown)?;
-    let signer = place.signer(key_of(&place, &secret)?, id::issue()).map_err(shown)?;
-    let mut founding = Founding::new(signer, String::from("founds the wall"), first, &carried).map_err(shown)?;
+    }?;
+    let signer = place.signer(key_of(&place, &secret)?, id::issue())?;
+    let mut founding = Founding::new(signer, String::from("founds the wall"), first, &carried)?;
     for declaration in declarations {
         founding = founding.declaring(declaration);
     }
     for operation in engine::grant::operations() {
         founding = grant(founding, operation);
     }
-    let command = Command::try_from(founding).map_err(shown)?;
+    let command = Command::try_from(founding)?;
     let public = match another {
         None => key_of(&place, &secret)?.public(),
         Some(other) => key_of(&place, other)?.public(),
@@ -139,11 +134,11 @@ pub(crate) fn draw(wall: Uuid, state: Uuid, chosen: Option<Uuid>, placing: Placi
     let ids = place.key();
     let body = json!({
         "wall": wall.to_string(),
-        "command": base64(&Command::encode(&command).map_err(shown)?),
+        "command": base64(&Command::encode(&command)?),
         "key": {
-            "origin": ids.named(KeyNamed::Origin).to_string(),
-            "id": ids.named(KeyNamed::Id).to_string(),
-            "agent": ids.named(KeyNamed::Agent).to_string(),
+            "origin": ids.named(&KeyNamed::Origin).to_string(),
+            "id": ids.named(&KeyNamed::Id).to_string(),
+            "agent": ids.named(&KeyNamed::Agent).to_string(),
             "public": base64(&public.bytes()),
         },
     });

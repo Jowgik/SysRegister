@@ -19,10 +19,7 @@ impl Front {
     /// `ProductNotActive`; the refusals of the cap, the claim's window, the second factor and the writer.
     pub(crate) async fn apply(&self, wall: Uuid, act: wire::Act) -> Result<Outcome, Refusal> {
         let opened = self.opened(wall).await?;
-        if self.limit.is_some() {
-            let bytes = self.walls(&opened.environment).measure().await?;
-            limit::admit(self.limit, bytes)?;
-        }
+        self.room().await?;
         let (command, factor) = act.into_parts();
         let received = command.signed()?;
         admitted(received.claim(), wall)?;
@@ -38,8 +35,25 @@ impl Front {
             opened.writer.apply(command).await?
         };
         if matches!(&outcome, Outcome::Applied(_)) {
-            self.count_write();
+            self.count_write(wall, &opened.environment).await;
         }
         Ok(outcome)
+    }
+
+    /// Whether the product's databases have room for a write: a front started with a cap reads their size and holds it to the cap; a front
+    /// started without one reads nothing.
+    ///
+    /// # Errors
+    /// `StorageOverLimit` at or over the cap; the engine's refusal of the measure.
+    pub(crate) async fn room(&self) -> Result<(), Refusal> {
+        if self.limit.is_none() {
+            return Ok(());
+        }
+        let sandbox_bytes = self.sandbox.measure().await?;
+        let live_bytes = self.live.measure().await?;
+        let Some(bytes) = sandbox_bytes.checked_add(live_bytes) else {
+            return Err(Refusal::StorageOverLimit);
+        };
+        limit::admit(self.limit, bytes)
     }
 }

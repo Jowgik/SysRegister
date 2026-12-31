@@ -24,7 +24,7 @@ impl Part for Received {
         put.extend_from_slice(self.proof.signature());
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (wall, id, origin, agent, action) = (take.id()?, take.id()?, take.id()?, take.id()?, take.id()?);
         let payload = take.fixed::<32>()?;
         let custom = Custom::take(take)?;

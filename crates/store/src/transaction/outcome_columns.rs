@@ -16,7 +16,7 @@ impl Column {
 
     /// The one statement of which outcome columns each case holds: an applied transaction none, a refused one its cause's
     /// number and its pass path.
-    pub(super) const fn held(case: Tag) -> &'static [Self] {
+    pub(super) const fn held(case: &Tag) -> &'static [Self] {
         match case {
             Tag::Applied => &[],
             Tag::Refused => &[Self::Refusal, Self::RefusalPath],

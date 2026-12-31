@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u32::wrapping_mul
+pub fn f(x: u32, y: u32) {
+    let _value = x.wrapping_mul(y);
+}

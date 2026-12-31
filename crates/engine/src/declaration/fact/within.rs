@@ -50,7 +50,7 @@ impl Choices {
 
 impl TextLimits {
     /// Whether `text` is of the format and the length: the refusals of a fact.
-    pub(super) fn fits(format: &BTreeSet<Class>, length: Span, text: &str) -> Result<(), Refusal> {
+    pub(super) fn fits(format: &BTreeSet<Class>, length: &Span, text: &str) -> Result<(), Refusal> {
         if !admits_text(format, text) {
             return Err(Refusal::FactOutsideFormat);
         }

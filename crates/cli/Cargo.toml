@@ -1,14 +1,20 @@
 [package]
 license = "LicenseRef-FSL-1.1-Apache-2.0"
 name = "cli"
-version = "0.0.0"
+# The version `sreg` is released as: scripts/release/cli-npm.sh gives it to the npm package, and the command names it to a server.
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-# The `jowgik` binary (ADR 0005 section 4): every command, claim and proof a developer or the portal sends to the front, made by the
+# The `sreg` binary (ADR 0021): the developer's command, with an operator's verbs under `sreg operator`.
+[[bin]]
+name = "sreg"
+path = "src/bin/sreg.rs"
+
+# The `jowgik` binary (ADR 0005 section 4): every command, claim and proof an operator or the portal sends to the front, made by the
 # engine's own code (the command's stored bytes, the claim and its signature, the front's hashes), so no caller holds a copy of the
-# encoding or the hashing. It makes bytes and touches no network: the caller posts them.
+# encoding or the hashing. The same verbs as `sreg operator`.
 [[bin]]
 name = "jowgik"
 path = "src/main.rs"
@@ -29,6 +35,12 @@ seal = { path = "../seal" }
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# TLS to the front and the console (`http::tls`): rustls with graviola as its provider, the workspace's one TLS (ADR 0002).
+rustls.workspace = true
+rustls-graviola.workspace = true
+# The operating system's root certificates on each platform the command ships for: the certificate store of macOS and of Windows, the
+# certificate file of a Linux. The AWS SDK already brings this version.
+rustls-native-certs = "=0.8.5"
 # The key file's secret is wiped when its one owner drops it.
 zeroize.workspace = true
 

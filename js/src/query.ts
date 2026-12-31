@@ -8,9 +8,7 @@ import { DeveloperAsked } from "./developer.js";
 import { Defined, DefinedKind, kindOf } from "./definitions.js";
 import { printExact } from "./exactshape.js";
 import { Id } from "./id.js";
-import { Fields } from "./json.js";
 import { bodyValueOf, FactInput } from "./named.js";
-import { KindUnits, kindUnitsOf } from "./reads.js";
 import { READ_TAG } from "./tags.js";
 
 /** The most units one page holds (`MOST` in crates/front/src/query.rs). */
@@ -36,11 +34,6 @@ export interface Query {
   readonly order?: { readonly [name: string]: "asc" | "desc" };
   readonly limit?: number;
   readonly after?: string;
-}
-
-/** One page: the units, and the cursor to send as `after` for the next page, none on the last. */
-export interface Page extends KindUnits {
-  readonly next: string | null;
 }
 
 /** The query names a fact the kind's definitions do not list. */
@@ -140,10 +133,4 @@ export function queryText(project: Id, kindName: string, query: Query, defined: 
 /** The hash the proof of a read of a kind's units held to a query signs: the wall, the kind's name and the query's exact text (`Asked::Query.listing`). */
 export function queryHash(wall: Id, kind: string, text: string): Uint8Array {
   return leaf(Domain.Command, [field.text(READ_TAG), field.int(BigInt(DeveloperAsked.Query)), field.id(wall), field.text(kind), field.text(text)]);
-}
-
-/** The page the front answered. */
-export function pageOf(fields: Fields): Page {
-  const next = fields.text("next");
-  return { ...kindUnitsOf(fields), next: next === "" ? null : next };
 }

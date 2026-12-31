@@ -1,6 +1,7 @@
 //! The answers of a wall's acts read in pages and counted over a window (ADR 0005 section 5; founder, 2026-12-17: "think what
 //! happens when we have 1000 users and orgs. it will become bloated"): each declared once here, as the contract shows it.
 
+use crate::updates::UpdateAnswer;
 use crate::wire::Kind;
 use crate::wire_types;
 
@@ -17,6 +18,7 @@ wire_types! {
         operation: Option<String> => Kind::OptionalText("the operation the act called, such as start, state, join or move; null when its content was not one operation"),
         operations: Vec<String> => Kind::TextList("every unit operation the act called, in ascending order; empty when it called none"),
         called: Option<String> => Kind::OptionalText("the name of the operation kind the act called; null when it called none or its stored command does not read back, which the act's outcome tells apart"),
+        updates: Vec<UpdateAnswer> => Kind::List(UpdateAnswer::schema),
     }
 
     /// `GET /v1/walls/{wall}/acts`: one page of the wall's acts, newest first, held to the query's filters (contract 20).

@@ -23,7 +23,7 @@ impl<M> Stored for Row<M> {
     type Refusal = Refusal;
 
     fn table() -> TableCreateStatement {
-        store::grant::Column::table()
+        Column::table()
     }
 
     fn columns() -> Vec<Column> {

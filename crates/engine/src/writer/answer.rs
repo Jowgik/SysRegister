@@ -18,10 +18,11 @@ impl Applying {
             }
             Control::Held { answer } | Control::Restore { answer } => self.told(answer, Err(stopping.clone())),
             Control::Looped { answer } => self.told(answer, Err(stopping.clone())),
-            Control::ReadScope { by: _, units: _, answer } => self.told(answer, Err(stopping.clone())),
-            Control::UnitCounts { by: _, answer } => self.told(answer, Err(stopping.clone())),
+            Control::ReadScope { agent: _, units: _, answer } => self.told(answer, Err(stopping.clone())),
+            Control::UnitCounts { agent: _, answer } => self.told(answer, Err(stopping.clone())),
             Control::Granted { agent: _, answer } => self.told(answer, Err(stopping.clone())),
             Control::Kinds { answer } => self.told(answer, Err(stopping.clone())),
+            Control::UniqueUnit { kind: _, attribute: _, value: _, answer } => self.told(answer, Err(stopping.clone())),
             #[cfg(feature = "hand-clock")]
             Control::Minute { answer } => self.told(answer, Err(stopping.clone())),
             Control::Blocking { carried: _, tx: _, time: _, answer } => self.told(answer, Err(stopping.clone())),
@@ -29,6 +30,7 @@ impl Applying {
             Control::Erase { agent: _, erasure: _, answer } => self.told(answer, Err(stopping.clone())),
             Control::EraseAgain { transaction: _, answer } => self.told(answer, Err(stopping.clone())),
             Control::Reveal { role: _, unit: _, rows: _, answer } => self.told(answer, Err(stopping.clone())),
+            Control::Effect { act: _, answer } => self.told(answer, Err(stopping.clone())),
         }
     }
 

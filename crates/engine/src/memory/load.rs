@@ -1,7 +1,9 @@
 //! Reads the wall's memory from the database.
 
+use super::census::Census;
 use super::staged::Staging;
 use super::whole::Memory;
+use crate::origins::OriginRows;
 use crate::refusal::Refusal;
 use crate::sealing::held::HeldUnit;
 use crate::store::{Prepared, Work};
@@ -76,11 +78,13 @@ impl Memory {
         let owners = Self::owned(&acts.by_tx, &begun, &node_rows, failing)?;
         let refusals = acts.refusals;
         let agents = acts.by_tx;
-        let (key_rows, key_ends) = work.origin_rows().await?;
+        let OriginRows { begun: key_rows, ended: key_ends } = work.origin_rows().await?;
         let declared = work.declared().await?;
-        let kinds = Self::kinds_of(work).await?;
+        let kinds = Self::kinds_of(work, &acts.applied, &actions).await?;
         let mut memory = Self {
+            wall,
             roster: Roster::from_latest(wall, &rows)?,
+            census: Census::none(),
             grants: held_grants.into_iter().map(|row| (row.node(), row)).collect(),
             wall_root,
             starts: BTreeMap::new(),
@@ -116,6 +120,7 @@ impl Memory {
         for header in node_headers.into_values() {
             memory.keep_header(header);
         }
+        memory.count_again()?;
         Ok(memory)
     }
 }

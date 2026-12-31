@@ -43,6 +43,6 @@ impl TryFrom<Founding> for Command {
         for fact in declarations {
             content.declarations.push(Declare::Fact(fact));
         }
-        Ok(Self { origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: Vec::new(), content })
+        Ok(Self { origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: Vec::new(), content, stored: None })
     }
 }

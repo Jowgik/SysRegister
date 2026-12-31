@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u32::saturating_div
+pub fn f(x: u32, y: u32) {
+    let _value = x.saturating_div(y);
+}

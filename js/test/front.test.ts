@@ -543,6 +543,19 @@ test("an answer that is not the contract's is a wire error naming the field, nev
   assert.ok(unlisted instanceof WireError && unlisted.message.includes("none the front names"), String(unlisted));
 });
 
+test("a gateway redirect or error answer is a transport error carrying its HTTP status", async () => {
+  for (const status of [301, 502, 503, 504]) {
+    const page = await answeredWith(status, "<html>gateway</html>", (f) => f.contract());
+    assert.ok(page instanceof SregTransportError && page.status === status && page.message.includes("HTTP " + status), `${status}: ${String(page)}`);
+  }
+  const empty = await answeredWith(301, "", (f) => f.contract());
+  assert.ok(empty instanceof SregTransportError && empty.status === 301, String(empty));
+  const gatewayJson = await answeredWith(502, JSON.stringify({ error: "bad gateway" }), (f) => f.contract());
+  assert.ok(gatewayJson instanceof SregTransportError && gatewayJson.status === 502, String(gatewayJson));
+  const html = await answeredWith(500, "<html>server error</html>", (f) => f.contract());
+  assert.ok(html instanceof SregTransportError && html.status === 500, String(html));
+});
+
 test("the SDK's proofs are the jowgik command's byte for byte: a read, an outcome, a second factor and a platform request", async () => {
   const f = front();
   const { wall, path } = await foundWall(f, "sandbox", "parity");
@@ -741,6 +754,8 @@ class Watched extends Fields {
 test("the answers follow the contract: each read route's answer, written from the front's own schema, is read by the SDK field for field", async () => {
   const contract = await front().contract();
   const readers = new Map<string, (fields: Fields, schema: Json) => object>([
+    ["POST /v1/walls/{wall}/founding", (fields, schema) => readAnswer(fields, schema)],
+    ["POST /v1/products/{product}/walls/{wall}/acts", (fields, schema) => readAnswer(fields, schema)],
     ["POST /v1/products/{product}/walls/{wall}/deploy", (fields, schema) => readAnswer(fields, schema)],
     ["POST /v1/products/{product}/walls/{wall}/acts/named", (fields, schema) => readAnswer(fields, schema)],
     ["POST /v1/products/{product}/walls/{wall}/units/{unit}/named", (fields, schema) => readAnswer(fields, schema)],

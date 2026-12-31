@@ -18,6 +18,10 @@ record = { path = "../record" }
 node = { path = "../node" }
 trigger = { path = "../trigger" }
 
+[dev-dependencies]
+# The one failure every test returns (tests/support/src/failure.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+
 [lints]
 workspace = true
 

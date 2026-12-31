@@ -13,7 +13,7 @@ use record::start::Start;
 use record::state::VersionRow;
 use record::value::HoldingRow;
 use record::value::{Holding, Holdings, Sides};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use transaction::Header;
 use transaction::path::Row;
 
@@ -28,16 +28,16 @@ impl Rows {
         headers: &[Header<crate::cause::Cause, Read>],
         starts: &[Start<Read>],
         versions: &[VersionRow<Read>],
-        paths: &HashMap<Uuid, Vec<Row<Read>>>,
-        stored: &HashMap<(Uuid, Uuid), Vec<HoldingRow<Read>>>,
+        paths: &BTreeMap<Uuid, Vec<Row<'_, Read>>>,
+        stored: &BTreeMap<(Uuid, Uuid), Vec<HoldingRow<Read>>>,
     ) -> Result<Derived, Refusal> {
         let sides: BTreeMap<Uuid, Sides> = starts.iter().map(|start| (start.unit(), start.sides())).collect();
         let mut ordered: Vec<&VersionRow<Read>> = versions.iter().collect();
         VersionRow::<Read>::in_sealed_order(&mut ordered);
         let mut running: BTreeMap<(Uuid, Uuid), Holding> = BTreeMap::new();
         // Every transaction is seeded: one that made no version of a unit had no holding before it.
-        let mut before: HashMap<Uuid, BTreeMap<(Uuid, Uuid), Holding>> = headers.iter().map(|header| (header.id(), BTreeMap::new())).collect();
-        let mut refused = HashMap::new();
+        let mut before: BTreeMap<Uuid, BTreeMap<(Uuid, Uuid), Holding>> = headers.iter().map(|header| (header.id(), BTreeMap::new())).collect();
+        let mut refused = BTreeMap::new();
         for row in ordered {
             let own: Vec<((Uuid, Uuid), Holding)> =
                 running.range((row.unit(), Uuid::nil())..=(row.unit(), Uuid::max())).map(|(key, held)| (*key, held.clone())).collect();
@@ -68,7 +68,7 @@ impl Rows {
             match made {
                 Ok(whole) => {
                     for (unit, rows) in whole.by_unit() {
-                        derived.add((tx, unit), rows.iter().map(|row| row.kept()));
+                        derived.add((tx, unit), rows.iter().map(HoldingRow::kept));
                     }
                 }
                 Err(refusal) => {

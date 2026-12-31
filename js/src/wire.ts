@@ -1,7 +1,8 @@
-// The wire form of every request (crates/front/src/wire.rs, route.rs): each route's method and path, each body built from one
-// declaration, and the hashes a read, a second factor and a platform request sign. The routes are made from docs/contract.json
-// (`routes`, ./routes.ts); the client builds every path from them, and the contract test reads the front's `GET /v1/contract` against them.
+// The wire form of every request (crates/front/src/wire.rs, route.rs): each route's method and path, and the hashes a read, a second
+// factor and a platform request sign. The routes and the bodies' types are made from docs/contract.json (`routes`, ./routes.ts;
+// ./bodies.ts); the client builds every path from them, and the contract test reads the front's `GET /v1/contract` against them.
 
+import type { ProofBody } from "./bodies.js";
 import { Received } from "./claim.js";
 import { Id } from "./id.js";
 import { Domain, field, leaf } from "./leaf.js";
@@ -10,7 +11,7 @@ import { routes } from "./routes.js";
 import { READ_TAG } from "./tags.js";
 
 /** The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it. */
-export const CONTRACT_VERSION = 28;
+export const CONTRACT_VERSION = 33;
 
 /** The product's `GET /v1/contract` answers a version other than the one this SDK is written against (`CONTRACT_VERSION`). */
 export class ContractVersionMismatch extends Error {
@@ -68,9 +69,6 @@ export function productHeader(target: string): { readonly [name: string]: string
   return segments[1] === "v1" && segments[2] === "products" && product !== undefined ? { [PRODUCT_HEADER]: product } : {};
 }
 
-/** The environment a wall belongs to (ADR 0005 section 3): its name on the wire is its case's name in lower case. */
-export type Environment = "sandbox" | "live";
-
 /** What a signed read asks, each by its own number in the read's hash (`Asked`). */
 export enum Asked {
   Facts = 1,
@@ -89,6 +87,21 @@ export enum Asked {
   ReadinessRuns = 18,
   Exports = 19,
   Verify = 20,
+  Telemetry = 21,
+  UnitCounts = 22,
+  UnitNodes = 24,
+  Grants = 25,
+  KindVersions = 26,
+  Statement = 27,
+  AsOf = 28,
+  Dated = 29,
+  AgentKeys = 34,
+  TokenKeys = 35,
+  Graph = 36,
+  EffectReserve = 37,
+  EffectConfirm = 38,
+  EffectRelease = 39,
+  EffectReconcile = 40,
 }
 
 /** The one query of the read of a kind's units: the kind's name (crates/front/src/route.rs `KIND`). */
@@ -122,16 +135,52 @@ export function requestHash(method: string, target: string, body: Uint8Array): U
   return leaf(Domain.Command, [field.text(PLATFORM_TAG), field.text(method), field.text(target), field.bytes(body)]);
 }
 
-/** The routes of a wall's operations (contract 16) and what each asks in its proof's hash: the one pairing, as the front pairs each route with its `Asked` (crates/serve/src/lib.rs `Parsed::read`, each route's `ops::signed_received`). */
+/** The name of a route of the front, as `routes` is made from docs/contract.json. */
+type RouteName = keyof typeof routes;
+
+/** The routes under `/v1/platform`, told by their generated path: none is a wall's operation. */
+type PlatformRoute = { [name in RouteName]: (typeof routes)[name]["path"] extends `/v1/platform${string}` ? name : never }[RouteName];
+
+/** Holds each name to a route outside the platform's, so a name the contract no longer has does not compile. */
+type OffPlatform<name extends Exclude<RouteName, PlatformRoute>> = name;
+
+/** The other routes whose request is not signed by `operationHash`: each has its own hash, a proof in its body, or no proof. */
+type NotOperation = OffPlatform<
+  | "contract" | "organizations" | "creation" | "acts" | "reads" | "outcome" | "replay" | "deploy" | "namedAct" | "namedUnit"
+  | "nodeMembers" | "unitsOf" | "unitVersions" | "kinds" | "heads" | "kindDeclaring" | "place" | "usage" | "signIn"
+>;
+
+/** The routes of a wall's operations (contract 16) and what each asks in its proof's hash: the one pairing, as the front pairs each route with its `Asked` (crates/serve/src/lib.rs `Parsed::read`, each route's `ops::signed_received`). Every generated route that is neither the platform's nor a `NotOperation` has to be here, so a new one does not compile until it is placed. */
 export const operationsAsked = {
   actsOf: Asked.Acts,
   webhooks: Asked.Webhooks,
   addWebhook: Asked.Webhooks,
+  enableWebhook: Asked.Webhooks,
+  addTokenKey: Asked.TokenKeys,
+  tokenKeys: Asked.TokenKeys,
+  tokenKeySettings: Asked.TokenKeys,
   readinessRuns: Asked.ReadinessRuns,
   addReadinessRun: Asked.ReadinessRuns,
   exports: Asked.Exports,
   verify: Asked.Verify,
-} as const satisfies { [name in keyof typeof routes]?: Asked };
+  reserveEffect: Asked.EffectReserve,
+  confirmEffect: Asked.EffectConfirm,
+  releaseEffect: Asked.EffectRelease,
+  reconcileEffect: Asked.EffectReconcile,
+  unitCounts: Asked.UnitCounts,
+  actCounts: Asked.Acts,
+  exportDump: Asked.Exports,
+  deploys: Asked.Acts,
+  telemetry: Asked.Telemetry,
+  agentKeys: Asked.AgentKeys,
+  unitNodes: Asked.UnitNodes,
+  grants: Asked.Grants,
+  kindVersions: Asked.KindVersions,
+  statement: Asked.Statement,
+  asOf: Asked.AsOf,
+  dated: Asked.Dated,
+  graph: Asked.Graph,
+} as const satisfies { [name in Exclude<RouteName, PlatformRoute | NotOperation>]: Asked };
 
 /** A route of a wall's operations, by its name in `routes`. */
 export type OperationsRoute = keyof typeof operationsAsked;
@@ -143,17 +192,7 @@ export function operationHash(name: OperationsRoute, wall: Id, target: string, b
   return leaf(Domain.Command, [field.text(READ_TAG), field.int(BigInt(operationsAsked[name])), field.id(wall), field.text(routes[name].method), field.text(target), field.bytes(body)]);
 }
 
-/** A read's or an act's proof on the wire: the claim's ids, the key, the signature and the claim's custom key when it names one (`ProofBody`). Its wall is the path's. */
-export interface ProofBody {
-  readonly id: string;
-  readonly origin: string;
-  readonly agent: string;
-  readonly action: string;
-  readonly key: string;
-  readonly signature: string;
-  readonly custom?: string;
-}
-
+/** The proof of `received` as a body or the proof header carries it, its fields in the one order the SDK sends them. */
 export function proofBody(received: Received): ProofBody {
   const base: ProofBody = {
     id: received.claim.id,
@@ -167,149 +206,4 @@ export function proofBody(received: Received): ProofBody {
     return { ...base, custom: received.claim.custom.text };
   }
   return base;
-}
-
-/** A wall's first key on the wire: its origin, id, agent and public bytes (`KeyBody`). */
-export interface KeyBody {
-  readonly origin: string;
-  readonly id: string;
-  readonly agent: string;
-  readonly public: string;
-}
-
-/** `POST /v1/walls`: the body that asks the engine to issue an organization. */
-export interface IssueBody {
-  readonly environment: Environment;
-}
-
-/** `POST /v1/walls/{wall}/founding`: the creation act, base64 of its stored bytes, with the organization's first key, and from contract 13 the environment the organization was issued in, so a front that restarted after the issue still takes it up. A body without it is contract 12's. */
-export interface CreationBody {
-  readonly command: string;
-  readonly key: KeyBody;
-  readonly environment?: Environment;
-}
-
-/** `POST /v1/walls/{wall}/acts`: a signed command, base64 of its stored bytes. */
-export interface ActBody {
-  readonly command: string;
-}
-
-/** `POST /v1/walls/{wall}/acts` in the developer's own form: the body's exact text, the hash its claim signs, and the proof (`BodyActBody`). */
-export interface BodyActBody {
-  readonly body: string;
-  readonly hash: string;
-  readonly proof: ProofBody;
-}
-
-/** The portal's word that a second factor was passed at `at` microseconds, for a live key's act. */
-export interface FactorBody {
-  readonly at: number;
-  readonly proof: ProofBody;
-}
-
-/** `POST /v1/walls/{wall}/acts` for a live key's act: the command and the portal's second factor. */
-export interface FactoredActBody extends ActBody {
-  readonly second_factor: FactorBody;
-}
-
-/** `POST /v1/walls/{wall}/reads`. */
-export interface ReadBody {
-  readonly unit: string;
-  readonly proof: ProofBody;
-}
-
-/** `POST /v1/platform/developer`. */
-export interface StartBody {
-  readonly account: string;
-  readonly organization: string;
-  readonly carried?: CarriedBody;
-}
-
-/** The ids a developer's start carries: both are sent, or the front refuses the body. */
-export interface CarriedBody {
-  readonly developer?: string;
-  readonly organization?: string;
-}
-
-/** An organization the engine issued and its creation, on the wire (the front's `WallBody`; its field is the front's `wall`). */
-export interface OrganizationBody {
-  readonly wall: string;
-  readonly command: string;
-  readonly key: KeyBody;
-}
-
-/** A wall a product or a member founds: a developer who sends no command and no key has the front found it with the product's keeper. */
-export interface WallBody {
-  readonly wall: string;
-  readonly command?: string;
-  readonly key?: KeyBody;
-}
-
-/** `POST /v1/platform/products`. */
-export interface ProductBody {
-  readonly developer: string;
-  readonly organization: string;
-  readonly name: string;
-  readonly project?: WallBody;
-  readonly product?: string;
-  readonly live?: WallBody;
-  readonly sandbox?: WallBody;
-  readonly second_factor?: FactorBody;
-}
-
-/** `POST /v1/platform/products/{product}/live`. */
-export interface LiveBody {
-  readonly developer: string;
-  readonly live: WallBody;
-  readonly second_factor?: FactorBody;
-}
-
-/** `POST /v1/platform/products/{product}/members`. */
-export interface MemberBody {
-  readonly developer: string;
-  readonly sandbox: WallBody;
-}
-
-/** `POST /v1/platform/products/{product}/keys`: a new secret key of the product's keyholder. */
-export interface NewKeyBody {
-  readonly developer: string;
-  readonly environment: "sandbox" | "production";
-  readonly second_factor?: FactorBody;
-}
-
-/** `POST /v1/walls/{wall}/webhooks` (crates/serve/src/ops.rs `WebhookBody`). */
-export interface WebhookBody {
-  readonly url: string;
-}
-
-/**
- * `POST /v1/walls/{wall}/readiness-runs` (crates/serve/src/ops.rs `ReadinessBody`): the kind version measured, from 1, and from
- * contract 19 `suiteExit`, the exit status of the product's own suite run against the sandbox, which readiness check 6 reads (0
- * passes). Left out, check 6 fails as not measured.
- */
-export interface ReadinessBody {
-  readonly version: number;
-  readonly suiteExit?: number;
-}
-
-/** `POST /v1/walls/{wall}/exports`: the front takes only the empty object (crates/serve/src/ops.rs `export_add`). */
-export type ExportBody = { readonly [name: string]: never };
-
-/** What `POST /v1/walls/{wall}/verify` checks: a record or an act (crates/serve/src/ops.rs `verify_add`). */
-export type VerifySubject = "record" | "act";
-
-/** `POST /v1/walls/{wall}/verify` (crates/serve/src/ops.rs `VerifyBody`). */
-export interface VerifyBody {
-  readonly kind: VerifySubject;
-  readonly id: string;
-}
-
-/** `POST /v1/platform/products/{product}/keys/{key}/end`: the developer ends one of the product's keys. */
-export interface EndKeyBody {
-  readonly developer: string;
-}
-
-/** `POST /v1/platform/products/{product}/delete` (contract 17, ADR 0011; crates/serve/src/keeper.rs `DeleteBody`): the developer who orders the delete, the owner of the product's organization. */
-export interface DeleteBody {
-  readonly developer: string;
 }

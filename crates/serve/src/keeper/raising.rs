@@ -27,11 +27,16 @@ impl Front {
                     Under::Project(project) => Founder::under(wall, project, self.declaring_of(project).await?)?,
                 };
                 let seat = Seat { wall, ids: KeyIds::new(id::issue(), id::issue(), founder.agent()) };
-                let (command, first) = keeper.founds(seat, founder)?;
-                Refusal::applied(&self.founded(wall, wire::Founding::made(command, first)).await?.0)?
+                let act = keeper.founds(&seat, founder)?;
+                Refusal::applied(&self.founded(wall, wire::Founding::made(act.command, act.first)).await?.outcome)?
             }
         };
-        self.begun(&self.opened(wall).await?, keeper, halves).await?;
+        let opened = self.opened(wall).await?;
+        self.begun(&opened, keeper, halves).await?;
+        // Every wall the keeper founds starts its platform administration agent in the same call, while the keeper's key stands
+        // (ADR 0017; founder, 2026-12-21: "then C"); a wall founded before it starts it when the front starts (`administrations_started`).
+        let administrator = self.administrator_held(keeper, &opened).await?;
+        let _seat = self.administered(&opened, keeper, &administrator).await?;
         Ok(founding)
     }
 }

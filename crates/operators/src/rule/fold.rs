@@ -15,4 +15,4 @@ pub enum Fold {
     Distinct,
 }
 
-base::numbered!(Fold, number, Refusal::FoldUnknown, Sum = 1, Minimum = 2, Maximum = 3, Distinct = 4);
+base::numbered!(Fold, number, Refusal::FoldUnknown | SentFoldUnknown, Sum = 1, Minimum = 2, Maximum = 3, Distinct = 4);

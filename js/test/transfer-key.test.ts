@@ -46,7 +46,12 @@ async function transferred(why?: Why): Promise<{ readonly file: KeyFile; readonl
   const file = await KeyFile.made();
   const project = issueId();
   const secret = SECRET_PREFIX + Buffer.concat([file.key.exportSecret(), idBytes(project), idBytes(file.origin), idBytes(file.id)]).toString("base64url");
-  const place = { key: file.id, name: keyNameOf("sandbox", file.id), environment: "sandbox", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall: issueId(), agent: issueId() } };
+  const place = { key: file.id, name: "dev service",
+    key_name: keyNameOf("sandbox", file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write", environment: "sandbox", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall: issueId(), agent: issueId() } };
   const commands: Buffer[] = [];
   const original = globalThis.fetch;
   globalThis.fetch = (async (_url: string, init?: RequestInit) => {
@@ -55,7 +60,7 @@ async function transferred(why?: Why): Promise<{ readonly file: KeyFile; readonl
     }
     const sent = JSON.parse(String(init.body)) as { readonly command: string };
     commands.push(Buffer.from(fromBase64(sent.command)));
-    return new Response(JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1 }), { status: 200 });
+    return new Response(JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1, units: [], started: [] }), { status: 200 });
   }) as typeof fetch;
   try {
     const moves = [{ currency: "KRW", amount: 1000, from: issueId(), to: issueId() }];

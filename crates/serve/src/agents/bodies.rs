@@ -7,6 +7,11 @@ wire_types! {
     /// One key that signs as the agent, as the wall's rows hold it: no secret is in it.
     AgentKeyAnswer {
         key: String => Kind::Id,
+        name: Option<String> => Kind::OptionalText("the key's actor name; null for a key begun before keys carried metadata"),
+        reason: Option<String> => Kind::OptionalText("why the key was made; null for a key begun before keys carried metadata"),
+        developer: Option<String> => Kind::OptionalId("the developer who ordered the key; null for a key begun before keys carried metadata"),
+        tag: Option<String> => Kind::OptionalText("the key's actor tag; null for a key begun before keys carried metadata"),
+        role: Option<String> => Kind::OptionalText("the key's role; null for a key begun before keys carried metadata"),
         began: i64 => Kind::Integer("microseconds since 1970 at which the key began"),
         #[serde(skip_serializing_if = "Option::is_none")]
         ended: Option<i64> => Kind::OptionalInteger("microseconds since 1970 at which the key ended, left out while it stands"),

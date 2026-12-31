@@ -1,17 +1,18 @@
 //! Replay in commit order on a second database (core-rules.md bar 2): the same commands, at the recorded times, give the same
 //! outcomes and the same rows; the same commands with two of them swapped must differ, or the check cannot see order.
 
-use crate::common::{self, Image, shown};
+use crate::common::{self, Image};
 use crate::scene::Scene;
 use engine::command::Command;
 use engine::outcome::Outcome;
 use engine::writer::Clock;
+use support::failure::Failure;
 
 /// What a run of `list` on a scene's wall left: its outcomes (the founding act first) and every row it reads back.
-pub(crate) async fn first_run(scene: &Scene, list: &[Command]) -> Result<(Vec<Outcome>, Image, Vec<String>), String> {
+pub(crate) async fn first_run(scene: &Scene, list: &[Command]) -> Result<(Vec<Outcome>, Image, Vec<String>), Failure> {
     let mut outcomes = vec![scene.world.founded()?];
     for command in list {
-        outcomes.push(scene.writer.apply(command.clone()).await.map_err(shown)?);
+        outcomes.push(scene.writer.apply(command.clone()).await?);
     }
     let image = common::image(&scene.lane.walls, &scene.writer).await?;
     Ok((outcomes, image, scene.fact_rows(&scene.writer).await?))
@@ -19,7 +20,7 @@ pub(crate) async fn first_run(scene: &Scene, list: &[Command]) -> Result<(Vec<Ou
 
 /// The scene's wall run on `list`, then replayed on a second database in the same order: 0 differences in outcomes and rows.
 /// Returns how many commands ran and how many applied.
-pub(crate) async fn same_in_order(scene: &Scene, list: &[Command]) -> Result<(usize, usize), String> {
+pub(crate) async fn same_in_order(scene: &Scene, list: &[Command]) -> Result<(usize, usize), Failure> {
     let (outcomes, image, facts) = first_run(scene, list).await?;
     let applied = outcomes.iter().filter(|outcome| matches!(outcome, Outcome::Applied(_))).count();
     let by = common::recorded(&scene.lane.walls, &scene.writer).await?;
@@ -27,11 +28,12 @@ pub(crate) async fn same_in_order(scene: &Scene, list: &[Command]) -> Result<(us
     let again = second.refound(&scene.world, &by, Clock::Replay(outcomes.clone())).await?;
     let mut replayed = vec![scene.world.founded()?];
     for command in list {
-        replayed.push(again.apply(command.clone()).await.map_err(shown)?);
+        replayed.push(again.apply(command.clone()).await?);
     }
     if outcomes != replayed {
-        return Err(String::from("the replay answered some act differently"));
+        return Err(Failure::unequal("the outcomes of the replay", &outcomes, &replayed));
     }
     let rows = (common::image(&second.walls, &again).await?, scene.fact_rows(&again).await?);
-    if (image, facts) == rows { Ok((outcomes.len(), applied)) } else { Err(String::from("the replay holds other rows than the first run")) }
+    let first = (image, facts);
+    if first == rows { Ok((outcomes.len(), applied)) } else { Err(Failure::unequal("the rows of the replay", &first, &rows)) }
 }

@@ -1,6 +1,7 @@
 //! Is a sealed act's carried version read back.
 
 use crate::kind_rules::carried::act::Act;
+use crate::kind_rules::carried::source::Restores;
 use crate::kind_rules::row::Declaration;
 use base::mark::Read;
 
@@ -10,9 +11,16 @@ use base::mark::Read;
 pub struct Restored {
     pub(super) act: Act,
     pub(super) row: Declaration<Read>,
+    pub(super) restores: Restores,
 }
 
 impl Restored {
+    /// The earlier version the carried one restores.
+    #[must_use]
+    pub const fn restores(&self) -> &Restores {
+        &self.restores
+    }
+
     /// Which act carried the version.
     #[must_use]
     pub fn act(&self) -> Act {

@@ -3,6 +3,7 @@
 use super::invitation::Invitation;
 use super::invited_bodies::InvitedAnswer;
 use super::invited_held::InvitedHeld;
+use super::signup::Carrying;
 use super::stated::Stated;
 use super::text::text;
 use crate::{Front, Reply};
@@ -67,8 +68,9 @@ impl Front {
     /// refusals of reading the platform wall.
     async fn held_of_invited(&self, developer: Uuid, members: Uuid, account: &FactValue) -> Result<InvitedHeld, Refusal> {
         let facts = self.platform_facts(developer).await?;
-        if !Self::held_as(&facts, ACCOUNT, account)? {
-            return Ok(InvitedHeld::Nothing);
+        match Self::held_as(&facts, ACCOUNT, account)? {
+            Carrying::Free => return Ok(InvitedHeld::Nothing),
+            Carrying::Held => {}
         }
         if facts.get(&STATE) != Some(&State::Developer.value()?) {
             return Err(Refusal::CarriedIdsTaken);

@@ -19,16 +19,16 @@ impl Front {
     /// that transaction stated of the unit, read from the unit's start row, its version rows and its fact rows.
     pub(crate) async fn unit_versions(&self, wall: Uuid, read: SignedRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let scope = self.proven(&opened, read.received()).await?.scope(vec![read.target()]).await?;
+        let scope = self.proven(&opened, read.received(), &action::operation::Operation::Read).await?.scope(vec![read.target()]).await?;
         let walls = self.walls(&opened.environment);
         let started = Read::<Start<Marked>>::of()?.equals(store::record::start::StartColumn::Unit, Cell::Id(read.target()));
         let starts: Vec<Start<Marked>> = walls.select(&opened.writer, &started).await?;
         let start = starts.first().ok_or(Refusal::UnitUnknown)?;
         let made = Read::<VersionRow<Marked>>::of()?.equals(store::record::state::VersionColumn::Unit, Cell::Id(read.target()));
         let versions: Vec<VersionRow<Marked>> = walls.select(&opened.writer, &made).await?;
-        let stated = Read::<FactRow<Marked>>::of()?.equals(store::record::fact::FactColumn::Unit, Cell::Id(read.target()));
+        let of_unit = Read::<FactRow<Marked>>::of()?.equals(store::record::fact::FactColumn::Unit, Cell::Id(read.target()));
         // The facts the agent's read grant does not cover are not returned: each version keeps only the covered ones.
-        let facts: Vec<FactRow<Marked>> = walls.select(&opened.writer, &stated).await?.into_iter().filter(|row| scope.reads(row.attribute(), read.target())).collect();
+        let facts: Vec<FactRow<Marked>> = walls.select(&opened.writer, &of_unit).await?.into_iter().filter(|row| scope.reads(row.attribute(), read.target())).collect();
         let labels = self.labels(&opened).await?;
         // The service role, the developer's secret key, is shown each sensitive value opened; every other reader the sealed bytes.
         let revealed = match walls.reader(&opened.writer, read.received(), crate::now_micros()?).await? {

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -13,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import sysregister
 from sysregister.claim import Claim, NoCustomKey, message
 from sysregister.errors import WireError
-from sysregister.fields import Fields
+from sysregister.fields import Fields, Json
 from sysregister.fact import AmountValue, TextValue
 from sysregister.history import (
     BlockEntry,
@@ -54,7 +55,12 @@ PUBLIC = SecretKey.parse(SECRET_TEXT).key.public_bytes
 def place_answer() -> dict[str, object]:
     return {
         "key": KEY,
-        "name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+        "name": "dev service",
+        "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+        "reason": "a test key",
+        "developer": issue_id(),
+        "tag": "service",
+        "role": "read-write",
         "environment": "sandbox",
         "origin": ORIGIN,
         "project": {"wall": WALL, "agent": PROJECT_AGENT},
@@ -74,7 +80,7 @@ def proof_holds(proof: dict[str, str], wall: Id, payload: bytes, agent: Id) -> N
     Ed25519PublicKey.from_public_bytes(PUBLIC).verify(from_base64(proof["signature"]), message(claim, KEY))
 
 
-def connect(handler) -> sysregister.Sreg:
+def connect(handler: Callable[[httpx.Request], httpx.Response]) -> sysregister.Sreg:
     return sysregister.sreg(url="http://front.test", secret_key=SECRET_TEXT, client=httpx.Client(transport=httpx.MockTransport(handler)))
 
 
@@ -89,7 +95,7 @@ def test_a_numbered_read_hash_is_the_leaf_of_the_read_tag_what_it_asks_the_wall_
 def test_the_sreg_history_calls_sign_the_read_hash_of_each_route_and_read_the_answer() -> None:
     transaction, trigger, action, unit, attribute, node, kind = issue_id(), issue_id(), issue_id(), issue_id(), issue_id(), issue_id(), "Note"
     sibling = bytes([5]) * 32
-    outcome_answer = {
+    outcome_answer: dict[str, Json] = {
         "transaction": transaction,
         "outcome": "applied",
         "code": None,
@@ -97,7 +103,11 @@ def test_the_sreg_history_calls_sign_the_read_hash_of_each_route_and_read_the_an
         "time": 1_700_000_000_000_000,
         "trigger": trigger,
         "agent": ENV_AGENT,
+        "key_name": None,
+        "tag": None,
+        "role": None,
         "action": action,
+        "changed": [], "facts": [], "grants": [], "kind": "Transaction", "kindVersion": 1, "leaf": to_base64(bytes(32)), "level": None, "memberships": [], "moved": [], "narrowed": False, "operation": None, "operations": [],
     }
     replay_answer = {"wall": ENV_WALL, "acts": 3, "findings": [{"act": action, "sequence": 2, "difference": {"case": "no_act"}}]}
     head_answer = {"wall": ENV_WALL, "number": 5, "head": to_base64(bytes([1]) * 32), "signature": to_base64(bytes([2]) * 64)}
@@ -183,7 +193,7 @@ def test_the_sreg_history_calls_sign_the_read_hash_of_each_route_and_read_the_an
         ("GET", f"/v1/walls/{ENV_WALL}/units/{unit}/versions"),
         ("GET", f"/v1/walls/{ENV_WALL}/kinds/{kind}/declaring"),
     ]
-    assert outcome == TransactionOutcome(transaction, "applied", None, "starts a Note", 1_700_000_000_000_000, trigger, ENV_AGENT, action)
+    assert outcome == TransactionOutcome(transaction, "applied", None, "starts a Note", 1_700_000_000_000_000, trigger, ENV_AGENT, action, block=None, call=None, changed=(), facts=(), grant=None, grants=(), kind="Transaction", kind_version=1, leaf=bytes(32), level=None, memberships=(), moved=(), narrowed=False, next=None, operation=None, operations=(), says=None, key=None, key_name=None, tag=None, role=None)
     assert replay == Replay(ENV_WALL, 3, (Finding(action, 2, {"case": "no_act"}),))
     assert head == SignedHead(ENV_WALL, 5, bytes([1]) * 32, bytes([2]) * 64)
     assert versions == UnitVersions(
@@ -259,7 +269,7 @@ def test_a_declaring_answer_with_a_previous_head_reads_it_and_refuses_a_short_si
     def hashed(byte: int) -> str:
         return to_base64(bytes([byte]) * 32)
 
-    answer = {
+    answer: dict[str, Json] = {
         "wall": wall,
         "kind": "Agent",
         "version": 1,
@@ -272,6 +282,6 @@ def test_a_declaring_answer_with_a_previous_head_reads_it_and_refuses_a_short_si
     }
     read = kind_declaring_of(Fields("a declaring", answer))
     assert read.block.previous == bytes([9]) * 32
-    short = {**answer, "proof": {"index": 0, "size": 1, "path": [to_base64(bytes([5]) * 31)]}}
+    short: dict[str, Json] = {**answer, "proof": {"index": 0, "size": 1, "path": [to_base64(bytes([5]) * 31)]}}
     with pytest.raises(WireError, match="a sibling of path is 31 bytes, not 32"):
         kind_declaring_of(Fields("a declaring", short))

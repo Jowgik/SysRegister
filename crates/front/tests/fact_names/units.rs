@@ -3,16 +3,17 @@
 //! started under version 1 of its kind, the wall moved to version 2 by a second deploy, then the units list and the by-name read show the
 //! unit on version 2 while the versions read keeps the unit's start under version 1.
 
-use crate::harness::{Deployer, Server, Wall};
+use crate::harness::{Deployer, Server, KeyedWall};
 use action::operation::Operation;
 use base::id::Uuid;
 use contract::names::Names;
 use contract::wire::Environment;
 use serde_json::{Value, json};
+use support::failure::Failure;
 
 /// The definitions file of the note kind: a status and a title, and from version 2 an optional pin.
 fn notes(pinned: bool) -> String {
-    let text = |only: &Value| json!({"type": "text", "shortest": 1, "longest": 40, "format": ["letter", "space"], "choices": only});
+    let text = |only: &Value| json!({"type": "text", "shortest": 1_i64, "longest": 40_i64, "format": ["letter", "space"], "choices": only});
     let mut facts = vec![
         json!({"name": "status", "sensitive": false, "required": true, "limits": text(&json!({"only": ["draft", "published"]}))}),
         json!({"name": "title", "sensitive": false, "required": true, "limits": text(&json!("any"))}),
@@ -24,10 +25,10 @@ fn notes(pinned: bool) -> String {
 }
 
 /// A body that starts one note of version 1, stating its status and title by attribute.
-fn start(project: Uuid) -> Result<Value, String> {
+fn start(project: Uuid) -> Result<Value, Failure> {
     let names = Names::of(project);
-    let text = |name: &str, words: &str| -> Result<Value, String> {
-        let attribute = names.attribute(name).map_err(|refused| format!("{refused:?}"))?;
+    let text = |name: &str, words: &str| -> Result<Value, Failure> {
+        let attribute = names.attribute(name)?;
         Ok(json!({"attribute": attribute.to_string(), "value": {"type": "text", "value": words}, "stance": "assert"}))
     };
     Ok(json!({
@@ -60,35 +61,37 @@ fn listed_version(list: &Value, unit: Uuid) -> Option<i64> {
 /// A note started under version 1 and a wall moved to version 2: the list and the by-name read answer version 2, and the versions read
 /// keeps the unit's start under version 1.
 #[test]
-fn correct_a_unit_reads_on_the_version_its_wall_holds_and_its_start_keeps_its_own() -> Result<(), String> {
+fn correct_a_unit_reads_on_the_version_its_wall_holds_and_its_start_keeps_its_own() -> Result<(), Failure> {
     let server = Server::start()?;
-    let project = Wall::found(&server, Environment::Live)?;
-    let sandbox = Wall::found_under(&server, Environment::Sandbox, &project)?;
+    let project = KeyedWall::found(&server, &Environment::Live)?;
+    let sandbox = KeyedWall::found_under(&server, &Environment::Sandbox, &project)?;
     let deployer = Deployer { server: &server, project: &project, wall: &sandbox };
-    if !deployer.run(&notes(false))?.last().is_some_and(serve::deploy::DeployAnswer::done) {
-        return Err(String::from("the first deploy did not finish"));
+    let first = deployer.run(&notes(false))?;
+    if !first.last().is_some_and(serve::deploy::DeployAnswer::done) {
+        return Err(Failure::missing("end of the first deploy", &first));
     }
-    let made = sandbox.act_body(&server, &start(project.wall)?, Operation::Start)?;
+    let made = sandbox.act_body(&server, &start(project.wall)?, &Operation::Start)?;
     let _applied = made.applied("the note started under version 1")?;
-    let unit = *made.units()?.first().ok_or_else(|| format!("want one unit, got {made:?}"))?;
+    let unit = *made.units()?.first().ok_or_else(|| Failure::missing("one unit", &made))?;
     let before = sandbox.listed(&server, "Note")?;
     if listed_version(&before.body, unit) != Some(1) {
-        return Err(format!("want the unit listed on version 1 before the move, got {before:?}"));
+        return Err(Failure::unequal("the listed version before the move", &1, &before));
     }
-    if !deployer.run(&notes(true))?.last().is_some_and(serve::deploy::DeployAnswer::done) {
-        return Err(String::from("the second deploy did not finish"));
+    let second = deployer.run(&notes(true))?;
+    if !second.last().is_some_and(serve::deploy::DeployAnswer::done) {
+        return Err(Failure::missing("end of the second deploy", &second));
     }
     let after = sandbox.listed(&server, "Note")?;
     if listed_version(&after.body, unit) != Some(2) {
-        return Err(format!("want the unit listed on version 2 after the move, got {after:?}"));
+        return Err(Failure::unequal("the listed version after the move", &2, &after));
     }
     let read = sandbox.named(&server, project.wall, unit, &["status"])?;
     if read.body.get("kind_version").and_then(Value::as_i64) != Some(2) {
-        return Err(format!("want the by-name read on version 2 after the move, got {read:?}"));
+        return Err(Failure::unequal("the version of the by-name read after the move", &2, &read));
     }
     let versions = sandbox.versions(&server, unit)?;
     if versions.body.get("kind_version").and_then(Value::as_i64) != Some(1) {
-        return Err(format!("want the versions read to keep the unit's start under version 1, got {versions:?}"));
+        return Err(Failure::unequal("the version the versions read keeps for the start", &1, &versions));
     }
     Ok(())
 }

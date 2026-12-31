@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u8::overflowing_add
+pub fn f(x: u8, y: u8) {
+    let _value = x.overflowing_add(y);
+}

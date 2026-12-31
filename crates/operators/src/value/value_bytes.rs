@@ -26,8 +26,8 @@ impl Part for Value {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
-        match ValueCase::from_number(take.number()?)? {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
+        match ValueCase::taken::<T>(take.number()?)? {
             ValueCase::Fact => Ok(Self::fact(FactValue::take(take)?)),
             ValueCase::Id => Self::id(take.id()?),
             ValueCase::TimeSpan => Ok(Self::time_span(TimeSpan::new(take.number()?, take.number()?)?)),

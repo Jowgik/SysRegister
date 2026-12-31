@@ -2,8 +2,7 @@
 
 use std::io::{Error, ErrorKind};
 
-/// Microseconds in one UTC day: Unix time counts no leap second, so every UTC day starts at a multiple of it.
-pub const MICROS_PER_DAY: i64 = 86_400_000_000;
+pub use base::time::MICROS_PER_DAY;
 
 /// The UTC days of `[start_micros, end_micros)`, each `[start, end)`: the first starts at `start_micros`, each later one at a UTC
 /// midnight, and the last ends at `end_micros`. An empty period has no day.

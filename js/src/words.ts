@@ -1,11 +1,9 @@
-// The closed sets of words more than one module reads or numbers, each once: the operation each grant word names, and the environment a
-// developer names. The definitions file's own words are definition_words.ts, made from the engine's types. Internal: index.ts does not
-// export it; a module that publishes a set names it from here.
+// The closed sets of words more than one module reads or numbers, each once: the operation each grant word names. The definitions file's own
+// words are definition_words.ts, made from the engine's types. Internal: index.ts does not export it; a module that publishes a set names it
+// from here.
 
 import type { BodyGrant } from "./body.js";
 import { Operation } from "./command.js";
-import type { Target } from "./developer.js";
-import { WireError } from "./json.js";
 
 /**
  * How a fact is held unique, as the file writes it. Written here by hand: the engine closes these words by a match on text
@@ -44,12 +42,4 @@ export function operationGranted(grant: BodyGrant): Operation {
     case "end_key":
       return Operation.EndKey;
   }
-}
-
-/** The environment an answer names, or that it names neither. */
-export function targetOf(text: string, where: string): Target {
-  if (text === "sandbox" || text === "production") {
-    return text;
-  }
-  throw new WireError(where, `environment ${JSON.stringify(text)} is neither sandbox nor production`);
 }

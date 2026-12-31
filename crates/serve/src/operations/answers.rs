@@ -1,8 +1,14 @@
 //! What the operations route answers on the wire.
 
+use base::limits::OPERATIONS_AGENTS;
 use contract::acts::CodeCountAnswer;
 use contract::wire::Kind;
 use contract::wire_types;
+use std::sync::LazyLock;
+
+/// What `agentsBeyond` counts.
+static AGENTS_BEYOND: LazyLock<String> =
+    LazyLock::new(|| format!("how many more agents acted than the {OPERATIONS_AGENTS} listed, which are those with the most acts; their acts are in the totals"));
 
 wire_types! {
     /// One agent's acts in an environment over the window.
@@ -22,7 +28,7 @@ wire_types! {
         refused: i64 => Kind::Integer("how many acts were refused; 0 for a wall that was not read"),
         codes: Vec<CodeCountAnswer> => Kind::List(CodeCountAnswer::schema),
         agents: Vec<AgentOperationsAnswer> => Kind::List(AgentOperationsAnswer::schema),
-        agents_beyond as "agentsBeyond": i64 => Kind::Integer("how many more agents acted than the 100 listed, which are those with the most acts; their acts are in the totals"),
+        agents_beyond as "agentsBeyond": i64 => Kind::Integer(&AGENTS_BEYOND),
     }
 
     /// The acts of one product over the window, summed over its environments on the page.

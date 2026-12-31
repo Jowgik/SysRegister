@@ -12,7 +12,8 @@ use tokio::net::TcpStream;
 /// `Untaken` past the deadline; `Socket` with the write's failure.
 pub async fn turned_away(stream: TcpStream, limits: Limits) -> Result<(), Unserved> {
     let written = async {
-        let mut rest = busy();
+        let answer = busy();
+        let mut rest = answer.as_bytes();
         while !rest.is_empty() {
             stream.writable().await?;
             match stream.try_write(rest) {

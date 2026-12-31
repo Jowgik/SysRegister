@@ -4,7 +4,7 @@
 //! writer refuses a fact its kind does not describe with `AttributeNotInKind`, and the strict door of a carried version refuses a kind that names
 //! an attribute the wall does not declare with JG056. Each check is named `<bar>_...` for the bar of docs/design/core-rules.md it holds.
 //! Bar 12 (compatibility) is N/A before a first release; bar 13 (mutant) and the privacy bar are out by the founder's word. No assert
-//! macro (clippy.toml): each check returns `Result<(), String>`.
+//! macro (clippy.toml): each check returns `Result<(), Failure>`.
 
 mod bars;
 mod common;

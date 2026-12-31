@@ -8,7 +8,9 @@
 //! columns of their own. It writes no transaction, no trigger, no action and no node.
 //!
 //! A repeat row is sealed by a block of its own, in its batch, under the batch's root (design.md section 6, step 9): the block
-//! names the repeat's trigger where an act's block names its transaction (`sealing::Sealed`).
+//! names the repeat's trigger where an act's block names its transaction (`sealing::Sealed`). Each repeat is a recorded attempt
+//! in the one refusal owner (`memory::Refusals`) whose history keeps its count, first and last time and actor, never a refusal
+//! act of its own and never a second attempt table.
 
 use store::stored::{Lends, Reads};
 use base::mark::{Lent, Read};
@@ -98,7 +100,7 @@ impl RepeatRow {
             trigger,
             time,
             first,
-            command: command.encode_sealed(wall, wrap, marks)?,
+            command: command.encode_sealed(wrap, marks)?,
             mark: PhantomData,
         })
     }
@@ -189,7 +191,7 @@ impl<M> Stored for RepeatRow<M> {
                 .from(RepeatColumn::Table, (RepeatColumn::Wall, RepeatColumn::First))
                 .to(TransactionColumn::Table, (TransactionColumn::Wall, TransactionColumn::Id)),
         );
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<RepeatColumn> {
@@ -236,44 +238,38 @@ mod tests {
     use base::fact::FactValue;
     use base::id::issue;
     use std::collections::BTreeSet;
+    use support::failure::{Failure, same};
     use trigger::claim::{Custom, Received};
 
     /// A command of `wall` whose trigger states `attribute` as `secret name`, under a received trigger (no key signs it here).
-    fn command(wall: Uuid, attribute: Uuid) -> Result<Command, String> {
-        let received = Received::restored(wall, move |_named| wall, [0_u8; 32], Custom::claimed(issue()), issue(), &[0_u8; 64]).map_err(|refused| format!("{refused:?}"))?;
-        let value = FactValue::text("secret name").map_err(|refused| format!("{refused:?}"))?;
-        let command = Command::new(received, String::from("a repeat"), Vec::new()).map_err(|refused| format!("{refused:?}"))?;
+    fn command(wall: Uuid, attribute: Uuid) -> Result<Command, Failure> {
+        let received = Received::restored(wall, move |_named| wall, [0_u8; 32], Custom::claimed(issue()), issue(), &[0_u8; 64])?;
+        let value = FactValue::text("secret name")?;
+        let command = Command::new(received, String::from("a repeat"), Vec::new())?;
         Ok(command.trigger_stating(ActFact::new(attribute, value)))
     }
 
     /// The repeat's row holds no plain text of a sensitive value, and its command reads back as the same transaction and the same
     /// trigger claim (design.md section 10; section 9's determinism check needs the command again).
     #[test]
-    fn a_repeats_command_is_stored_sealed_and_reads_back_as_the_same_claim() -> Result<(), String> {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|refused| format!("{refused}"))?;
+    fn a_repeats_command_is_stored_sealed_and_reads_back_as_the_same_claim() -> Result<(), Failure> {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         runtime.block_on(async {
             let wall = issue();
             let (trigger, first, attribute) = (issue(), issue(), issue());
             let command = command(wall, attribute)?;
             let keys = empty();
-            let _key = keys.found(wall).await.map_err(|refused| format!("{refused:?}"))?;
-            let wrap = keys.wrap_key(wall).await.map_err(|refused| format!("{refused:?}"))?;
+            let _key = keys.found(wall).await?;
+            let wrap = keys.wrap_key(wall).await?;
             let sensitive = BTreeSet::from([attribute]);
-            let row = RepeatRow::of(wall, trigger, 1, first, &command, &wrap, &crate::command::bytes::Marks::stating(sensitive, &crate::kind_rules::kinds::WallKinds::of(wall))).map_err(|refused| format!("{refused:?}"))?;
+            let row = RepeatRow::of(wall, trigger, 1, first, &command, &wrap, &crate::command::bytes::Marks::stating(sensitive, &crate::kind_rules::kinds::WallKinds::of(wall)))?;
             let stored = row.stored();
-            if stored.windows(b"secret name".len()).any(|window| window == b"secret name") {
-                return Err(String::from("the repeat's bytes hold the sensitive value in plain text"));
-            }
-            let decoded = row.command().map_err(|refused| format!("{refused:?}"))?;
-            if decoded.transaction() != command.transaction() {
-                return Err(String::from("the decoded command names another transaction"));
-            }
-            let before = command.signed().map_err(|refused| format!("{refused:?}"))?;
-            let after = decoded.signed().map_err(|refused| format!("{refused:?}"))?;
-            if before.claim() != after.claim() {
-                return Err(String::from("the decoded command does not keep the trigger's claim"));
-            }
-            Ok(())
+            same("the repeat's bytes hold the sensitive value in plain text", &stored.windows(b"secret name".len()).any(|window| window == b"secret name"), &false)?;
+            let decoded = row.command()?;
+            same("the transaction the decoded command names", &decoded.transaction(), &command.transaction())?;
+            let before = command.signed()?;
+            let after = decoded.signed()?;
+            same("the trigger's claim the decoded command keeps", &after.claim(), &before.claim())
         })
     }
 }

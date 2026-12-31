@@ -17,9 +17,9 @@ use trigger::claim::Received;
 
 impl Front {
     /// `GET /v1/walls/{wall}/acts/count`: how many acts of the window were accepted and refused, and the refused by code.
-    pub(crate) async fn acts_count(&self, wall: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn acts_count(&self, wall: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _proven = self.proven_whole(&opened, &received).await?;
+        let _proven = self.proven_whole(&opened, received).await?;
         let window = Window::parse(query)?;
         let (after, before) = window.around()?;
         let held = Read::<Header<Cause, Marked>>::of()?.above(store::transaction::Column::Time, Cell::Time(after)).below(store::transaction::Column::Time, Cell::Time(before));

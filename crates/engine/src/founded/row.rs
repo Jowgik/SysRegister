@@ -36,7 +36,7 @@ impl Stored for FoundedRow {
             .col(Kind::Id.column(FoundedColumn::Wall))
             .col(Kind::Id.column(FoundedColumn::Transaction))
             .primary_key(Index::create().col(FoundedColumn::Wall));
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<FoundedColumn> {

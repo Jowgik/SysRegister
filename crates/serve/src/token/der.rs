@@ -5,14 +5,14 @@ use contract::refusal::Refusal;
 
 /// A DER length.
 fn length(count: usize) -> Result<Vec<u8>, Refusal> {
-    if let Ok(short) = u8::try_from(count) {
-        if short < 0x80 {
-            return Ok(vec![short]);
+    match u8::try_from(count) {
+        Ok(short) if short < 0x80 => Ok(vec![short]),
+        Ok(short) => Ok(vec![0x81, short]),
+        Err(_past_one_byte) => {
+            let [high, low] = u16::try_from(count).map_err(|_too_long| Refusal::IssuerKeysUnread)?.to_be_bytes();
+            Ok(vec![0x82, high, low])
         }
-        return Ok(vec![0x81, short]);
     }
-    let [high, low] = u16::try_from(count).map_err(|_too_long| Refusal::IssuerKeysUnread)?.to_be_bytes();
-    Ok(vec![0x82, high, low])
 }
 
 /// A DER element of `tag` holding `content`.

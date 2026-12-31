@@ -4,7 +4,7 @@
 //! store. Item 3: a unit's kind and version are a property of the unit, held once in its version and covered by its hash. Item 4: the
 //! writer runs each kind's own checks on every act, through one door, for every unit the act starts or changes.
 //! Bar 12 (compatibility) is N/A before a first release (core-rules.md row 12). Bar 13 (mutant) is out by the founder's word ("keep
-//! mutation test out till I allow"). No assert macro (clippy.toml): each check returns `Result<(), String>`.
+//! mutation test out till I allow"). No assert macro (clippy.toml): each check returns `Result<(), Failure>`.
 
 mod common;
 mod i1;

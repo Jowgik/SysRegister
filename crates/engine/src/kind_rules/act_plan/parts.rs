@@ -25,6 +25,9 @@ pub struct ActPlan {
     /// judged by its facts after the act, never by these.
     pub(super) peers: BTreeMap<Declarer, BTreeMap<Uuid, BTreeMap<Uuid, FactValue>>>,
     pub(super) began: BTreeSet<Uuid>,
+    /// The facts the start of each unit gave it, for a unit the act both starts and changes: what its kind begins it by, since its facts
+    /// after the act (`facts`) are those the change left.
+    pub(super) begun: BTreeMap<Uuid, BTreeMap<Uuid, FactValue>>,
     pub(super) steps: Vec<Moved>,
     pub(super) legs: Vec<Landed>,
     pub(super) blocks: Vec<Block>,
@@ -32,6 +35,8 @@ pub struct ActPlan {
     pub(super) facts: BTreeMap<Uuid, Stating>,
     /// How the act enters: by a primitive, by the founding, or by calling an operation kind.
     pub(super) entrance: Entrance,
+    /// The operation kinds the act's call reaches below the one it names.
+    pub(super) below: Vec<Under>,
     /// The attributes of the facts the act's action states, the engine's carried-version facts not among them.
     pub(super) action_stated: Vec<Uuid>,
     /// The attributes of the facts the act's transaction states.
@@ -53,7 +58,7 @@ impl ActPlan {
     /// part it touches is added by its own call. No reason and no time is assumed.
     #[must_use]
     pub fn acted(acting: Acting, time: i64) -> Self {
-        Self { units: BTreeMap::new(), peers: BTreeMap::new(), began: BTreeSet::new(), steps: Vec::new(), legs: Vec::new(), blocks: Vec::new(), facts: BTreeMap::new(), entrance: Entrance::Primitive, action_stated: Vec::new(), transaction_stated: Vec::new(), transaction_under: Realized::Generic, trigger_stated: Vec::new(), trigger_kind: Realized::Generic, acting, time }
+        Self { units: BTreeMap::new(), peers: BTreeMap::new(), began: BTreeSet::new(), begun: BTreeMap::new(), steps: Vec::new(), legs: Vec::new(), blocks: Vec::new(), facts: BTreeMap::new(), entrance: Entrance::Primitive, below: Vec::new(), action_stated: Vec::new(), transaction_stated: Vec::new(), transaction_under: Realized::Generic, trigger_stated: Vec::new(), trigger_kind: Realized::Generic, acting, time }
     }
 
     /// The attributes the act's trigger states.
@@ -86,10 +91,14 @@ impl ActPlan {
         self.transaction_under.as_ref()
     }
 
-    /// Whether the act starts `unit` or changes it.
+    /// Whether the act starts `unit`, changes it, or starts it and then changes it.
     #[must_use]
     pub fn began_of(&self, unit: Uuid) -> Began {
-        if self.began.contains(&unit) { Began::Started } else { Began::Changed }
+        match (self.began.contains(&unit), self.begun.get(&unit)) {
+            (true, Some(begun)) => Began::StartedThenChanged(begun.clone()),
+            (true, None) => Began::Started,
+            (false, Some(_) | None) => Began::Changed,
+        }
     }
 
     /// The pin of each unit the act touches, in the order of the units' ids.
@@ -133,6 +142,12 @@ impl ActPlan {
     #[must_use]
     pub const fn entrance(&self) -> &Entrance {
         &self.entrance
+    }
+
+    /// The operation kinds the act's call reaches below the one it names.
+    #[must_use]
+    pub fn below(&self) -> &[Under] {
+        &self.below
     }
 
     /// The units the act starts or changes, a path's two units among them, each with the facts it states after the act and whether

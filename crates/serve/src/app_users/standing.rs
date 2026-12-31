@@ -13,13 +13,13 @@ impl Front {
     /// The refusals of reading the wall's keys.
     pub(super) async fn stands(&self, opened: &Opened, usher: &Usher) -> Result<bool, Refusal> {
         let held = self.wall_keys(opened).await?;
-        let key = usher.ids.named(KeyNamed::Id);
+        let key = usher.ids.named(&KeyNamed::Id);
         if !held.holds(key) {
             return Ok(false);
         }
         let named = held.named(key)?;
         Ok(match named.validity().end() {
-            KeyEnd::Open => named.bytes() == usher.public()? && named.agent() == usher.ids.named(KeyNamed::Agent),
+            KeyEnd::Open => named.bytes() == usher.public()? && named.agent() == usher.ids.named(&KeyNamed::Agent),
             KeyEnd::Ended(_at) => false,
         })
     }

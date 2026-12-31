@@ -15,11 +15,7 @@ impl<P: Part> Part for Vec<P> {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Self::Refusal> {
-        let mut parts = Vec::new();
-        for _each in 0..take.count()? {
-            parts.push(P::take(take)?);
-        }
-        Ok(parts)
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Self::Refusal> {
+        take.each(P::take)
     }
 }

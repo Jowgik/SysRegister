@@ -13,12 +13,12 @@ use store::wall;
 
 impl Applying {
     /// The keys of the erasure act `transaction` destroyed again from the record (ADR 0012, Atomicity): its stored command is read
-    /// back and translated as a replay translates it, its erasures held to the kinds in force, and the keys `destroyed` reads are
-    /// destroyed. An act the record holds as refused erased nothing, and destroys nothing.
+    /// back, its erasures taken as a start takes them (`ErasureAct::recorded`), and the keys `destroyed` reads are destroyed. An act the
+    /// record holds as refused erased nothing, and destroys nothing.
     ///
     /// # Errors
-    /// `RowNotFound` when the wall holds no transaction or no command of that id; the refusals of reading the command back and of
-    /// translating it; `EraseNotSensitive` for a fact no kind in force marks sensitive now; the refusals of `destroyed`.
+    /// `RowNotFound` when the wall holds no transaction or no command of that id; the refusals of reading the command and its
+    /// erasures back; the refusals of `destroyed`.
     pub(super) async fn again(&self, transaction: Uuid) -> Result<u64, Refusal> {
         let mut work = Work::begin(&self.pool, self.wall, &self.keys).await?;
         let headers = Query::select()
@@ -29,10 +29,6 @@ impl Applying {
             .to_owned();
         let headers: Vec<transaction::Header<Cause, Read>> = work.select(Prepared::select(&headers)?).await?;
         let header = headers.first().ok_or(Refusal::RowNotFound)?;
-        match header.outcome() {
-            transaction::outcome::Outcome::<Cause>::Applied => {}
-            transaction::outcome::Outcome::<Cause>::Refused(_cause) => return Ok(0),
-        }
         let commands = Query::select()
             .columns(CommandRow::<Read>::columns())
             .from(crate::recorded::row::CommandColumn::Table)
@@ -40,9 +36,10 @@ impl Applying {
             .and_where(Expr::col(crate::recorded::row::CommandColumn::Tx).eq(Expr::val(Cell::Id(transaction).value())))
             .to_owned();
         let commands: Vec<CommandRow<Read>> = work.select(Prepared::select(&commands)?).await?;
-        let command = commands.first().ok_or(Refusal::RowNotFound)?.sent()?.parsed(self.memory.kinds())?;
-        let marked = self.memory.kinds().sensitive_attributes();
-        let erasures = command.content().erasures().iter().map(|erasure| erasure.clone().sensitive(&marked)).collect::<Result<Vec<_>, _>>()?;
-        self.destroyed(&crate::keys::ErasureAct::of(transaction, erasures)).await
+        let sent = commands.first().ok_or(Refusal::RowNotFound)?.sent()?;
+        match crate::keys::ErasureAct::recorded(header, &sent)? {
+            Some(act) => self.destroyed(&act).await,
+            None => Ok(0),
+        }
     }
 }

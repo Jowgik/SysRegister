@@ -14,7 +14,7 @@ impl Part for Sides {
         put.number(self.hold.number());
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         Ok(Self::declare(Permit::from_number(take.number()?)?, Permit::from_number(take.number()?)?))
     }
 }

@@ -1,6 +1,7 @@
 //! One request the front answered.
 
 use super::client::Client;
+use crate::caller::Caller;
 use base::id::Uuid;
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ pub struct Entry {
     pub(super) route: Option<String>,
     pub(super) status: u16,
     pub(super) took: Duration,
-    /// The wall, key and agent of the first proof that held.
-    pub(super) of: Option<(Uuid, Uuid, Uuid)>,
+    /// The caller the first proof that held proved.
+    pub(super) of: Option<Caller>,
     pub(super) client: Client,
 }

@@ -5,6 +5,8 @@ use crate::answer::month_bounds::month_bounds;
 use crate::answer::usage::{UsageAnswer, UsageDayAnswer, UsageMeterAnswer, UsagePeriodAnswer, UsageTimeAnswer};
 use crate::answer::utc_text::utc_text;
 use crate::refusal::Refusal;
+use crate::usage::last_at::LastAt;
+use std::time::Duration;
 
 impl UsageAnswer {
     /// The usage of a wall at `now` (microseconds since 1970-01-01T00:00:00Z): the current UTC calendar month's start and `now` as
@@ -44,24 +46,24 @@ impl UsageAnswer {
             days.push(UsageDayAnswer::of(day, &end)?);
         }
         let totals = &folded.totals;
-        let timed = |at: Option<Option<i64>>, source: &str| -> Result<UsageTimeAnswer, Refusal> {
+        let timed = |at: &LastAt, source: &str| -> Result<UsageTimeAnswer, Refusal> {
             match at {
-                None => Ok(UsageTimeAnswer {
+                LastAt::Unknown => Ok(UsageTimeAnswer {
                     value: None,
                     unit: String::from("time"),
                     status: String::from("unknown"),
                     source: String::from(source),
                     measured_at: end.clone(),
                 }),
-                Some(None) => Ok(UsageTimeAnswer {
+                LastAt::Never => Ok(UsageTimeAnswer {
                     value: None,
                     unit: String::from("time"),
                     status: String::from("measured"),
                     source: String::from(source),
                     measured_at: end.clone(),
                 }),
-                Some(Some(micros)) => Ok(UsageTimeAnswer {
-                    value: Some(utc_text(micros)?),
+                LastAt::At(micros) => Ok(UsageTimeAnswer {
+                    value: Some(utc_text(*micros)?),
                     unit: String::from("time"),
                     status: String::from("measured"),
                     source: String::from(source),
@@ -72,22 +74,22 @@ impl UsageAnswer {
         Ok(Self {
             period,
             database_bytes: meter(Some(database_bytes), "bytes", "postgres:pg_database_size"),
-            awake_seconds: meter(totals.awake_seconds, "seconds", AWAKE_SOURCE),
-            paused_seconds: meter(totals.paused_seconds, "seconds", AWAKE_SOURCE),
-            last_wake_at: timed(folded.last_wake_at, AWAKE_SOURCE)?,
-            last_pause_at: timed(folded.last_pause_at, AWAKE_SOURCE)?,
-            cpu_seconds: meter(totals.cpu_seconds, "seconds", CPU_SOURCE),
-            egress_bytes: meter(totals.egress_bytes, "bytes", EGRESS_SOURCE),
-            reads: meter(totals.reads, "count", REQUEST_SOURCE),
-            acts: meter(totals.acts, "count", REQUEST_SOURCE),
+            awake_seconds: meter(seconds(totals.spent.as_ref().map(|spent| spent.awake)), "seconds", AWAKE_SOURCE),
+            paused_seconds: meter(seconds(totals.spent.as_ref().map(|spent| spent.paused)), "seconds", AWAKE_SOURCE),
+            last_wake_at: timed(&folded.last_wake_at, AWAKE_SOURCE)?,
+            last_pause_at: timed(&folded.last_pause_at, AWAKE_SOURCE)?,
+            cpu_seconds: meter(seconds(totals.cpu), "seconds", CPU_SOURCE),
+            egress_bytes: meter(totals.egress, "bytes", EGRESS_SOURCE),
+            reads: meter(totals.requested.as_ref().map(|requested| requested.reads), "count", REQUEST_SOURCE),
+            acts: meter(totals.requested.as_ref().map(|requested| requested.acts), "count", REQUEST_SOURCE),
             writes: meter(totals.writes, "count", WRITES_SOURCE),
             monthly_active_users: meter(None, "count", MONTHLY_ACTIVE_SOURCE),
-            head_store_bytes: meter(totals.head_store_bytes, "bytes", HEAD_STORE_SOURCE),
-            inbound_bytes: meter(totals.ingress_bytes, "bytes", INGRESS_SOURCE),
+            head_store_bytes: meter(totals.head_store, "bytes", HEAD_STORE_SOURCE),
+            inbound_bytes: meter(totals.ingress, "bytes", INGRESS_SOURCE),
             days,
-            requests: meter(totals.requests, "count", ANSWER_SOURCE),
-            client_errors: meter(totals.client_errors, "count", ANSWER_SOURCE),
-            server_errors: meter(totals.server_errors, "count", ANSWER_SOURCE),
+            requests: meter(totals.answered.as_ref().map(|answered| answered.requests), "count", ANSWER_SOURCE),
+            client_errors: meter(totals.answered.as_ref().map(|answered| answered.client_errors), "count", ANSWER_SOURCE),
+            server_errors: meter(totals.answered.as_ref().map(|answered| answered.server_errors), "count", ANSWER_SOURCE),
         })
     }
 }
@@ -110,6 +112,11 @@ const HEAD_STORE_SOURCE: &str = "sealer:head-store";
 /// limit, each with its status. A request no key proved and one over its key's limit is in the telemetry alone.
 const ANSWER_SOURCE: &str = "front:answer-ledger";
 
+/// The whole seconds a meter of time is answered in, or none when its segment is absent.
+fn seconds(span: Option<Duration>) -> Option<u64> {
+    span.map(|held| held.as_secs())
+}
+
 /// One meter of the usage ledger: measured at `value` when its segment holds it, unknown with a null value when the segment is
 /// absent (ADR 0008: never a zero for a missing counter), measured at `measured_at`.
 fn usage_meter(value: Option<u64>, unit: &str, source: &str, measured_at: &str) -> UsageMeterAnswer {
@@ -131,18 +138,18 @@ impl UsageDayAnswer {
         Ok(Self {
             start: utc_text(day.start_micros)?,
             end: utc_text(day.end_micros)?,
-            awake_seconds: meter(totals.awake_seconds, "seconds", AWAKE_SOURCE),
-            paused_seconds: meter(totals.paused_seconds, "seconds", AWAKE_SOURCE),
-            cpu_seconds: meter(totals.cpu_seconds, "seconds", CPU_SOURCE),
-            egress_bytes: meter(totals.egress_bytes, "bytes", EGRESS_SOURCE),
-            inbound_bytes: meter(totals.ingress_bytes, "bytes", INGRESS_SOURCE),
-            reads: meter(totals.reads, "count", REQUEST_SOURCE),
-            acts: meter(totals.acts, "count", REQUEST_SOURCE),
+            awake_seconds: meter(seconds(totals.spent.as_ref().map(|spent| spent.awake)), "seconds", AWAKE_SOURCE),
+            paused_seconds: meter(seconds(totals.spent.as_ref().map(|spent| spent.paused)), "seconds", AWAKE_SOURCE),
+            cpu_seconds: meter(seconds(totals.cpu), "seconds", CPU_SOURCE),
+            egress_bytes: meter(totals.egress, "bytes", EGRESS_SOURCE),
+            inbound_bytes: meter(totals.ingress, "bytes", INGRESS_SOURCE),
+            reads: meter(totals.requested.as_ref().map(|requested| requested.reads), "count", REQUEST_SOURCE),
+            acts: meter(totals.requested.as_ref().map(|requested| requested.acts), "count", REQUEST_SOURCE),
             writes: meter(totals.writes, "count", WRITES_SOURCE),
-            head_store_bytes: meter(totals.head_store_bytes, "bytes", HEAD_STORE_SOURCE),
-            requests: meter(totals.requests, "count", ANSWER_SOURCE),
-            client_errors: meter(totals.client_errors, "count", ANSWER_SOURCE),
-            server_errors: meter(totals.server_errors, "count", ANSWER_SOURCE),
+            head_store_bytes: meter(totals.head_store, "bytes", HEAD_STORE_SOURCE),
+            requests: meter(totals.answered.as_ref().map(|answered| answered.requests), "count", ANSWER_SOURCE),
+            client_errors: meter(totals.answered.as_ref().map(|answered| answered.client_errors), "count", ANSWER_SOURCE),
+            server_errors: meter(totals.answered.as_ref().map(|answered| answered.server_errors), "count", ANSWER_SOURCE),
         })
     }
 }

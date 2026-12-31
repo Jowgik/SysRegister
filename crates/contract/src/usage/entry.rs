@@ -26,6 +26,8 @@ pub enum Entry {
     IngressBytes(u64),
     /// One request answered to a proven key within its limit, with the HTTP status of its answer.
     Answered(u16),
+    /// Connections the host's gate ended at a deadline: a request not read whole in time, or a product that did not wake in time.
+    GateTimeouts(u64),
 }
 
 /// The source an entry belongs to.
@@ -39,6 +41,7 @@ pub(super) fn source_of(entry: &Entry) -> Source {
         Entry::Writes(_value) => Source::TransactionLedger,
         Entry::HeadStoreBytes(_value) => Source::HeadStore,
         Entry::Answered(_status) => Source::AnswerLedger,
+        Entry::GateTimeouts(_value) => Source::GateTimeouts,
     }
 }
 
@@ -51,7 +54,8 @@ pub(super) fn amount(entry: &Entry) -> Option<u64> {
         | Entry::Reads(value)
         | Entry::Acts(value)
         | Entry::Writes(value)
-        | Entry::HeadStoreBytes(value) => Some(*value),
+        | Entry::HeadStoreBytes(value)
+        | Entry::GateTimeouts(value) => Some(*value),
         Entry::Wake | Entry::Pause | Entry::Answered(_) => None,
     }
 }

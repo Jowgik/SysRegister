@@ -1,8 +1,9 @@
 //! Adversarial (2026-11-15), a grant reached around the gate (design.md 4.5: "A grant names an operation at a level. An act
-//! needs the grant for the operation called. Grants at lower levels are not implied"; E1, E2; engine::grant: "no act gives a
+//! needs the grant for the operation called. Grants at lower levels are not implied"; E1, E2; `engine::grant`: "no act gives a
 //! grant its agent does not hold"). An agent that holds one grant asks for what only another agent's grants allow.
 
-use crate::common::{Lane, World, denied, ok, one, rows, run, shown};
+use crate::common::{Lane, World, denied, ok, one, rows, run};
+use support::failure::Failure;
 use action::operation::Operation;
 use base::id::{self, Uuid};
 use engine::cause::Cause;
@@ -28,8 +29,8 @@ impl Held {
     }
 
     /// The origin key of `world`'s origin under this id and secret, naming `agent`.
-    fn naming(&self, world: &World, agent: Uuid) -> Result<OriginKey, String> {
-        OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.id, KeyNamed::Agent => agent }, &self.secret).map_err(shown)
+    fn naming(&self, world: &World, agent: Uuid) -> Result<OriginKey, Failure> {
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.id, KeyNamed::Agent => agent }, &self.secret)?)
     }
 }
 
@@ -41,12 +42,12 @@ fn acting_as(world: &World, agent: Uuid) -> World {
 }
 
 /// A command that starts a unit, signed by `key` as `acting`'s agent.
-fn starts_under(acting: &World, key: OriginKey) -> Result<Command, String> {
-    Ok(Command::new(acting.received_with(key)?, String::from("starts a unit"), Vec::new()).map_err(shown)?.starting(acting.valued_starting(World::sides(true, true))?))
+fn starts_under(acting: &World, key: OriginKey) -> Result<Command, Failure> {
+    Ok(Command::new(acting.received_with(key)?, String::from("starts a unit"), Vec::new())?.starting(acting.valued_starting(World::sides(true, true))?))
 }
 
 #[test]
-fn enforced_an_agent_holding_only_begin_key_cannot_begin_a_key_for_an_agent_holding_more_and_act_as_it() -> Result<(), String> {
+fn enforced_an_agent_holding_only_begin_key_cannot_begin_a_key_for_an_agent_holding_more_and_act_as_it() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
@@ -62,26 +63,22 @@ fn enforced_an_agent_holding_only_begin_key_cannot_begin_a_key_for_an_agent_hold
         let helper_acting = acting_as(&world, helper.unit());
         denied(
             writer.apply(starts_under(&helper_acting, helpers.naming(&world, helper.unit())?)?).await,
-            Cause::of_node(NodeRefusal::NotGranted),
+            &Cause::of_node(NodeRefusal::NotGranted),
             "the good case: the helper may not start a unit",
         )?;
         let stolen = Held::new();
-        let begins = Command::new(helper_acting.received_with(helpers.naming(&world, helper.unit())?)?, String::from("begins a key for the first agent"), Vec::new())
-            .map_err(shown)?
+        let begins = Command::new(helper_acting.received_with(helpers.naming(&world, helper.unit())?)?, String::from("begins a key for the first agent"), Vec::new())?
             .beginning_key(stolen.naming(&world, world.agent)?.public());
         let began = writer.apply(begins).await;
         match writer.apply(starts_under(&world, stolen.naming(&world, world.agent)?)?).await {
-            Ok(Outcome::Applied(done)) => Err(format!(
-                "FAULT: holding only BeginKey, the helper began a key naming the first agent ({began:?}) and, signing with it, started a unit under the first agent's grants: {}",
-                done.transaction()
-            )),
+            Ok(Outcome::Applied(done)) => Err(Failure::unequal("FAULT: a start signed with a key naming the first agent, begun by a helper that holds only BeginKey", &"not Applied", &(&began, &done))),
             _refused_or_unproven => Ok(()),
         }
     })
 }
 
 #[test]
-fn enforced_the_first_agent_holding_every_grant_begins_a_key_for_a_helper_and_the_helpers_signed_command_applies() -> Result<(), String> {
+fn enforced_the_first_agent_holding_every_grant_begins_a_key_for_a_helper_and_the_helpers_signed_command_applies() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
@@ -99,9 +96,9 @@ fn enforced_the_first_agent_holding_every_grant_begins_a_key_for_a_helper_and_th
 }
 
 /// The grant node of `operation` the founding act began.
-pub(crate) async fn grant_node(lane: &Lane, writer: &Writer, operation: Operation) -> Result<NodeHeader<base::mark::Read>, String> {
+pub(crate) async fn grant_node(lane: &Lane, writer: &Writer, operation: Operation) -> Result<NodeHeader<base::mark::Read>, Failure> {
     let grants: Vec<GrantRow<base::mark::Read>> = rows(&lane.walls, writer, GrantColumn::Table).await?;
-    let granted = grants.into_iter().find(|row| row.operation() == operation).ok_or_else(|| format!("no grant node for {operation:?}"))?;
+    let granted = grants.into_iter().find(|row| row.operation() == operation).ok_or_else(|| Failure::missing("grant node for this operation", &operation))?;
     let nodes: Vec<NodeHeader<base::mark::Read>> = rows(&lane.walls, writer, NodeColumn::Table).await?;
-    nodes.into_iter().find(|node| node.id() == granted.node()).ok_or_else(|| String::from("the grant node has no node row"))
+    nodes.into_iter().find(|node| node.id() == granted.node()).ok_or_else(|| Failure::missing("node row of the grant node", &granted))
 }

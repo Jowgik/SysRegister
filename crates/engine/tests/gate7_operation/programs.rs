@@ -5,15 +5,16 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 /// Every program of `named`, each compiled alone by the one driver (`compile_proof::alone`): `("own", file)` of this target's own
 /// programs, `(crate, file)` of the workspace's.
-fn all(item: &str, named: &[(&str, &str)]) -> Result<(), String> {
+fn all(item: &str, named: &[(&str, &str)]) -> Result<(), Failure> {
     alone::all(item, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gate7_operation/programs"), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate7-operation-programs"), named, &alone::ENGINE)
 }
 
 #[test]
-fn compile_proof_i1_a_call_names_its_kind_and_hands_in_none_and_only_the_writer_expands_it() -> Result<(), String> {
+fn compile_proof_i1_a_call_names_its_kind_and_hands_in_none_and_only_the_writer_expands_it() -> Result<(), Failure> {
     all(
         "i1",
         &[
@@ -30,7 +31,7 @@ fn compile_proof_i1_a_call_names_its_kind_and_hands_in_none_and_only_the_writer_
 }
 
 #[test]
-fn compile_proof_i2_a_path_has_one_amount_a_kind_sums_no_legs_of_its_own_and_the_judge_sums_them_in_one_place() -> Result<(), String> {
+fn compile_proof_i2_a_path_has_one_amount_a_kind_sums_no_legs_of_its_own_and_the_judge_sums_them_in_one_place() -> Result<(), Failure> {
     all(
         "i2",
         &[
@@ -45,7 +46,7 @@ fn compile_proof_i2_a_path_has_one_amount_a_kind_sums_no_legs_of_its_own_and_the
 }
 
 #[test]
-fn compile_proof_i3_a_guard_is_the_operators_rule_held_in_the_operation_and_the_act_time_is_the_writers_own() -> Result<(), String> {
+fn compile_proof_i3_a_guard_is_the_operators_rule_held_in_the_operation_and_the_act_time_is_the_writers_own() -> Result<(), Failure> {
     all(
         "i3",
         &[

@@ -52,7 +52,7 @@ impl<M> Stored for Row<M> {
                 .from(Column::Table, (Column::Wall, Column::Node))
                 .to(NodeColumn::Table, (NodeColumn::Wall, NodeColumn::Id)),
         );
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<Column> {

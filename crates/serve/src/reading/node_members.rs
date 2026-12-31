@@ -18,7 +18,7 @@ impl Front {
     /// the transaction that made the row, read from the node's own row and its membership rows.
     pub(crate) async fn node_members(&self, wall: Uuid, read: SignedRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, read.received()).await?;
+        let reader = self.proven(&opened, read.received(), &action::operation::Operation::Read).await?;
         let walls = self.walls(&opened.environment);
         let named = Read::<node::Header<Marked>>::of()?.equals(store::node::Column::Id, Cell::Id(read.target()));
         let headers: Vec<node::Header<Marked>> = walls.select(&opened.writer, &named).await?;

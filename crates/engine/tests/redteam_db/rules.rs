@@ -4,8 +4,9 @@
 //! and a retraction. A rule over a holding is asked by the one door that does not state a fact, a path. Each refusal carries the
 //! operator's own code, so a refusal cannot pass for the wrong reason.
 
-use crate::rig::{Attrs, Kept, Rig, Wall, pair, run, shown};
+use crate::rig::{Attrs, Kept, Rig, Wall, pair, run};
 use base::fact::{FactType, FactValue};
+use support::failure::Failure;
 use engine::command::{Changing, FactAsk, Starting};
 use operators::rule::{Holder, Operand, Operator, Rule};
 use operators::value::Value;
@@ -37,17 +38,17 @@ const EDGES: [Edge; 7] = [
 ];
 
 /// The kind of units whose count meets the rule of `edge`.
-fn ruled(attrs: &Attrs, edge: &Edge) -> Result<Entity, String> {
+fn ruled(attrs: &Attrs, edge: &Edge) -> Result<Entity, Failure> {
     let count = Operand::Fact { holder: Holder::Unit, attribute: attrs.count, fact_type: FactType::Number };
     let number = |at: i64| Value::fact(FactValue::number(at));
     let right = if edge.operator == Operator::Between { Operand::Bounds { low: number(edge.bounds.0), high: number(edge.bounds.1) } } else { Operand::Constant(number(edge.bounds.0)) };
-    let rule = Rule::declared(count, edge.operator.clone(), right).map_err(shown)?;
-    Entity::new(attrs.state, "active", Sensitivity::NotSensitive, Access::Open).and_then(|body| body.with(attrs.count, Sensitivity::NotSensitive)).and_then(|body| body.ruled(rule)).map_err(shown)
+    let rule = Rule::declared(count, edge.operator.clone(), right)?;
+    Ok(Entity::new(attrs.state, "active", Sensitivity::NotSensitive, Access::Open).and_then(|body| body.with(attrs.count, Sensitivity::NotSensitive)).and_then(|body| body.ruled(rule))?)
 }
 
 /// A unit of the kind `kept` in its first state stating the number `count`, or none.
-fn counting(kept: &Kept<Entity>, attrs: &Attrs, count: Option<i64>) -> Result<Starting, String> {
-    let start = Starting::of_version(&kept.version).map_err(shown)?.stating(attrs.stated("active")?);
+fn counting(kept: &Kept<Entity>, attrs: &Attrs, count: Option<i64>) -> Result<Starting, Failure> {
+    let start = Starting::of_version(&kept.version)?.stating(attrs.stated("active")?);
     Ok(match count {
         Some(at) => start.stating(FactAsk::new(attrs.count, FactValue::number(at), Stance::Assert)),
         None => start,
@@ -55,7 +56,7 @@ fn counting(kept: &Kept<Entity>, attrs: &Attrs, count: Option<i64>) -> Result<St
 }
 
 #[test]
-fn enforced_each_operator_of_the_closed_set_holds_a_declared_rule_at_its_edge_by_a_start_a_restatement_and_a_retraction() -> Result<(), String> {
+fn enforced_each_operator_of_the_closed_set_holds_a_declared_rule_at_its_edge_by_a_start_a_restatement_and_a_retraction() -> Result<(), Failure> {
     run(4, async {
         let rig = Rig::open().await?;
         let (wall, attrs) = (&rig.a, rig.attrs.clone());
@@ -74,14 +75,14 @@ fn enforced_each_operator_of_the_closed_set_holds_a_declared_rule_at_its_edge_by
             }
             wall.refuses(wall.command("starts a unit stating no count")?.starting(counting(&kept, &attrs, None)?), "JG1325", &format!("WON: {}: a unit started without the fact its rule reads", edge.name)).await?;
             let Some(held) = standing.first() else {
-                return Err(format!("{}: no unit inside the rule", edge.name));
+                return Err(Failure::missing("unit inside the rule", edge.name));
             };
             for at in edge.outside {
                 let change = Changing::new(held.unit()).stating(FactAsk::new(attrs.count, FactValue::number(*at), Stance::Assert));
                 wall.refuses(wall.command("restates the count outside the rule")?.changing(change), edge.code, &format!("WON: {}: a unit restated at {at}, outside the rule", edge.name)).await?;
             }
             let Some(first_inside) = edge.inside.first() else {
-                return Err(format!("{}: no count inside the rule", edge.name));
+                return Err(Failure::missing("count inside the rule", edge.name));
             };
             let retract = Changing::new(held.unit()).stating(FactAsk::new(attrs.count, FactValue::number(*first_inside), Stance::Retract));
             wall.refuses(wall.command("takes the count back")?.changing(retract), "JG1325", &format!("WON: {}: a unit that took back the fact its rule reads", edge.name)).await?;
@@ -91,36 +92,35 @@ fn enforced_each_operator_of_the_closed_set_holds_a_declared_rule_at_its_edge_by
 }
 
 /// The kind of units that may not owe and hold value in the measure, and, when `capped`, whose holding is at most 100.
-fn cup(attrs: &Attrs, capped: bool) -> Result<Entity, String> {
+fn cup(attrs: &Attrs, capped: bool) -> Result<Entity, Failure> {
     let plain = Entity::new(attrs.state, "active", Sensitivity::NotSensitive, Access::Open)
         .map(|body| body.valued(Sides::declare(Permit::Refused, Permit::Allowed)))
-        .and_then(|body| body.measuring(attrs.measure))
-        .map_err(shown)?;
+        .and_then(|body| body.measuring(attrs.measure))?;
     if !capped {
         return Ok(plain);
     }
     let holding = Operand::Holding { holder: Holder::Unit, measure: attrs.measure };
-    let cap = Operand::Constant(Value::fact(FactValue::amount(100).map_err(shown)?));
-    let rule = Rule::declared(holding, Operator::LessThanOrEqual, cap).map_err(shown)?;
-    plain.ruled(rule).map_err(shown)
+    let cap = Operand::Constant(Value::fact(FactValue::amount(100)?));
+    let rule = Rule::declared(holding, Operator::LessThanOrEqual, cap)?;
+    Ok(plain.ruled(rule)?)
 }
 
 /// A fund, which may owe: where the value for the capped units comes from.
-async fn funded(rig: &Rig, wall: &Wall) -> Result<Starting, String> {
+async fn funded(rig: &Rig, wall: &Wall) -> Result<Starting, Failure> {
     let fund = rig.fund()?;
     wall.does(wall.command("starts a fund")?.starting(fund.clone()), "a fund").await?;
     Ok(fund)
 }
 
 #[test]
-fn enforced_a_rule_over_a_holding_is_held_when_value_arrives_by_a_path_and_no_fact_is_stated() -> Result<(), String> {
+fn enforced_a_rule_over_a_holding_is_held_when_value_arrives_by_a_path_and_no_fact_is_stated() -> Result<(), Failure> {
     run(4, async {
         let rig = Rig::open().await?;
         let (wall, attrs) = (&rig.a, rig.attrs.clone());
         let (open, capped) = pair(rig.declares("cup", vec![cup(&attrs, false)?, cup(&attrs, true)?]).await?)?;
         wall.does(wall.moves_to(&open)?, "the wall moves to the cup kind that has no cap").await?;
         let fund = funded(&rig, wall).await?;
-        let one = Starting::of_version(&open.version).map_err(shown)?.stating(attrs.stated("active")?);
+        let one = Starting::of_version(&open.version)?.stating(attrs.stated("active")?);
         wall.does(wall.command("starts a cup")?.starting(one.clone()), "a cup").await?;
         let into = |minor: i64| rig.legs((fund.unit(), &rig.kinds.fund), (one.unit(), &capped), minor);
         wall.does(wall.moving("the fund gives the cup 100", vec![into(100)?])?, "100 in the cup, which has no cap yet").await?;
@@ -137,19 +137,19 @@ fn enforced_a_rule_over_a_holding_is_held_when_value_arrives_by_a_path_and_no_fa
 // Defects row 47: a unit cannot take back the state fact its kind requires of every unit.
 
 #[test]
-fn correct_a_unit_cannot_take_back_the_state_its_kind_requires_and_goes_on_by_the_steps_the_kind_names() -> Result<(), String> {
+fn correct_a_unit_cannot_take_back_the_state_its_kind_requires_and_goes_on_by_the_steps_the_kind_names() -> Result<(), Failure> {
     run(4, async {
         let rig = Rig::open().await?;
         let (wall, attrs) = (&rig.a, rig.attrs.clone());
         let stock = rig.stock("stateful", 1)?;
         wall.does(wall.command("starts a stock")?.starting(stock.clone()), "a stock").await?;
-        let take_back = Changing::new(stock.unit()).stating(FactAsk::new(attrs.state, FactValue::text("draft").map_err(shown)?, Stance::Retract));
+        let take_back = Changing::new(stock.unit()).stating(FactAsk::new(attrs.state, FactValue::text("draft")?, Stance::Retract));
         let attack = wall.writer.apply(wall.command("takes the state back")?.changing(take_back)).await;
         let code = crate::rig::refusal_code(&attack, "WON: a unit took back its state: the kind requires one")?;
-        println!("the state taken back: {code}");
+        support::say!("the state taken back: {code}");
         let now = rig.state_of(wall, stock.unit()).await?;
         if now != "draft" {
-            return Err(format!("the refused act left the unit in {now:?}, want draft"));
+            return Err(Failure::unequal("the state the refused act leaves the unit in", "draft", &now));
         }
         wall.does(rig.steps(wall, stock.unit(), "open")?, "the good case: the unit takes the step its kind names").await?;
         rig.audit(wall).await
@@ -159,13 +159,13 @@ fn correct_a_unit_cannot_take_back_the_state_its_kind_requires_and_goes_on_by_th
 // Defects row 48: a kind whose rule reads a holding can start a unit, which holds zero in each measure its kind declares.
 
 #[test]
-fn correct_a_unit_can_be_started_under_a_kind_whose_rule_reads_a_holding() -> Result<(), String> {
+fn correct_a_unit_can_be_started_under_a_kind_whose_rule_reads_a_holding() -> Result<(), Failure> {
     run(4, async {
         let rig = Rig::open().await?;
         let (wall, attrs) = (&rig.a, rig.attrs.clone());
         let capped = Rig::first_of(rig.declares("capped", vec![cup(&attrs, true)?]).await?)?;
         wall.does(wall.moves_to(&capped)?, "the wall moves to the cup kind with a cap of 100").await?;
-        let one = Starting::of_version(&capped.version).map_err(shown)?.stating(attrs.stated("active")?);
+        let one = Starting::of_version(&capped.version)?.stating(attrs.stated("active")?);
         let attack = wall.writer.apply(wall.command("starts a cup under the kind with a cap")?.starting(one)).await;
         let _started = crate::rig::applied(attack, "WON: a kind that declares a rule over a holding can start no unit: a start holds no value, a path to a unit not started is refused, and one act is one operation")?;
         Ok(())

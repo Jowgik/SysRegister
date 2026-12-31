@@ -1,6 +1,7 @@
 //! Holds an erasure to the facts marked sensitive.
 
 use crate::keys::erasure::Erasure;
+use crate::keys::identity::owner::Owner;
 use crate::keys::refusal::EraseRefusal;
 use crate::refusal::Refusal;
 use base::id::Uuid;
@@ -25,13 +26,21 @@ impl Erasure {
         self.clone().held_to(marked).ok_or(EraseRefusal::NotSensitive)
     }
 
+    /// The erasure of an act the record holds as applied: the writer held it to the kinds in force when the act applied (`judged`), and
+    /// the record is the proof of it, so a kind that no longer marks the fact does not stop the destruction the act ordered. Only
+    /// `ErasureAct::recorded` calls it, for a read row whose outcome is applied.
+    pub(in crate::keys) fn recorded(&self) -> SensitiveErasure {
+        SensitiveErasure { unit: self.unit, facts: self.facts.clone() }
+    }
+
     /// The one check of an erasure: every fact it names is among `marked`, or there is no sensitive erasure of it.
     fn held_to(self, marked: &BTreeSet<Uuid>) -> Option<SensitiveErasure> {
         if self.facts.is_subset(marked) { Some(SensitiveErasure { unit: self.unit, facts: self.facts }) } else { None }
     }
 }
 
-/// An erasure whose every fact the wall's kinds in force mark sensitive: made only by `Erasure::sensitive`, and the only thing the
+/// An erasure whose every fact the wall's kinds in force marked sensitive when it was asked: made only by the one check
+/// (`Erasure::held_to`) or from an act the record holds as applied, which passed it (`Erasure::recorded`), and the only thing the
 /// writer destroys keys for. Its fields are private and it has no public maker, so no caller builds one past the check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SensitiveErasure {
@@ -50,5 +59,11 @@ impl SensitiveErasure {
     #[must_use]
     pub const fn facts(&self) -> &BTreeSet<Uuid> {
         &self.facts
+    }
+
+    /// The owner of every value the erasure names in `wall`: each fact as its unit or node holds it, and as the wall holds it for an
+    /// act's own trigger, action or transaction (`ValueId::command_fact`).
+    pub(crate) fn owners(&self, wall: Uuid) -> impl Iterator<Item = Owner> + '_ {
+        self.facts.iter().flat_map(move |fact| [Owner::of(self.unit, *fact), Owner::of(wall, *fact)])
     }
 }

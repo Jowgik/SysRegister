@@ -42,6 +42,32 @@ class SecretKeyAbsent(SregError):
         super().__init__(f"{SECRET_KEY_VARIABLE} is not set: set it to the secret key the front returned when the product was created")
 
 
+class KeyTextTaken(SregError):
+    """The key's text was taken already: it is given once, and nothing here holds it after."""
+
+    def __init__(self) -> None:
+        super().__init__("the key's text was taken already: it is given once, and a lost key is replaced by making another")
+
+
+class ShownOnce:
+    """A key's text as the one answer that shows it: `take` gives it to be saved, once, and after that nothing here holds it."""
+
+    __slots__ = ("_text",)
+
+    def __init__(self, text: str) -> None:
+        self._text: str | None = text
+
+    def take(self) -> str:
+        """The key's text, given to the first call; every later call raises `KeyTextTaken`."""
+        text, self._text = self._text, None
+        if text is None:
+            raise KeyTextTaken()
+        return text
+
+    def __repr__(self) -> str:
+        return "ShownOnce(text redacted)"
+
+
 class SecretKey:
     """A secret key: the key itself, the wall it was made on (the product's project wall), its origin and its key id."""
 

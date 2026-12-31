@@ -14,7 +14,7 @@ pub enum Decision {
 }
 
 // Each decision's number, as a stored command holds it: given once, read back by `from_number`, one match.
-base::numbered!(Decision, number, Refusal::DecisionUnknown, Approved = 1, Rejected = 2);
+base::numbered!(Decision, number, Refusal::DecisionUnknown | SentDecisionUnknown, Approved = 1, Rejected = 2);
 
 impl Decision {
     /// The decision as the value its approval's fact holds: a yes for an approval, a no for a rejection.

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u8::wrapping_neg
+pub fn f(x: u8) {
+    let _value = x.wrapping_neg();
+}

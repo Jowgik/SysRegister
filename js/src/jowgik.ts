@@ -2,7 +2,7 @@
 // developer's backend writes and reads by kind and fact name, and moves its definitions to an environment, with one client.
 //
 //   const db = sreg({ url, secretKey });
-//   await db.deploy(definitionsText, "sandbox");
+//   await db.deploy(definitionsText, "sandbox", "the first release");
 //   const note = await db.kind("Note").start({ status: "draft", price: 500 });
 //   await db.kind("Note").change(note.unit, { status: "published" });
 //   const notes = await db.kind("Note").list({ facts: ["status", "price"] });
@@ -12,7 +12,8 @@
 // secret and signs nothing. A refusal is a `SregRefusal` with the engine's code and, when the reply shows them, its cause and the line of
 // the definitions it is on.
 
-import { Applied, Front, Replay, TransactionOutcome } from "./client.js";
+import { AppliedAct, Holding, KindDeclaring, KindEnd, KindUnit, LinkedUnit, MoveRefused, NamedFactState, NamedUnit, pageOf, SignedHead, TransactionOutcome, UnitVersions } from "./answers.js";
+import { Applied, Front, Replay } from "./client.js";
 import { Acts, ActHost } from "./acts.js";
 import { emptyBody, Erasing, erasuresOf } from "./body.js";
 import { Agents, CommandHost, Grants } from "./grants.js";
@@ -20,15 +21,16 @@ import { begunNodeId } from "./creation.js";
 import { beginNode, beginNodeBody, currentMembers, joinBody, leaveBody, membersByKind, MembersByKind, writeLink } from "./membership.js";
 import { Move, entryContent } from "./money.js";
 import { BegunNode, NodeClient, NodeHost, NodeKindNotHeld } from "./nodes.js";
-import { KindDeclaring, SignedHead } from "./anchored.js";
-import { UnitFacts, UnitVersions } from "./reads.js";
+import { UnitFacts } from "./reads.js";
 import { Defined, compileDefinitions, kindOf } from "./definitions.js";
-import { DeployActBody, DeployBody, deployHash, Target } from "./developer.js";
-import { AppliedAct, MoveRefused, stepCommand, StepWallForeign } from "./deploy.js";
+import type { DeployActBody, DeployBody, Target } from "./bodies.js";
+import { deployHash } from "./developer.js";
+import { endCommand, stepCommand, StepWallForeign } from "./deploy.js";
 import { Id, issueId } from "./id.js";
+import { askedEnds, endsToMove, KindEndsAsked } from "./kind_end.js";
 import { DEPLOY_CALLS, DEPLOY_INTERVAL_MS, DEPLOY_TIMEOUT_MS } from "./limits.js";
 import { EnvironmentWallNotFounded, KeyPlace } from "./place.js";
-import { changeBody, FactInput, FactNamesNeeded, NamedFactState, NamedUnit, startBody, WrittenBody } from "./named.js";
+import { changeBody, FactInput, FactNamesNeeded, startBody, WrittenBody } from "./named.js";
 import { SecretKey } from "./secretkey.js";
 import { OriginKey } from "./key.js";
 import { Signer } from "./claim.js";
@@ -37,7 +39,7 @@ import { callContent, callOf, OperationArguments, OperationNotDefined, Operation
 import { signIn, SignedIn } from "./sign_in.js";
 import { toBase64 } from "./octets.js";
 import { proofBody } from "./wire.js";
-import { pageOf, Query, queryText } from "./query.js";
+import { Query, queryText } from "./query.js";
 
 /** One page of a kind's units held to a query, each with the facts asked of it, and the cursor to send as `after` for the next page, none on the last. */
 export interface ListedPage {
@@ -51,7 +53,7 @@ export interface SregOptions {
   readonly secretKey: string | SecretKey;
   /** The definitions file's text. With it, a plain number is an amount, a time or a number as the file declares the fact, and a read with no names asks the kind's facts. */
   readonly definitions?: string;
-  /** How long, in milliseconds, a call waits for a paused product to wake before a transport error; 15000 by default. */
+  /** How long, in milliseconds, a call waits for a paused product to wake before a transport error; 1000 by default. */
   readonly coldStartMs?: number;
 }
 
@@ -81,14 +83,25 @@ export interface ListedUnit {
   readonly version: number;
   readonly transaction: Id;
   readonly facts: readonly NamedFactState[];
+  /** What the unit holds in each measure; there when facts were asked, as the unit is read only then. */
+  readonly holdings?: readonly Holding[];
+  /** The units it is linked to by the links its kind declares; there when facts were asked, as the unit is read only then. */
+  readonly links?: readonly LinkedUnit[];
+}
+
+/** What every deploy tells however it ended: the acts applied, the calls made, and each kind of the environment that is deprecated or retired with its end (`endDate` reads it as a `Date`). */
+export interface Deployed {
+  readonly applied: readonly AppliedAct[];
+  readonly calls: number;
+  readonly ending: readonly KindEnd[];
 }
 
 /** How a deploy ended: every alternative is a case. */
 export type DeployOutcome =
-  | { readonly case: "done"; readonly applied: readonly AppliedAct[]; readonly calls: number }
-  | { readonly case: "timed_out"; readonly kinds: readonly string[]; readonly applied: readonly AppliedAct[]; readonly calls: number }
-  | { readonly case: "refused"; readonly refusal: MoveRefused; readonly applied: readonly AppliedAct[]; readonly calls: number }
-  | { readonly case: "unfinished"; readonly applied: readonly AppliedAct[]; readonly calls: number };
+  | ({ readonly case: "done" } & Deployed)
+  | ({ readonly case: "timed_out"; readonly kinds: readonly string[] } & Deployed)
+  | ({ readonly case: "refused"; readonly refusal: MoveRefused } & Deployed)
+  | ({ readonly case: "unfinished" } & Deployed);
 
 /** What a deploy tells while it waits: the kinds the sealer has not signed yet. */
 export interface DeployProgress {
@@ -101,6 +114,20 @@ export interface DeployWait {
   readonly intervalMs?: number;
   readonly timeoutMs?: number;
   readonly onProgress?: (progress: DeployProgress) => void;
+}
+
+/** What a deploy is told beside the file: how it waits, and the ends of deprecated kinds. */
+export interface DeployOptions extends DeployWait {
+  /**
+   * When each deprecated kind retires, by its name: `{ ends: { Memo: new Date("2027-06-30") } }`. A kind the file leaves out is deprecated
+   * for three months; a later or an earlier end named here lengthens or shortens that window, by an act signed once the environment holds
+   * the file. An end the environment holds already is signed for no second time.
+   */
+  readonly ends?: KindEndsAsked;
+  /**
+   * Whether this deploy ends kinds the definitions no longer hold; default false so one case's deploy never ends another case's kinds.
+   */
+  readonly ends_kinds?: boolean;
 }
 
 /** Where the key signs, and its signers there: on the project wall, and on the environment's wall once it is founded. */
@@ -316,10 +343,19 @@ export class Sreg implements NodeHost, ActHost {
     const units = await this.#front.unitsOf(signer, kind);
     const listed: ListedUnit[] = [];
     for (const each of units.units) {
-      const facts = names.length === 0 ? [] : (await this.#front.namedUnit(signer, project, each.unit, names)).facts;
-      listed.push({ unit: each.unit, version: each.version, transaction: each.transaction, facts });
+      listed.push(await this.#listed(signer, project, each, names));
     }
     return listed;
+  }
+
+  /** The unit `each` of a list: with the facts of `names`, its holdings and its links when any are asked, and unread when none are. */
+  async #listed(signer: Signer, project: Id, each: KindUnit, names: readonly string[]): Promise<ListedUnit> {
+    const unit = { unit: each.unit, version: each.version, transaction: each.transaction };
+    if (names.length === 0) {
+      return { ...unit, facts: [] };
+    }
+    const { facts, holdings, links } = await this.#front.namedUnit(signer, project, each.unit, names);
+    return { ...unit, facts, holdings, links };
   }
 
   /** One page of the units of `kind` held to `query`, each with the facts of `names` asked of it. */
@@ -328,8 +364,7 @@ export class Sreg implements NodeHost, ActHost {
     const page = pageOf(await this.#front.unitsQueried(signer, kind, queryText(project, kind, query, this.#defined)));
     const units: ListedUnit[] = [];
     for (const each of page.units) {
-      const facts = names.length === 0 ? [] : (await this.#front.namedUnit(signer, project, each.unit, names)).facts;
-      units.push({ unit: each.unit, version: each.version, transaction: each.transaction, facts });
+      units.push(await this.#listed(signer, project, each, names));
     }
     return { units, next: page.next };
   }
@@ -346,13 +381,45 @@ export class Sreg implements NodeHost, ActHost {
   }
 
   /**
-   * Moves the definitions to the environment the key is of: the reconciliation loop. Each call posts the file and the acts signed so far; the
-   * answer's next steps are signed here and posted again, until the wall holds the file's version of every kind (`done`), the engine refuses a
-   * move (`refused`, with every unit that breaks it named), the waiting for the sealer runs out (`timed_out`), or the calls are used up. While kinds
-   * wait for the sealer, the same file and acts are posted again every `intervalMs`, at most ceil(timeoutMs / intervalMs) times.
+   * Validates a definitions file through the front's one definitions compiler without signing or applying any act: the deploy route
+   * with no acts, which parses the file and judges its kinds, rules, operation steps, unit references and limits against the wall.
+   * Returns what the file declares; a refused file throws the engine's `SregRefusal` with its code, line and field.
    */
-  async deploy(definitions: string, target: Target, wait: DeployWait = {}): Promise<DeployOutcome> {
-    const { intervalMs = DEPLOY_INTERVAL_MS, timeoutMs = DEPLOY_TIMEOUT_MS, onProgress } = wait;
+  async validateDefinitions(definitions: string): Promise<Defined> {
+    const placed = await this.#placement();
+    if (placed.environment === null) {
+      throw new EnvironmentWallNotFounded(placed.place.environment);
+    }
+    const target = placed.place.environment;
+    const project = placed.place.project.wall;
+    const wall = placed.environment.place.organization;
+    const body: DeployBody = {
+      definitions,
+      environment: target,
+      wall,
+      project_proof: proofBody(placed.project.proof(deployHash(project, target))),
+      wall_proof: proofBody(placed.environment.proof(deployHash(wall, target))),
+      acts: [],
+      ends_kinds: false,
+    };
+    await this.#front.deploy(project, body);
+    return compileDefinitions(project, definitions);
+  }
+
+  /**
+   * Moves the definitions to the environment the key is of: the reconciliation loop. Each call posts the file and the acts signed so far; the
+   * answer's next steps are signed here and posted again, until the wall holds the file's version of every kind (`done`), the engine refuses an
+   * act (`refused`, with its code, its words and every unit that breaks a move named), the waiting for the sealer runs out (`timed_out`), or the
+   * calls are used up. While kinds wait for the sealer, the same file and acts are posted again every `intervalMs`, at most
+   * ceil(timeoutMs / intervalMs) times. A kind the file no longer holds is deprecated last, and one it holds again is put back; `ends` moves the
+   * end of a deprecated kind. The outcome's `ending` names each deprecated or retired kind with its end.
+   *
+   * `reason` is why the definitions change: every act of the deploy is signed with it, and the deploys list, the acts list and a kind's versions
+   * show it beside the update's tag. A blank reason is refused `ReasonBlank`.
+   */
+  async deploy(definitions: string, target: Target, reason: string, options: DeployOptions = {}): Promise<DeployOutcome> {
+    const { intervalMs = DEPLOY_INTERVAL_MS, timeoutMs = DEPLOY_TIMEOUT_MS, onProgress, ends = {}, ends_kinds = false } = options;
+    const asked = askedEnds(ends);
     const waitCalls = Math.ceil(Math.round((timeoutMs / intervalMs) * 1e9) / 1e9);
     const placed = await this.#placement();
     if (target !== placed.place.environment) {
@@ -366,6 +433,7 @@ export class Sreg implements NodeHost, ActHost {
     const [projectSigner, wallSigner] = [placed.project, placed.environment];
     const applied: AppliedAct[] = [];
     let acts: readonly DeployActBody[] = [];
+    let ending: readonly KindEnd[] = [];
     let defined: Defined | null = null;
     let call = 0;
     let moving = 0;
@@ -380,21 +448,30 @@ export class Sreg implements NodeHost, ActHost {
         project_proof: proofBody(projectSigner.proof(deployHash(project, target))),
         wall_proof: proofBody(wallSigner.proof(deployHash(wall, target))),
         acts,
+        ends_kinds,
+        reason,
       };
       const answer = await this.#front.deploy(project, body);
       applied.push(...answer.applied);
+      ending = answer.kindEnds === null ? [] : answer.kindEnds.ending;
       if (defined === null) {
         defined = compileDefinitions(project, definitions);
         this.#defined = defined;
       }
       switch (answer.refusal.case) {
         case "refused":
-          return { case: "refused", refusal: answer.refusal, applied, calls: call };
+          return { case: "refused", refusal: answer.refusal, applied, calls: call, ending };
         case "none":
           break;
       }
       if (answer.done) {
-        return { case: "done", applied, calls: call };
+        const moves = endsToMove(asked, ending);
+        if (moves.length === 0) {
+          return { case: "done", applied, calls: call, ending };
+        }
+        moving += 1;
+        acts = moves.map((end) => ({ wall, command: toBase64(endCommand(end, wallSigner, reason).bytes) }));
+        continue;
       }
       if (answer.next.length === 0) {
         if (answer.sealing.length === 0) {
@@ -407,7 +484,7 @@ export class Sreg implements NodeHost, ActHost {
           onProgress?.({ case: "sealing", kinds: answer.sealing });
         }
         if (waiting >= waitCalls) {
-          return { case: "timed_out", kinds: answer.sealing, applied, calls: call };
+          return { case: "timed_out", kinds: answer.sealing, applied, calls: call, ending };
         }
         await new Promise<void>((resolve) => setTimeout(resolve, intervalMs));
         continue;
@@ -419,7 +496,7 @@ export class Sreg implements NodeHost, ActHost {
         return { wall: step.wall, command: toBase64(stepCommand(step, signer, compiled).bytes) };
       });
     }
-    return { case: "unfinished", applied, calls: call };
+    return { case: "unfinished", applied, calls: call, ending };
   }
 }
 
@@ -450,15 +527,15 @@ export class UnitHasNoVersion extends Error {
 export class KindClient {
   constructor(private readonly db: Sreg, readonly name: string) {}
 
-  /** Starts a unit of the kind stating `facts` by name; its id is read back from the kind's units by the transaction that made it. */
+  /** Starts a unit of the kind stating `facts` by name; its id is the one the act's answer names as started, with no unit list read. */
   async start(facts: { readonly [name: string]: FactInput }, why: Why = {}): Promise<StartedUnit> {
     const reason = why.reason === undefined ? `starts a ${this.name}` : why.reason;
     const applied = await this.db.write(startBody(reason, this.name, facts, this.db.definitions()), why);
-    const unit = await this.db.started(this.name, applied.transaction);
-    if (unit === null) {
+    const unit = applied.started[0];
+    if (applied.started.length !== 1 || unit === undefined) {
       throw new UnitOfTransactionNotFound(this.name, applied.transaction);
     }
-    return { ...applied, unit: unit.unit };
+    return { ...applied, unit };
   }
 
   /** States `facts` of the unit by name. With `expect`, the version of the unit the caller read (`versionOf`): the engine refuses the act JG1390, writing nothing, when the unit has moved past it. */

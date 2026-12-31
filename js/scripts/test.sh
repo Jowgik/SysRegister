@@ -68,6 +68,12 @@ docker run --rm --network host --cpus="$cpus" -e CARGO_BUILD_JOBS="$cpus" $build
   -e JOWGIK_BYTES_DIR="/work/${work#"$root/"}/bytes" -v "$root:/work" -v "$sdk_root/crates/front/tests/bytes_call.rs:/work/crates/front/tests/bytes_call.rs:ro" \
   -v "$root/.cache/cargo:/cargo" -w /work "$image" cargo test --locked -p front --test bytes_call 2>&1 | tail -12
 
+echo "== bytes: the engine writes grants given within a scope as signed commands (crates/front/tests/bytes_scope.rs)"
+# shellcheck disable=SC2086 # build_env is a list of -e flags, split on purpose
+docker run --rm --network host --cpus="$cpus" -e CARGO_BUILD_JOBS="$cpus" $build_env --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo \
+  -e JOWGIK_BYTES_DIR="/work/${work#"$root/"}/bytes" -v "$root:/work" -v "$sdk_root/crates/front/tests/bytes_scope.rs:/work/crates/front/tests/bytes_scope.rs:ro" \
+  -v "$root/.cache/cargo:/cargo" -w /work "$image" cargo test --locked -p front --test bytes_scope 2>&1 | tail -12
+
 # The portal's key, made by the jowgik command; its public half is the front's portal key. The sealer's key is made by the stack.
 cli="$root/target/debug/jowgik"
 publics() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).public)'; }

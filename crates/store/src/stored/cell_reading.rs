@@ -17,9 +17,9 @@ impl Cell {
 
     /// The cell's value, or `None` where the row states it absent as a column of `kind`; an absence of another kind is
     /// `StoredKindMismatch`.
-    pub(super) fn held(&self, kind: Kind) -> Result<Option<&Self>, Refusal> {
+    pub(super) fn held(&self, kind: &Kind) -> Result<Option<&Self>, Refusal> {
         match self {
-            Self::Absent(stated) => if *stated == kind { Ok(None) } else { Err(Refusal::StoredKindMismatch) },
+            Self::Absent(stated) => if stated == kind { Ok(None) } else { Err(Refusal::StoredKindMismatch) },
             Self::Id(_) | Self::Time(_) | Self::Int(_) | Self::Flag(_) | Self::Text(_) | Self::Bytes(_) | Self::Leaf(_) => Ok(Some(self)),
         }
     }

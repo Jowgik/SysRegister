@@ -71,11 +71,9 @@ impl Limits {
     #[must_use]
     pub const fn span(&self) -> (i64, i64) {
         match self {
-            Self::Time(span) => (span.least, span.most),
-            Self::Amount(span) => (span.least, span.most),
+            Self::Time(span) | Self::Amount(span) | Self::Bytes(span) | Self::Number(span) => (span.least, span.most),
             Self::YesNo(allowed) => allowed.span(),
             Self::Text(text) => (text.length.least, text.length.most),
-            Self::Bytes(span) | Self::Number(span) => (span.least, span.most),
             Self::Decimal(decimal) => (decimal.units.least, decimal.units.most),
         }
     }

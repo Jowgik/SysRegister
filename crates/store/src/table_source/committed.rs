@@ -1,5 +1,7 @@
 //! Finds a generated block in committed source.
 
+use crate::table_source::refused::Refused;
+
 /// The line that opens the generated block in `table.rs`.
 pub const BEGIN: &str = "// BEGIN GENERATED TABLES";
 /// The line that closes it.
@@ -13,7 +15,7 @@ pub const STEPS_END: &str = "// END GENERATED STEPS";
 ///
 /// # Errors
 /// The source holds no `BEGIN` line, or no `END` after it.
-pub fn committed(source: &str) -> Result<String, String> {
+pub fn committed(source: &str) -> Result<String, Refused> {
     between(source, BEGIN, END)
 }
 
@@ -21,12 +23,12 @@ pub fn committed(source: &str) -> Result<String, String> {
 ///
 /// # Errors
 /// The source holds no `STEPS_BEGIN` line, or no `STEPS_END` after it.
-pub fn committed_steps(source: &str) -> Result<String, String> {
+pub fn committed_steps(source: &str) -> Result<String, Refused> {
     between(source, STEPS_BEGIN, STEPS_END)
 }
 
-fn between(source: &str, begin: &str, end: &str) -> Result<String, String> {
-    let (_before, rest) = source.split_once(begin).ok_or_else(|| format!("no {begin} line"))?;
-    let (block, _after) = rest.split_once(end).ok_or_else(|| format!("no {end} line"))?;
+fn between(source: &str, begin: &'static str, end: &'static str) -> Result<String, Refused> {
+    let (_before, rest) = source.split_once(begin).ok_or(Refused::LineMissing(begin))?;
+    let (block, _after) = rest.split_once(end).ok_or(Refused::LineMissing(end))?;
     Ok(block.trim_matches('\n').to_owned() + "\n")
 }

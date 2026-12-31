@@ -26,7 +26,7 @@ const fn ranged(fact_type: &FactType) -> bool {
 impl Front {
     /// The tests of the query's conditions, each by the attribute its name resolves to, refused when the kind lacks the fact, the fact is
     /// sensitive, the value is not of the fact's declared type or the operator is not one its type allows.
-    pub(super) fn tests_of(asked: &QueryRead, names: Names, known: &BTreeSet<Uuid>, standing: &BTreeMap<Uuid, engine::declaration::fact::FactDeclaration>, held: &Held) -> Result<Tests, Refusal> {
+    pub(super) fn tests_of(asked: &QueryRead, names: &Names, known: &BTreeSet<Uuid>, standing: &BTreeMap<Uuid, engine::declaration::fact::FactDeclaration>, held: &Held) -> Result<Tests, Refusal> {
         let marks = described(held);
         let conditions: &[Condition] = match &asked.body.conditions {
             Some(stated) => stated,
@@ -46,8 +46,8 @@ impl Front {
             }
             let value = condition.value.scalar();
             let test = match (&condition.op, &condition.to, &condition.comparison) {
-                (Op::Contains, None, Some(named)) => {
-                    let comparison = Comparison::named(named).ok_or(Refusal::QueryValueWrong)?.under(held.unique_comparison(attribute).as_ref());
+                (Op::Contains, None, Some(word)) => {
+                    let comparison = Comparison::named(word).ok_or(Refusal::QueryValueWrong)?.under(held.unique_comparison(attribute).as_ref());
                     contained.push(Contained { attribute, part: condition.value.part()?, comparison });
                     continue;
                 }

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from . import carried
 from ._words import AGENT_KIND_VERSION
+from .bodies import CreationBody, Environment
 from .claim import Signer, put_received
 from .command import COMMAND_TAG, Operation, action_of
 from .declaration import FactDeclaration, TextClass, TextLimits, declaration_fields, put_declaration
@@ -19,7 +20,9 @@ from .ids import Id
 from .node_id import begun_node_id
 from .key import Place
 from .leaf import Domain, Field, f_absent, f_bytes, f_count, f_id, f_int, f_text, leaf
+from .octets import to_base64
 from .put import Put
+from .scope import OPEN, scope_bytes
 from .shelf import Facets, KindClass, agent_body
 
 GRANT_KIND = "grant"
@@ -46,8 +49,8 @@ _GRANTED = (
     Operation.ERASE,
 )
 
-OPEN_SCOPE = Put().count(0).done()
-"""The scope of an open grant: no clause, a count of none."""
+OPEN_SCOPE = scope_bytes(OPEN)
+"""The bytes of an open grant's scope, which a founding gives every one of its grants."""
 
 
 @dataclass(frozen=True)
@@ -152,3 +155,14 @@ def creation_bytes(creation: CreationInput) -> bytes:
     # What the act is to its wall: it founds it (case 2); no call (generic, case 1); no reads; the transaction under the generic kind.
     put.number(2).number(1).count(0).number(1)
     return put.done()
+
+
+def creation_body(creation: CreationInput, environment: Environment) -> CreationBody:
+    """The body of `POST /v1/walls/{wall}/founding`: the creation command, its key's public half and the environment the wall was issued
+    in, so a front that paused or restarted after the issue still founds it."""
+    place = creation.place
+    return {
+        "command": to_base64(creation_bytes(creation)),
+        "environment": environment,
+        "key": {"origin": place.origin, "id": place.key_id, "agent": place.agent, "public": to_base64(creation.signer.key.public_bytes)},
+    }

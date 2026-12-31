@@ -2,7 +2,7 @@
 //! the head store, as the separate sealer does (design.md E5), and the act is read from the front. A harness that runs the sealer's own
 //! binary reads the act from the front and signs nothing from here.
 
-use super::common::{AGENT, shown};
+use super::common::AGENT;
 use super::declared::{Exchange, declaring_read};
 use base::id::Uuid;
 use engine::keys::{KeyService, KeyStore};
@@ -15,11 +15,12 @@ use sealer::s3::{S3Heads, Trust};
 use sealer::signing::Outcome;
 use serde_json::Value;
 use std::sync::Arc;
+use support::failure::Failure;
 
 /// What a harness's server gives the sealing: one request, and the databases the sealer reads a wall's chain from.
 pub(crate) trait Front {
     /// One request over its own connection: `proof` goes in the `jowgik-proof` header, `body` as JSON. The status and the JSON.
-    fn exchange(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<(u16, Value), String>;
+    fn exchange(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<(u16, Value), Failure>;
 
     /// The URL of the database that holds the walls of `environment`.
     fn database(&self, environment: Environment) -> &str;
@@ -32,7 +33,7 @@ pub(crate) trait Front {
 }
 
 impl<T: Front> Exchange for T {
-    fn ask(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<(u16, Value), String> {
+    fn ask(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<(u16, Value), Failure> {
         self.exchange(method, path, proof, body)
     }
 }
@@ -42,21 +43,21 @@ impl<T: Front> Exchange for T {
 ///
 /// # Errors
 /// The head store, the key service or the database unreachable, a wall the database did not found, or a chain the sealer withheld, shown.
-pub(crate) fn seal(front: &impl Front, wall: Uuid, environment: Environment) -> Result<usize, String> {
+pub(crate) fn seal(front: &impl Front, wall: Uuid, environment: Environment) -> Result<usize, Failure> {
     support::project::run(async {
         let sealer = support::project::sealer();
-        let bucket = std::env::var("HEAD_STORE_BUCKET").map_err(shown)?;
-        let trust = Trust::from_env().map_err(shown)?;
-        let mut store = S3Heads::connect(sealer.key(), bucket.clone(), 1, &trust).await.map_err(shown)?;
-        let reader = S3Heads::connect(sealer.key(), bucket, 1, &trust).await.map_err(shown)?;
-        let service: Arc<dyn KeyService> = Arc::new(KeyStore::connect(front.keys(), 2).await.map_err(shown)?);
-        let walls = Walls::connect(front.database(environment), 2, service, Anchor::new(Arc::new(reader), sealer.key())).await.map_err(shown)?;
-        let reopened = walls.reopen_all(&Clock::System).await.map_err(shown)?;
-        let opened = reopened.iter().find(|each| each.wall() == wall).ok_or_else(|| format!("the wall {wall} is not among the walls the database founded"))?;
-        let chain = walls.stored_chain(opened.writer().map_err(shown)?).await.map_err(shown)?;
-        match sealer.seal_log(chain, &mut store).await.map_err(shown)? {
+        let bucket = std::env::var("HEAD_STORE_BUCKET").map_err(|why| Failure::variable("HEAD_STORE_BUCKET", why))?;
+        let trust = Trust::from_env().map_err(|why| Failure::missing("trust of the head store", &why))?;
+        let mut store = S3Heads::connect(sealer.key(), bucket.clone(), 1, &trust).await?;
+        let reader = S3Heads::connect(sealer.key(), bucket, 1, &trust).await?;
+        let service: Arc<dyn KeyService> = Arc::new(KeyStore::connect(front.keys(), 2).await?);
+        let walls = Walls::connect(front.database(environment), 2, service, Anchor::new(Arc::new(reader), sealer.key())).await?;
+        let reopened = walls.reopen_all(&Clock::System).await?;
+        let opened = reopened.iter().find(|each| each.wall() == wall).ok_or_else(|| Failure::missing("wall among the walls the database founded", &wall))?;
+        let chain = walls.stored_chain(opened.writer().map_err(Clone::clone)?).await?;
+        match sealer.seal_log(chain, &mut store).await? {
             Outcome::Signed(written) => Ok(written),
-            Outcome::Withheld(report) => Err(format!("the sealer withheld the chain of {wall}: {report:?}")),
+            Outcome::Withheld(report) => Err(Failure::missing("signature of the chain", &report).within(&wall)),
         }
     })
 }
@@ -67,7 +68,7 @@ pub(crate) fn seal(front: &impl Front, wall: Uuid, environment: Environment) -> 
 ///
 /// # Errors
 /// The sealer's or the front's refusal, shown; an answer with no declaring act or one that does not decode.
-pub(crate) fn declaring_of(front: &impl Front, environment: Environment, place: &Place, secret: &[u8]) -> Result<Declaring, String> {
+pub(crate) fn declaring_of(front: &impl Front, environment: Environment, place: &Place, secret: &[u8]) -> Result<Declaring, Failure> {
     let _written = seal(front, place.wall(), environment)?;
     declaring_read(front, place, secret, AGENT)
 }

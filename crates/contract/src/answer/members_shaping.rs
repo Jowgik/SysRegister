@@ -4,27 +4,19 @@ use crate::answer::members::{ChangeAnswer, MemberAnswer, MembersAnswer};
 use crate::refusal::Refusal;
 use base::id::Uuid;
 use base::mark::Read as Marked;
-use node::change::{Change, Step};
+use node::change::Change;
 use node::member::{Atom, Member};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 /// The name of an atom on the wire, each written once.
-const fn atom_word(atom: Atom) -> &'static str {
+const fn atom_word(atom: &Atom) -> &'static str {
     match atom {
         Atom::Record => "record",
         Atom::Trigger => "trigger",
         Atom::Action => "action",
         Atom::Transaction => "transaction",
         Atom::Node => "node",
-    }
-}
-
-/// Whether a step joins.
-pub(super) const fn joins(step: Step) -> bool {
-    match step {
-        Step::Join => true,
-        Step::Leave => false,
     }
 }
 
@@ -35,7 +27,7 @@ impl ChangeAnswer {
             transaction: change.transaction().to_string(),
             time,
             line: change.line(),
-            joined: joins(change.step()),
+            joined: change.step().joins(),
             sequence: change.sequence(),
             place: change.place(),
             count_after: change.count_after(),
@@ -62,13 +54,13 @@ impl MembersAnswer {
         let mut members = Vec::with_capacity(by_member.len());
         for (member, mut rows) in by_member {
             rows.sort_by_key(|row| row.sequence());
-            let current = rows.last().is_some_and(|last| joins(last.step()));
+            let current = rows.last().is_some_and(|last| last.step().joins());
             let mut shown = Vec::with_capacity(rows.len());
             for row in rows {
                 let time = *times.get(&row.transaction()).ok_or(Refusal::TransactionUnknown)?;
                 shown.push(ChangeAnswer::of(row, time));
             }
-            members.push(MemberAnswer { atom: String::from(atom_word(member.atom())), member: member.id().to_string(), current, changes: shown });
+            members.push(MemberAnswer { atom: String::from(atom_word(&member.atom())), member: member.id().to_string(), current, changes: shown });
         }
         Ok(Self { node: node.to_string(), kind: String::from(kind), version, members })
     }

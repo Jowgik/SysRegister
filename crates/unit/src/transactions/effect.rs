@@ -3,7 +3,7 @@
 use crate::refusal::Refusal;
 
 /// What a part of a transaction does (founder-rulings.md#transaction, rule 1).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone,PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Effect {
     /// Value moves by a path.
     Value,

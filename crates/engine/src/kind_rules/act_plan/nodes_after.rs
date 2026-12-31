@@ -2,49 +2,113 @@
 
 use crate::cause::Cause;
 use crate::command::{Changed, Content};
+use crate::kind_rules::act_plan::after_act::AfterAct;
 use crate::kind_rules::act_plan::block::Block;
-use crate::kind_rules::act_plan::followed::Followed;
-use crate::kind_rules::act_plan::heard::Heard;
 use crate::kind_rules::act_plan::parts::ActPlan;
 use crate::kind_rules::act_plan::pinning::Pinning;
 use crate::kind_rules::act_plan::seen::Seen;
 use crate::kind_rules::act_plan::standing::Standing;
-use crate::kind_rules::kinds::WallKinds;
-use crate::kind_rules::refusal::Rule;
+use crate::kind_rules::kinds::{Held, JudgedUnder, WallKinds};
 use base::id::Uuid;
-use node::change::Step;
 use record::start::Under;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use unit::membership::Node;
+use unit::membership::{Direction, Settling};
 
 impl ActPlan {
-    /// The nodes of every membership kind the act's memberships and node changes touch, as they stand after the act, each kind's
-    /// with the nodes its rules need to judge the act as they would judge every node of the kind: every node of the kind that holds
-    /// a member of a node the act touches, or a node the act touches as a member, or a member that leaves one (design.md section 3:
-    /// "Current members and count are keyed reads"). Every node of the kind stood under its rules before the act, each act judged
-    /// and each move judged against every node (`judge::carry`), and the act changes only the nodes it touches and the members of
-    /// those; so a node size, a member's count of nodes, a pair and a member set the act can break are each among these, read by
-    /// key, and the cost of an act does not grow with the nodes of the wall. Where a member's count has a floor, a member of a node
-    /// reached only through another is judged too, so the nodes are followed through their members until none is new.
-    pub(super) fn blocks_of(mut self, content: &Content, standing: &impl Standing, kinds: &WallKinds) -> Result<Self, Cause> {
-        let mut begun_with: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
-        // Keyed by unit: the kind each unit the act starts is realized under.
-        let started: BTreeMap<Uuid, Under> = content.starts().iter().map(|starting| (starting.unit(), starting.kind().clone())).collect();
-        let mut pinned: BTreeMap<Uuid, Under> = BTreeMap::new();
-        for begun in content.links().begun() {
-            if content.grants(begun.id()).is_none() {
-                let _new = pinned.insert(begun.id(), begun.under().clone());
-                let _members = begun_with.insert(begun.id(), begun.members().iter().map(|member| member.id()).collect());
+    /// What the act changes of the nodes of every membership kind its memberships and node changes touch, as they stand after the act:
+    /// each node it touches by the count of its members, and each member whose state or count of nodes it changes by the count of its
+    /// nodes, both kept by the standing and read by key (ADR 0020, decision 5; design.md section 3: "Current members and count are keyed
+    /// reads"). Every node of the kind stood under its rules before the act, each act judged and each move judged against every node
+    /// (`judge::carry`), and the act changes only the nodes it touches and the members of those; so a node size, a member's count of
+    /// nodes, a pair and a member set the act can break are each among these, and the cost of an act grows with neither the nodes of the
+    /// wall nor the members of a node. The members themselves are read only where a rule is over them: a nested kind, pair uniqueness, no
+    /// duplicate nodes, and a node rule that reads their facts.
+    pub(super) fn blocks_of(mut self, content: &Content, standing: &impl Standing, judged: &JudgedUnder<'_>) -> Result<Self, Cause> {
+        let begun = content.links().begun().iter().filter(|begun| content.grants(begun.id()).is_none());
+        let pinned: BTreeMap<Uuid, Under> = begun.map(|begun| (begun.id(), begun.under().clone())).collect();
+        let pinned = Self::with_outer_nodes(Self::with_touched_nodes(pinned, content, standing), standing, judged.kinds())?;
+        // The nodes the act touches keyed by the name of the kind each is pinned to, with every pin of that name: a pin's nodes are
+        // read by its name's key, never by a scan of every node touched.
+        let mut named: BTreeMap<&str, (BTreeSet<&Under>, BTreeSet<Uuid>)> = BTreeMap::new();
+        for (node, pin) in &pinned {
+            let (pins, nodes) = match named.entry(pin.name()) {
+                Entry::Occupied(held) => held.into_mut(),
+                Entry::Vacant(first) => first.insert((BTreeSet::new(), BTreeSet::new())),
+            };
+            let _new = pins.insert(pin);
+            let _new = nodes.insert(*node);
+        }
+        let after = AfterAct::of(content, standing, judged);
+        for (pins, nodes) in named.values() {
+            for pin in pins {
+                self = self.block(Self::block_after(pin, nodes, &after)?);
             }
         }
+        Ok(self)
+    }
+
+    /// What the act changes of the nodes of the kind `pin` names, `touched` the nodes of it the act touches.
+    ///
+    /// # Errors
+    /// The refusal of `WallKinds::resolved`; the refusals of `AfterAct`, of a state or a value that cannot be read among them.
+    fn block_after(pin: &Under, touched: &BTreeSet<Uuid>, after: &AfterAct<'_, impl Standing>) -> Result<Block, Cause> {
+        let name = pin.name();
+        let held = after.kinds().resolved(pin).map_err(Cause::Kind)?;
+        let body = match held.as_ref() {
+            Held::Membership(kind) => kind.body(),
+            // A kind of another class judges no node: its own check refuses them (`Held::checks`).
+            Held::Agent(_) | Held::Entity(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Ok(Block::settling(pin.clone(), Settling::none(), BTreeMap::new())),
+        };
+        let judged: BTreeSet<Uuid> = touched.iter().copied().chain(after.holding_edited(touched, name)).collect();
+        let mut settling = Settling::none();
+        let mut states: BTreeMap<Uuid, String> = BTreeMap::new();
+        let mut seen: BTreeMap<Uuid, Seen> = BTreeMap::new();
+        for node in &judged {
+            let facts = after.facts(*node)?;
+            let state = Self::state_in(after.kinds(), pin, &facts).map_err(Cause::Kind)?;
+            settling = settling.with_node(*node, &state, after.heads_of(*node, name)?);
+            match body.direction() {
+                Direction::Flat => {}
+                Direction::Nested(_) => settling = settling.with_nested(*node, after.whole(*node, name, &state)?),
+            }
+            if touched.contains(node) {
+                let members = if body.node_rules().reads_members() { Some(after.heard(*node, name)?) } else { None };
+                let _first = seen.insert(*node, Seen { facts: Self::listed(&facts), members });
+            }
+            let _first = states.insert(*node, state);
+        }
+        // A member's count of nodes is judged only where the kind bounds one: a kind that states every such count any refuses none.
+        if body.bounds_members() {
+            for member in after.members_changed(&judged, name, body.state()) {
+                let nodes = after.nodes_of(member, name, &states, body.state())?;
+                // A member in no node of the kind is held by none of its rules.
+                if nodes.total() > 0 {
+                    let (_pin, state) = after.stands(member)?;
+                    settling = settling.with_member(member, &state, nodes);
+                }
+            }
+        }
+        if body.compares_sets() {
+            let mut sets = after.sets(touched, name);
+            for node in judged.difference(touched) {
+                let _held = sets.insert(*node, after.members_of(*node, name));
+            }
+            settling = settling.with_sets(sets);
+        }
+        Ok(Block::settling(pin.clone(), settling, seen))
+    }
+
+    /// `pinned` with the nodes the act joins, leaves or changes, and those that hold a unit it changes, each under the kind it is
+    /// pinned to.
+    fn with_touched_nodes(mut pinned: BTreeMap<Uuid, Under>, content: &Content, standing: &impl Standing) -> BTreeMap<Uuid, Under> {
         let steps = content.links().steps();
         let touched_nodes = steps.iter().map(|(_member, node, _step)| *node).chain(content.changes().iter().flat_map(|change| match change.changed() {
             Changed::Node(node) => BTreeSet::from([node]),
             Changed::Unit(member) => standing.nodes_holding(member),
         }));
         for node in touched_nodes {
-            if let std::collections::btree_map::Entry::Vacant(unread) = pinned.entry(node) {
+            if let Entry::Vacant(unread) = pinned.entry(node) {
                 match standing.pin_of(node) {
                     Pinning::Under(pin) => {
                         let _pin = unread.insert(pin);
@@ -53,113 +117,33 @@ impl ActPlan {
                 }
             }
         }
-        // The act's joins and leaves keyed by the node they are of, each node's in the order asked: read by key below.
-        let mut steps_at: BTreeMap<Uuid, Vec<(Uuid, Step)>> = BTreeMap::new();
-        for (member, node, step) in &steps {
-            let group = match steps_at.entry(*node) {
-                Entry::Occupied(held) => held.into_mut(),
-                Entry::Vacant(first) => first.insert(Vec::new()),
-            };
-            group.push((member.id(), step.clone()));
-        }
-        // The members of a node after the act: those it is begun with, or those it holds now read by its key, with the act's joins
-        // and leaves of it.
-        let members_after = |node: Uuid, kind: &str| -> BTreeSet<Uuid> {
-            let mut members = match begun_with.get(&node) {
-                Some(begun) => begun.clone(),
-                None => standing.members_of(node, kind),
-            };
-            for (member, step) in steps_at.get(&node).into_iter().flatten() {
-                match step {
-                    Step::Join => {
-                        let _new = members.insert(*member);
-                    }
-                    Step::Leave => {
-                        let _was = members.remove(member);
-                    }
+        pinned
+    }
+
+    /// `pinned` with every outer node that holds one of its nodes. An inner node the act touches is judged with the outer node that
+    /// holds it (design.md section 3: "the rest in a node nested inside it"): each node holding a node pinned here, of a kind nested in
+    /// that node's kind, is pinned too, and so up every level of nesting, each read by key.
+    ///
+    /// # Errors
+    /// The refusal of `ActPlan::nests`.
+    fn with_outer_nodes(mut pinned: BTreeMap<Uuid, Under>, standing: &impl Standing, kinds: &WallKinds) -> Result<BTreeMap<Uuid, Under>, Cause> {
+        let mut climbing: Vec<(Uuid, String)> = pinned.iter().map(|(node, pin)| (*node, pin.name().to_owned())).collect();
+        while let Some((node, name)) = climbing.pop() {
+            for outer in standing.nodes_holding(node) {
+                if pinned.contains_key(&outer) {
+                    continue;
                 }
-            }
-            members
-        };
-        // The nodes the act touches keyed by the name of the kind each is pinned to, with every pin of that name: a pin's nodes are
-        // read by its name's key, never by a scan of every node touched.
-        let mut named: BTreeMap<&str, (BTreeSet<&Under>, Vec<Uuid>)> = BTreeMap::new();
-        for (node, pin) in &pinned {
-            let (pins, nodes) = match named.entry(pin.name()) {
-                Entry::Occupied(held) => held.into_mut(),
-                Entry::Vacant(first) => first.insert((BTreeSet::new(), Vec::new())),
-            };
-            let _new = pins.insert(pin);
-            nodes.push(*node);
-        }
-        let mut after: BTreeMap<Under, BTreeMap<Uuid, BTreeSet<Uuid>>> = BTreeMap::new();
-        for (name, (pins, nodes)) in &named {
-            for pin in pins {
-                let floor = Self::member_floor(kinds, pin).map_err(Cause::Kind)?;
-                let mut sets: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
-                // Who the nodes the rules read are reached through: each node the act touches of the kind, as a member of other nodes,
-                // each of its members after the act, and each member the act takes out of one.
-                let mut reach: Vec<Uuid> = Vec::new();
-                for node in nodes {
-                    let members = members_after(*node, name);
-                    reach.push(*node);
-                    reach.extend(members.iter().copied());
-                    for (member, step) in steps_at.get(node).into_iter().flatten() {
-                        if *step == Step::Leave {
-                            reach.push(*member);
+                match standing.pin_of(outer) {
+                    Pinning::Under(outer_pin) => {
+                        if Self::nests(kinds, &outer_pin, &name).map_err(Cause::Kind)? {
+                            climbing.push((outer, outer_pin.name().to_owned()));
+                            let _new = pinned.insert(outer, outer_pin);
                         }
                     }
-                    let _new = sets.insert(*node, members);
+                    Pinning::GrantNode | Pinning::UnknownUnit => {}
                 }
-                let mut asked: BTreeSet<Uuid> = BTreeSet::new();
-                while let Some(member) = reach.pop() {
-                    if !asked.insert(member) {
-                        continue;
-                    }
-                    for node in standing.nodes_holding(member) {
-                        if sets.contains_key(&node) || !standing.pin_of(node).names(pin.name()) {
-                            continue;
-                        }
-                        let members = members_after(node, pin.name());
-                        match floor {
-                            Followed::Members => reach.extend(members.iter().copied()),
-                            Followed::Touched => {}
-                        }
-                        let _new = sets.insert(node, members);
-                    }
-                }
-                let _first = after.insert((*pin).clone(), sets);
             }
         }
-        let edits = Self::edits_of(content);
-        for (pin, sets) in after {
-            let mut held: BTreeMap<Uuid, Node> = BTreeMap::new();
-            let mut seen: BTreeMap<Uuid, Seen> = BTreeMap::new();
-            for (node, members) in sets {
-                let facts = Self::facts_after(&edits, standing, node)?;
-                let state = Self::state_in(kinds, &pin, &facts).map_err(Cause::Kind)?;
-                let mut judged = Node::in_state(&state);
-                let mut heard = Vec::with_capacity(members.len());
-                for member in members {
-                    let member_facts = Self::facts_after(&edits, standing, member)?;
-                    let member_pin = match started.get(&member) {
-                        Some(pin) => pin.clone(),
-                        None => match standing.pin_of(member) {
-                            Pinning::Under(pin) => pin,
-                            Pinning::GrantNode | Pinning::UnknownUnit => return Err(Cause::Kind(Rule::NodeStateUnreadable)),
-                        },
-                    };
-                    let member_state = Self::state_in(kinds, &member_pin, &member_facts).map_err(Cause::Kind)?;
-                    judged = judged.with(member, &member_state);
-                    heard.push(Heard { id: member, kind: member_pin.name().to_owned(), state: member_state, facts: Self::listed(&member_facts) });
-                }
-                if pinned.contains_key(&node) {
-                    let _new = seen.insert(node, Seen { facts: Self::listed(&facts), members: heard });
-                }
-                let _kept = held.insert(node, judged);
-            }
-            self = self.block(Block::of(pin, held, seen));
-        }
-        Ok(self)
+        Ok(pinned)
     }
 }

@@ -19,13 +19,9 @@ use std::net::TcpStream;
 use std::process::{Child, Stdio};
 use std::sync::Arc;
 use support::database::Database;
+use support::failure::Failure;
 use trigger::claim::{Claim, Custom, Signer};
 use trigger::key::OriginKey;
-
-/// A refusal or a failure as the text a test returns.
-pub(crate) fn shown<T: std::fmt::Debug>(failure: T) -> String {
-    format!("{failure:?}")
-}
 
 /// A secret of 32 bytes from two issued ids.
 pub(crate) fn secret() -> Vec<u8> {
@@ -41,25 +37,25 @@ pub(crate) struct Reply {
 
 impl Reply {
     /// The reply must have this status and this code.
-    pub(crate) fn refused(&self, status: u16, code: &str, what: &str) -> Result<(), String> {
+    pub(crate) fn refused(&self, status: u16, code: &str, what: &str) -> Result<(), Failure> {
         if self.status == status && self.body.get("code").and_then(Value::as_str) == Some(code) {
             Ok(())
         } else {
-            Err(format!("{what}: want {status} {code}, got {self:?}"))
+            Err(Failure::unequal("the refusal", &(status, code), self).within(what))
         }
     }
 
     /// The reply must be a 200 with this text field: the field's text.
-    pub(crate) fn text(&self, field: &str, what: &str) -> Result<String, String> {
+    pub(crate) fn text(&self, field: &str, what: &str) -> Result<String, Failure> {
         if self.status != 200 {
-            return Err(format!("{what}: want 200, got {self:?}"));
+            return Err(Failure::unequal("the status", &200, self).within(what));
         }
-        self.body.get(field).and_then(Value::as_str).map(String::from).ok_or_else(|| format!("{what}: no text {field} in {self:?}"))
+        self.body.get(field).and_then(Value::as_str).map(String::from).ok_or_else(|| Failure::missing("text", self).within(field).within(what))
     }
 
     /// The reply must be an applied act.
-    pub(crate) fn applied(&self, what: &str) -> Result<(), String> {
-        if self.status == 200 && self.body.get("outcome").and_then(Value::as_str) == Some("applied") { Ok(()) } else { Err(format!("{what}: want applied, got {self:?}")) }
+    pub(crate) fn applied(&self, what: &str) -> Result<(), Failure> {
+        if self.status == 200 && self.body.get("outcome").and_then(Value::as_str) == Some("applied") { Ok(()) } else { Err(Failure::unequal("the outcome", "applied", self).within(what)) }
     }
 }
 
@@ -84,13 +80,13 @@ impl Drop for Server {
 }
 
 impl Server {
-    pub(crate) fn start() -> Result<Self, String> {
+    pub(crate) fn start() -> Result<Self, Failure> {
         let (sandbox, live, keys) = (Database::create("sandbox")?, Database::create("live")?, Database::create("keys")?);
         let portal = secret();
-        let portal_key = OriginKey::new(|_named| id::issue(), &portal).map_err(shown)?.public();
+        let portal_key = OriginKey::new(|_named| id::issue(), &portal)?.public();
         let sealer_key = std::env::temp_dir().join(format!("jowgik-front-product-close-{}.key", id::issue()));
         let environment = support::head_store(&sealer_key)?;
-        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(shown)?;
+        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(|why| Failure::file(&sealer_key, why))?;
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sreg-front"))
             .envs(environment)
             .env("SREG_FRONT_ADDRESS", "127.0.0.1:0")
@@ -100,71 +96,71 @@ impl Server {
             .env("SREG_PORTAL_KEY", base64(&portal_key.bytes()))
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(shown)?;
-        let stdout = child.stdout.take().ok_or_else(|| String::from("the front has no stdout"))?;
-        let mut line = String::new();
-        let _read = BufReader::new(stdout).read_line(&mut line).map_err(shown)?;
-        let address = line.trim().strip_prefix("listening ").ok_or_else(|| format!("the front did not listen: {line:?}"))?.to_owned();
+            .spawn()?;
+        let stdout = child.stdout.take().ok_or_else(|| Failure::missing("stdout", &child))?;
+        let mut printed = String::new();
+        let _read = BufReader::new(stdout).read_line(&mut printed)?;
+        let address = printed.trim().strip_prefix("listening ").ok_or_else(|| Failure::missing("address the front listens on", &printed))?.to_owned();
         Ok(Self { child, address, sealer_key, portal, sandbox, live, keys })
     }
 
     /// One request over its own connection: `proof` goes in the `jowgik-proof` header, `body` as JSON.
-    pub(crate) fn send(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<Reply, String> {
-        let mut stream = TcpStream::connect(&self.address).map_err(shown)?;
+    pub(crate) fn send(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<Reply, Failure> {
+        let mut stream = TcpStream::connect(&self.address)?;
         let sent = match body {
             Some(json) => json.to_string(),
             None => String::new(),
         };
         let mut request = format!("{method} {path} HTTP/1.1\r\nhost: front\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: {}\r\n", sent.len());
         if let Some(proof) = proof {
-            request.push_str(&format!("jowgik-proof: {proof}\r\n"));
+            let header = format!("jowgik-proof: {proof}\r\n");
+            request.push_str(&header);
         }
         request.push_str("\r\n");
         request.push_str(&sent);
-        stream.write_all(request.as_bytes()).map_err(shown)?;
+        stream.write_all(request.as_bytes())?;
         let mut reply = String::new();
-        let _read = stream.read_to_string(&mut reply).map_err(shown)?;
-        let (head, text) = reply.split_once("\r\n\r\n").ok_or_else(|| format!("no head in {reply:?}"))?;
-        let status = head.split(' ').nth(1).ok_or_else(|| format!("no status in {head:?}"))?.parse::<u16>().map_err(shown)?;
-        Ok(Reply { status, body: serde_json::from_str(text).map_err(|why| format!("{why}: {text:?}"))? })
+        let _read = stream.read_to_string(&mut reply)?;
+        let (head, text) = reply.split_once("\r\n\r\n").ok_or_else(|| Failure::missing("head", &reply))?;
+        let status = head.split(' ').nth(1).ok_or_else(|| Failure::missing("status", head))?.parse::<u16>()?;
+        Ok(Reply { status, body: serde_json::from_str(text).map_err(|why| Failure::from(why).within(text))? })
     }
 
     /// A platform request signed by the portal: its body as the proof's hash covers it.
-    pub(crate) fn platform(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, String> {
+    pub(crate) fn platform(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, Failure> {
         let proof = support::project::Portal::of(&self.send("GET", "/v1/platform", None, None)?.body, &self.portal)?.proof(method, path, body)?;
         self.send(method, path, Some(&proof), body)
     }
 
     /// The chain of `wall`, which `environment`'s database holds, signed by the sealer this test is and written to the head store, as the
     /// separate sealer does (design.md E5), so a wall can be founded under it.
-    pub(crate) fn seal(&self, wall: Uuid, environment: Environment) -> Result<usize, String> {
+    pub(crate) fn seal(&self, wall: Uuid, environment: &Environment) -> Result<usize, Failure> {
         let url = match environment {
             Environment::Sandbox => self.sandbox.url(),
             Environment::Live => self.live.url(),
         };
         support::project::run(async {
             let sealer = support::project::sealer();
-            let bucket = std::env::var("HEAD_STORE_BUCKET").map_err(shown)?;
-            let trust = Trust::from_env().map_err(shown)?;
-            let mut store = S3Heads::connect(sealer.key(), bucket.clone(), 1, &trust).await.map_err(shown)?;
-            let reader = S3Heads::connect(sealer.key(), bucket, 1, &trust).await.map_err(shown)?;
-            let service: Arc<dyn KeyService> = Arc::new(KeyStore::connect(self.keys.url(), 2).await.map_err(shown)?);
-            let walls = Walls::connect(url, 2, service, Anchor::new(Arc::new(reader), sealer.key())).await.map_err(shown)?;
-            let reopened = walls.reopen_all(&Clock::System).await.map_err(shown)?;
-            let opened = reopened.iter().find(|each| each.wall() == wall).ok_or_else(|| format!("the wall {wall} is not among the walls the database founded"))?;
-            let chain = walls.stored_chain(opened.writer().map_err(shown)?).await.map_err(shown)?;
-            match sealer.seal_log(chain, &mut store).await.map_err(shown)? {
+            let bucket = std::env::var("HEAD_STORE_BUCKET").map_err(|why| Failure::variable("HEAD_STORE_BUCKET", why))?;
+            let trust = Trust::from_env().map_err(|why| Failure::missing("trust of the head store", &why))?;
+            let mut store = S3Heads::connect(sealer.key(), bucket.clone(), 1, &trust).await?;
+            let reader = S3Heads::connect(sealer.key(), bucket, 1, &trust).await?;
+            let service: Arc<dyn KeyService> = Arc::new(KeyStore::connect(self.keys.url(), 2).await?);
+            let walls = Walls::connect(url, 2, service, Anchor::new(Arc::new(reader), sealer.key())).await?;
+            let reopened = walls.reopen_all(&Clock::System).await?;
+            let opened = reopened.iter().find(|each| each.wall() == wall).ok_or_else(|| Failure::missing("wall among the walls the database founded", &wall))?;
+            let chain = walls.stored_chain(opened.writer().map_err(Clone::clone)?).await?;
+            match sealer.seal_log(chain, &mut store).await? {
                 Outcome::Signed(written) => Ok(written),
-                Outcome::Withheld(report) => Err(format!("the sealer withheld the chain of {wall}: {report:?}")),
+                Outcome::Withheld(report) => Err(Failure::missing("signature of the chain", &report).within(&wall)),
             }
         })
     }
 
     /// A wall issued by the front in `environment`.
-    pub(crate) fn issued(&self, environment: Environment) -> Result<Uuid, String> {
+    pub(crate) fn issued(&self, environment: &Environment) -> Result<Uuid, Failure> {
         let issued = self.platform("POST", "/v1/walls", Some(&json!({"environment": environment})))?;
-        id::parse(&issued.text("wall", "a wall issued")?).map_err(shown)
+        Ok(id::parse(&issued.text("wall", "a wall issued")?)?)
     }
 }
 
@@ -177,10 +173,22 @@ pub(crate) struct Where {
 
 impl Where {
     /// A place the front's answer names: an object of `wall` and `agent`.
-    fn of(named: &Value) -> Result<Self, String> {
-        let field = |name: &str| -> Result<Uuid, String> { named.get(name).and_then(Value::as_str).ok_or_else(|| format!("no {name} in {named}")).and_then(|text| id::parse(text).map_err(shown)) };
+    fn of(named: &Value) -> Result<Self, Failure> {
+        let field = |name: &str| -> Result<Uuid, Failure> { named.get(name).and_then(Value::as_str).ok_or_else(|| Failure::missing("id", named).within(name)).and_then(|text| Ok(id::parse(text)?)) };
         Ok(Self { wall: field("wall")?, agent: field("agent")? })
     }
+}
+
+/// The front's answer to the place read of the secret's key, whatever its status: the claim names the key's id as its agent, as the SDK
+/// does before it knows the agent.
+pub(crate) fn place_read(server: &Server, secret: &Secret) -> Result<Reply, Failure> {
+    let agent = secret.key();
+    let place = Place::new(secret.wall(), KeyIds::new(secret.origin(), secret.key(), agent), id::issue());
+    let key = secret.signing(agent)?;
+    let made = id::issue();
+    let hash = Asked::Place.hash(secret.key())?;
+    let received = Claim::new(&key, |name| place.named(made, &name), hash, Custom::Absent)?.sign(&key)?;
+    server.send("GET", &format!("/v1/keys/{}/place", secret.key()), Some(&ProofBody::shown(&received)), None)
 }
 
 /// Whose seed a key signs with: a secret the front showed, or a seed the test drew under ids it chose.
@@ -202,19 +210,13 @@ pub(crate) struct Signing {
 
 impl Signing {
     /// The key of the secret's text, its places asked of the front. A place read the front refuses is the error, its reply shown.
-    pub(crate) fn placed(server: &Server, text: &str) -> Result<Self, String> {
-        let secret = Secret::parse(text).map_err(shown)?;
-        let agent = secret.key();
-        let place = Place::new(secret.wall(), KeyIds::new(secret.origin(), secret.key(), agent), id::issue());
-        let key = secret.signing(agent).map_err(shown)?;
-        let made = id::issue();
-        let hash = Asked::Place.hash(secret.key()).map_err(shown)?;
-        let received = Claim::new(&key, |name| place.named(made, name), hash, Custom::Absent).map_err(shown)?.sign(&key).map_err(shown)?;
-        let placed = server.send("GET", &format!("/v1/keys/{}/place", secret.key()), Some(&ProofBody::shown(&received)), None)?;
+    pub(crate) fn placed(server: &Server, text: &str) -> Result<Self, Failure> {
+        let secret = Secret::parse(text)?;
+        let placed = place_read(server, &secret)?;
         if placed.status != 200 {
-            return Err(format!("the key's place: {placed:?}"));
+            return Err(Failure::unequal("the status of the key's place", &200, &placed));
         }
-        let project = Where::of(placed.body.get("project").ok_or_else(|| format!("no project in {placed:?}"))?)?;
+        let project = Where::of(placed.body.get("project").ok_or_else(|| Failure::missing("project", &placed))?)?;
         let environment = placed.body.get("environment_wall").map(Where::of).transpose()?;
         Ok(Self { seed: Seed::Shown(secret), project, environment })
     }
@@ -225,31 +227,31 @@ impl Signing {
     }
 
     /// Where the key signs on its environment's wall.
-    pub(crate) fn wall(&self) -> Result<Where, String> {
-        self.environment.clone().ok_or_else(|| String::from("the key's environment wall is not founded"))
+    pub(crate) fn wall(&self) -> Result<Where, Failure> {
+        self.environment.clone().ok_or_else(|| Failure::missing("founded environment wall of the key", &self.project))
     }
 
     /// The signer of one command at `at`.
-    fn signer(&self, at: Where) -> Result<Signer, String> {
+    fn signer(&self, at: &Where) -> Result<Signer, Failure> {
         match &self.seed {
             Seed::Shown(secret) => {
                 let place = Place::new(at.wall, KeyIds::new(secret.origin(), secret.key(), at.agent), id::issue());
-                place.signer(secret.signing(at.agent).map_err(shown)?, id::issue()).map_err(shown)
+                Ok(place.signer(secret.signing(at.agent)?, id::issue())?)
             }
             Seed::Drawn { origin, key, seed } => {
                 let place = Place::new(at.wall, KeyIds::new(*origin, *key, at.agent), id::issue());
-                let signing = OriginKey::new(|named| place.key().named(named), seed).map_err(shown)?;
-                place.signer(signing, id::issue()).map_err(shown)
+                let signing = OriginKey::new(|named| place.key().named(named), seed)?;
+                Ok(place.signer(signing, id::issue())?)
             }
         }
     }
 
     /// A unit of the project's Agent kind started at `at`, signed by this key: the act's reply. Every wall of a product carries the
     /// project's Agent kind, so the one start serves the project wall and the walls under it.
-    pub(crate) fn starts(&self, server: &Server, at: Where, project: Uuid) -> Result<Reply, String> {
-        let kind = contract::founding::Founder::agent_kind(project).map_err(shown)?;
-        let starting = Starting::of_version(&kind).map_err(shown)?.stating(contract::state::State::Active.stated().map_err(shown)?);
-        let command = Command::new(self.signer(at.clone())?, String::from("starts a unit"), Vec::new()).map_err(shown)?.starting(starting);
-        server.send("POST", &format!("/v1/walls/{}/acts", at.wall), None, Some(&json!({"command": base64(&Command::encode(&command).map_err(shown)?)})))
+    pub(crate) fn starts(&self, server: &Server, at: &Where, project: Uuid) -> Result<Reply, Failure> {
+        let kind = contract::founding::Founder::agent_kind(project)?;
+        let starting = Starting::of_version(&kind)?.stating(contract::state::State::Active.stated()?);
+        let command = Command::new(self.signer(at)?, String::from("starts a unit"), Vec::new())?.starting(starting);
+        server.send("POST", &format!("/v1/walls/{}/acts", at.wall), None, Some(&json!({"command": base64(&Command::encode(&command)?)})))
     }
 }

@@ -1,6 +1,6 @@
 //! What a trigger is.
 
-use crate::claim::Custom;
+use crate::claim::{Custom, OperationKey};
 use crate::proven::Proven;
 use crate::source::{Source, Vouch};
 use base::fact::Fact;
@@ -81,6 +81,14 @@ impl<M> Trigger<M> {
     #[must_use]
     pub const fn custom(&self) -> &Custom {
         self.proven.custom()
+    }
+
+    /// The typed engine operation identity it carries, or none when it names no key.
+    ///
+    /// # Errors
+    /// As `Claim::operation_key`.
+    pub fn operation_key(&self) -> Result<Option<OperationKey>, crate::refusal::Refusal> {
+        self.proven.operation_key()
     }
 
     /// The system time it was proven at: the writer's.

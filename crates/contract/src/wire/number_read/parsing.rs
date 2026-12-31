@@ -6,6 +6,7 @@ use crate::wire::body::json;
 use crate::wire::number_read::NumberRead;
 use crate::wire::proof::ProofBody;
 use crate::wire::read::Read;
+use crate::wire::target::path_number::path_number;
 use base::id::Uuid;
 
 impl NumberRead {
@@ -14,10 +15,7 @@ impl NumberRead {
     /// # Errors
     /// `NumberNotWhole` for text that is not a whole number from 1; as `Read::facts` for the proof.
     pub fn heads(header: &[u8], wall: Uuid, number: &str) -> Result<Self, Refusal> {
-        let number: i64 = number.parse().map_err(|_unwhole| Refusal::NumberNotWhole)?;
-        if number < 1 {
-            return Err(Refusal::NumberNotWhole);
-        }
+        let number = path_number(number, 1)?;
         let parsed: ProofBody = json(header)?;
         let received = parsed.received(wall, Asked::Heads.numbered(wall, number)?)?;
         Ok(Self { number, read: Read { target: wall, received } })

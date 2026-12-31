@@ -1,11 +1,11 @@
 //! The sealer a seed makes.
 
-use base::id::Uuid;
-use sealer::signing::Sealer;
+use sealer::signing::{SigningKey, key_of_seed};
 use zeroize::Zeroizing;
 
-/// The sealer `seed` makes: the key never leaves the sealer, which wipes it when it is dropped.
+/// The sealer `seed` makes, of every wall of the product and naming none: the key never leaves the sealer, which wipes it when it
+/// is dropped.
 #[must_use]
-pub fn sealer_of(seed: &Zeroizing<[u8; 32]>) -> Sealer {
-    Sealer::for_wall(Uuid::nil(), **seed)
+pub fn sealer_of(seed: &Zeroizing<[u8; 32]>) -> SigningKey {
+    key_of_seed(**seed)
 }

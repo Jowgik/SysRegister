@@ -3,7 +3,7 @@
 //! writer expands it from the version in force on its wall, and any other version is refused. Item 2: value balances per measure
 //! across the act, whatever kinds hold it. Item 3: a time guard holds before the timed act runs.
 //! Bar 12 (compatibility) is N/A before a first release (core-rules.md row 12). Bar 13 (mutant) is out by the founder's word ("keep
-//! mutation test out till I allow"). No assert macro (clippy.toml): each check returns `Result<(), String>`. Beside the three items, a
+//! mutation test out till I allow"). No assert macro (clippy.toml): each check returns `Result<(), Failure>` (`support::failure`). Beside the three items, a
 //! job of several acts and its repair (design.md section 6, Jobs), whose repair is a call of an operation kind.
 
 mod common;

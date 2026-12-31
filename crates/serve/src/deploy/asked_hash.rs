@@ -10,7 +10,7 @@ impl Deploy {
     ///
     /// # Errors
     /// The abstract unit's refusal when the leaf cannot be made.
-    pub fn asked(wall: Uuid, target: Target) -> Result<[u8; 32], base::refusal::Refusal> {
+    pub fn asked(wall: Uuid, target: &Target) -> Result<[u8; 32], base::refusal::Refusal> {
         Asked::Deploy.named(wall, target.word())
     }
 }

@@ -6,7 +6,8 @@ use base::id::Uuid;
 use operators::refusal::Refusal as OperatorRefusal;
 use unit::refusal::Refusal as KindRefusal;
 
-/// What breaks one unit or node against the version moved to, and so what to change. One case for each cause.
+/// What breaks one unit or node against the version moved to, or against the end of its kind, and so what to change. One case for each
+/// cause.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Breaks {
     /// A unit stands in a state the version moved to does not name. `named` is every state the version names; `reachable` is the
@@ -77,4 +78,12 @@ pub enum Breaks {
     },
     /// The version moved to refuses the node with a refusal of its own that no finer case of this enum names: the refusal, whole, with its code.
     Refused(KindRefusal),
+    /// The act starts or changes the unit or node, whose kind is retired on the wall (design.md 4.7); or, for the act itself, named by its
+    /// transaction, the kind it calls, is caused by or ends is.
+    KindRetired {
+        /// The kind's name.
+        kind: String,
+        /// When it retired, in microseconds.
+        at: i64,
+    },
 }

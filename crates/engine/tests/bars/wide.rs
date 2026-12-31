@@ -1,9 +1,9 @@
 //! Correct (bar 5) at the protocol's parameter count: the Postgres protocol states the number of a statement's parameters in
 //! 16 bits (Bind, "Message Formats"), so one lookup can name at most 65,535 values; a statement wider than that is never sent
-//! and is refused by its own code (JG638). No act reaches that width (transaction::ceiling); the round of 65,600 units this
+//! and is refused by its own code (JG638). No act reaches that width (`transaction::ceiling`); the round of 65,600 units this
 //! file held is sent as acts within the ceilings in tests/act/wide.rs (Decided 2026-11-15e, 1).
 
-use crate::common::{World, one, run, shown};
+use crate::common::{Failure, World, one, run};
 use engine::refusal::Refusal;
 use engine::store::Prepared;
 use store::record::start::StartColumn;
@@ -22,18 +22,18 @@ async fn lookup_of(walls: &Walls, writer: &Writer, width: usize) -> Result<Vec<S
 }
 
 #[test]
-fn correct_a_statement_past_the_protocols_parameter_count_is_never_sent_and_one_at_it_is() -> Result<(), String> {
+fn correct_a_statement_past_the_protocols_parameter_count_is_never_sent_and_one_at_it_is() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (lane, writer) = one(&mut world).await?;
-        let at = Prepared::PARAMETERS.saturating_sub(1);
-        let found = lookup_of(&lane.walls, &writer, at).await.map_err(shown)?;
+        let at = Prepared::PARAMETERS.checked_sub(1).ok_or(Failure::overflow("a count of parameters"))?;
+        let found = lookup_of(&lane.walls, &writer, at).await?;
         if !found.is_empty() {
-            return Err(format!("{at} ids and the wall make 65,535 parameters and name no unit, got {found:?}"));
+            return Err(Failure::unequal("the units named by the ids that with the wall make 65,535 parameters", "none", &found));
         }
         match lookup_of(&lane.walls, &writer, Prepared::PARAMETERS).await {
             Err(Refusal::StatementTooWide) => Ok(()),
-            other => Err(format!("65,536 parameters: want StatementTooWide (JG638), got {other:?}")),
+            other => Err(Failure::unrefused(&Refusal::StatementTooWide, &other).within("65,536 parameters")),
         }
     })
 }

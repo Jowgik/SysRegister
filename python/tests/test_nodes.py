@@ -64,8 +64,8 @@ class NodeFront:
             return httpx.Response(200, json=place_answer())
         if request.method == "GET" and path == f"/v1/walls/{ENV_WALL}/kinds":
             proof_holds(header_proof(request), ENV_WALL, read_hash(Asked.KINDS, ENV_WALL), agent=ENV_AGENT)
-            kinds = [{"name": "Deal", "class_name": "membership", "version": 2}] if self.held else [{"name": "Deal", "class_name": "entity", "version": 1}]
-            return httpx.Response(200, json={"kinds": kinds})
+            kinds = [{"name": "Deal", "class_name": "membership", "version": 2, "class": 2, "transaction": issue_id(), "carried": "declared", "facts": []}] if self.held else [{"name": "Deal", "class_name": "entity", "version": 1, "class": 2, "transaction": issue_id(), "carried": "declared", "facts": []}]
+            return httpx.Response(200, json={"kinds": kinds, "wall": ENV_WALL})
         if request.method == "POST" and path == f"/v1/walls/{ENV_WALL}/acts":
             sent = json_of(request)
             text = str(sent["body"])
@@ -78,7 +78,7 @@ class NodeFront:
             self.transactions.append(transaction)
             if self.refuse is not None:
                 return httpx.Response(409, json={"outcome": "refused", "code": self.refuse, "transaction": transaction, "time": 5})
-            return httpx.Response(200, json={"outcome": "applied", "transaction": transaction, "time": 1_700_000_000_000_000})
+            return httpx.Response(200, json={"outcome": "applied", "transaction": transaction, "time": 1_700_000_000_000_000, "units": [], "started": [], "first": True})
         if request.method == "GET" and path == f"/v1/walls/{ENV_WALL}/nodes/{NODE}/members":
             proof_holds(header_proof(request), ENV_WALL, read_hash(Asked.MEMBERS, NODE), agent=ENV_AGENT)
             rows = [{"atom": "record", "member": unit, "current": current, "changes": []} for unit, current in self.members]
@@ -86,7 +86,7 @@ class NodeFront:
         if request.method == "GET" and path == f"/v1/walls/{ENV_WALL}/units":
             kind = request.url.params["kind"]
             proof_holds(header_proof(request), ENV_WALL, read_named_hash(Asked.UNITS, ENV_WALL, kind), agent=ENV_AGENT)
-            listed = [{"unit": unit, "kind": kind, "version": 1, "transaction": issue_id()} for unit in self.units.get(kind, [])]
+            listed = [{"unit": unit, "kind": kind, "version": 1, "transaction": issue_id(), "startedAt": 0} for unit in self.units.get(kind, [])]
             return httpx.Response(200, json={"kind": kind, "units": listed})
         return httpx.Response(404, json={"code": "JG0404"})
 

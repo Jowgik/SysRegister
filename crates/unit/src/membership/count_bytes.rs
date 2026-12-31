@@ -15,7 +15,7 @@ impl Count {
         }
     }
 
-    pub(super) fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    pub(super) fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let low = input.count()?;
         match TopCase::from_number(input.number()?)? {
             TopCase::AtMost => Self::between(low, input.count()?),

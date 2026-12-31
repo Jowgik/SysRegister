@@ -78,7 +78,12 @@ function scripted(file: KeyFile, wall: Id, agent: Id, calls: Seen[], answer: () 
   const secretText = `${SECRET_PREFIX}${toBase64(secretBytes).split("+").join("-").split("/").join("_").split("=").join("")}`;
   const place = {
     key: file.id,
-    name: keyNameOf("sandbox", file.id),
+    name: "dev service",
+    key_name: keyNameOf("sandbox", file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write",
     environment: "sandbox",
     origin: file.origin,
     project: { wall: project, agent: issueId() },

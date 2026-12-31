@@ -24,18 +24,22 @@ pub enum Refusal {
     LinkStateUnnamed,
     /// An erasure names no fact (ADR 0012 step 2): an erasure destroys the keys of the facts it names, so one that names none is no erasure.
     ErasureNamesNoFact,
+    /// An erasure carries no developer confirmation: an erase is a dangerous operation and its act must carry the confirmations
+    /// the developer gave for it (founder, 2026-12-29: "erase must occur as a dangerous operation and must fill up some checkboxes").
+    EraseConfirmationsMissing,
 }
 
 base::coded! {
     Refusal passes []
-    NotJson = "JG1700",
-    ShapeWrong = "JG1701",
-    DeclaresAndActs = "JG1702",
-    LinkFieldUnknown = "JG1703",
-    LinkFieldRepeated = "JG1704",
-    LinkRequiredMissing = "JG1705",
-    LinkStateUnnamed = "JG1706",
-    ErasureNamesNoFact = "JG1707",
+    NotJson = base::Code::ActBodyNotJson,
+    ShapeWrong = base::Code::ActBodyShapeWrong,
+    DeclaresAndActs = base::Code::DeclaresAndActs,
+    LinkFieldUnknown = base::Code::LinkFieldUnknown,
+    LinkFieldRepeated = base::Code::LinkFieldRepeated,
+    LinkRequiredMissing = base::Code::LinkRequiredMissing,
+    LinkStateUnnamed = base::Code::LinkStateUnnamed,
+    ErasureNamesNoFact = base::Code::ErasureNamesNoFact,
+    EraseConfirmationsMissing = base::Code::EraseConfirmationsMissing,
 }
 
 impl Refusal {
@@ -51,6 +55,7 @@ impl Refusal {
             Self::LinkRequiredMissing => Words::new("A start of a kind with a required link names no unit for it.", "Name a unit for every required link of the kind."),
             Self::LinkStateUnnamed => Words::new("A start names a link whose declaration names no state for the node it begins.", "Declare the link with the node state it begins in."),
             Self::ErasureNamesNoFact => Words::new("An erasure names no fact.", "Name at least one sensitive fact of the unit to erase."),
+            Self::EraseConfirmationsMissing => Words::new("An erasure carries no developer confirmation.", "State the developer's confirmations for the erasure in the act's erasure."),
         }
     }
 

@@ -4,10 +4,16 @@
 //! `>`, `^`, `` ` ``, `|` and `~` are ASCII punctuation but Unicode symbols, so they are in the symbol table and not here. The
 //! ranges are those of UnicodeData.txt of Unicode 15.1.0, written out once.
 
-/// Whether `character` is a punctuation mark of any script: one pattern of every range, from its first to its last character, in
-/// order, none touching another. The one home of the table, matched by the compiler, so no list is stored or searched.
+/// Whether `character` is a punctuation mark of any script: a pattern of every range, from its first to its last character, in
+/// order, none touching another, in two parts each named by its first character. The one home of the table, matched by the
+/// compiler, so no list is stored or searched.
 #[must_use]
 pub(crate) const fn is_punctuation(character: char) -> bool {
+    punctuation_from_0021(character) || punctuation_from_303d(character)
+}
+
+/// The ranges of `is_punctuation` from U+0021 to U+3030.
+const fn punctuation_from_0021(character: char) -> bool {
     matches!(
         character,
         '\u{0021}'..='\u{0023}'
@@ -106,7 +112,14 @@ pub(crate) const fn is_punctuation(character: char) -> bool {
         | '\u{3008}'..='\u{3011}'
         | '\u{3014}'..='\u{301f}'
         | '\u{3030}'..='\u{3030}'
-        | '\u{303d}'..='\u{303d}'
+    )
+}
+
+/// The ranges of `is_punctuation` from U+303D on.
+const fn punctuation_from_303d(character: char) -> bool {
+    matches!(
+        character,
+        '\u{303d}'..='\u{303d}'
         | '\u{30a0}'..='\u{30a0}'
         | '\u{30fb}'..='\u{30fb}'
         | '\u{a4fe}'..='\u{a4ff}'

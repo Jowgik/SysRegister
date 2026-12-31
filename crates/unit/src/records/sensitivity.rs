@@ -13,4 +13,4 @@ pub enum Sensitivity {
     NotSensitive,
 }
 
-base::numbered!(Sensitivity, number, Refusal::MarkUnknown, Sensitive = 1, NotSensitive = 2);
+base::numbered!(Sensitivity, number, Refusal::MarkUnknown | SentMarkUnknown, Sensitive = 1, NotSensitive = 2);

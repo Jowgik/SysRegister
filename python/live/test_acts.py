@@ -23,7 +23,7 @@ NOTE = (
 def db() -> sysregister.Sreg:
     product: Product = made_product("live-acts@example.test")
     client = sysregister.sreg(front_url(), product.keys.sandbox.secret, definitions=NOTE)
-    assert isinstance(client.deploy(NOTE, "sandbox"), Done)
+    assert isinstance(client.deploy(NOTE, "sandbox", "the first release"), Done)
     return client
 
 

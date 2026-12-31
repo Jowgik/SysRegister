@@ -3,6 +3,7 @@
 use super::fact_type::FactType;
 use crate::amount;
 use crate::blob;
+use crate::codec::Take;
 use crate::decimal::Decimal;
 use crate::refusal::Refusal;
 use crate::text;
@@ -155,6 +156,66 @@ impl FactValue {
         match self {
             Self::Bytes(bytes) => Ok(bytes.as_slice()),
             Self::Time(_) | Self::Amount(_) | Self::YesNo(_) | Self::Text(_) | Self::Number(_) | Self::Decimal(_) => Err(refused),
+        }
+    }
+
+    /// The value's bytes: a time's, an amount's or a number's 8 big-endian, a decimal's units then its scale, each 8 big-endian, a yes/no's 1, text as UTF-8, bytes as they are.
+    /// With `fact_type`, the one form the store and the leaf take.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Time(time) => time.to_be_bytes().to_vec(),
+            Self::Amount(amount) => amount.to_be_bytes().to_vec(),
+            Self::YesNo(flag) => vec![u8::from(*flag)],
+            Self::Text(text) => text.as_str().as_bytes().to_vec(),
+            Self::Bytes(blob) => blob.clone(),
+            Self::Number(number) => number.to_be_bytes().to_vec(),
+            Self::Decimal(decimal) => decimal.encode(),
+        }
+    }
+
+    /// A stored value: its type and its bytes.
+    ///
+    /// # Errors
+    /// `ValueBytesWrongLength`, `ValueFlagInvalid`, `ValueNotUtf8`, `AmountOutOfRange`, `TextTooLong`, `BlobTooLong`, or
+    /// `TimeBeforeEpoch`, `DecimalScaleTooLarge` or `DecimalOutOfRange`.
+    pub fn decode(fact_type: &FactType, bytes: &[u8]) -> Result<Self, Refusal> {
+        Self::decode_by::<&[u8]>(fact_type, bytes)
+    }
+
+    /// A value read from its type and its bytes, whoever they are from: `T` is their source, which names its own refusal of bytes that
+    /// are no value of the type.
+    ///
+    /// # Errors
+    /// As `decode` for the store's bytes; for a caller's, `SentValueBytesWrongLength`, `SentValueFlagInvalid` and `SentValueNotUtf8` in
+    /// place of the first three.
+    pub fn decode_by<'a, T: Take<'a>>(fact_type: &FactType, bytes: &'a [u8]) -> Result<Self, Refusal> {
+        match fact_type {
+            FactType::Time => Ok(Self::Time(time::parse(Self::whole::<T>(bytes)?)?)),
+            FactType::Amount => Ok(Self::Amount(amount::parse_minor(Self::whole::<T>(bytes)?)?)),
+            FactType::YesNo => Self::flag::<T>(bytes),
+            FactType::Text => {
+                let text = std::str::from_utf8(bytes).map_err(|_not_utf8| T::named(Refusal::ValueNotUtf8, Refusal::SentValueNotUtf8))?;
+                Ok(Self::Text(text::parse(text)?))
+            }
+            FactType::Bytes => Ok(Self::Bytes(blob::parse(bytes)?)),
+            FactType::Number => Ok(Self::Number(Self::whole::<T>(bytes)?)),
+            FactType::Decimal => Ok(Self::Decimal(Decimal::decode_by::<T>(bytes)?)),
+        }
+    }
+
+    /// The 64-bit number a time, an amount or a number is held as.
+    fn whole<'a, T: Take<'a>>(bytes: &[u8]) -> Result<i64, Refusal> {
+        let held = <[u8; 8]>::try_from(bytes).map_err(|_wrong_length| T::named(Refusal::ValueBytesWrongLength, Refusal::SentValueBytesWrongLength))?;
+        Ok(i64::from_be_bytes(held))
+    }
+
+    fn flag<'a, T: Take<'a>>(bytes: &[u8]) -> Result<Self, Refusal> {
+        let [byte] = <[u8; 1]>::try_from(bytes).map_err(|_wrong_length| T::named(Refusal::ValueBytesWrongLength, Refusal::SentValueBytesWrongLength))?;
+        match byte {
+            0 => Ok(Self::YesNo(false)),
+            1 => Ok(Self::YesNo(true)),
+            2..=u8::MAX => Err(T::named(Refusal::ValueFlagInvalid, Refusal::SentValueFlagInvalid)),
         }
     }
 }

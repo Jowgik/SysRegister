@@ -15,18 +15,27 @@ use trigger::key::KeySet;
 impl Sent {
     /// This command as it arrives (see above): checked where it can be, refused at a step that depends on the command alone, or
     /// handed on whole. A written command keeps its form: its body is the record, so it is never made a delivered command.
-    pub(super) fn arrived(self, keys: &KeySet) -> (Self, Precheck) {
+    pub(super) fn arrived(self, keys: &KeySet) -> Arrived<Self> {
         match self {
             Self::Made(command) => {
-                let (command, checked) = command.arrived(keys);
-                (Self::from(command), checked)
+                let Arrived { command, checked } = command.arrived(keys);
+                Arrived { command: Self::from(command), checked }
             }
             Self::Written(unparsed) => {
                 let checked = unparsed.arrived(keys);
-                (Self::Written(unparsed), checked)
+                Arrived { command: Self::Written(unparsed), checked }
             }
         }
     }
+}
+
+/// A command as it arrives, with the check its caller's task made of it.
+#[derive(Debug)]
+pub struct Arrived<C> {
+    /// The command.
+    pub(super) command: C,
+    /// What its check came to.
+    pub(super) checked: Precheck,
 }
 
 impl Unparsed {
@@ -48,22 +57,22 @@ impl Unparsed {
 impl Command {
     /// This command as it arrives (see above): checked where it can be, refused at a step that depends on the command alone, or
     /// handed on whole.
-    fn arrived(self, keys: &KeySet) -> (Self, Precheck) {
+    fn arrived(self, keys: &KeySet) -> Arrived<Self> {
         if let Started::ByKind(_initiated) = self.started() {
-            return (self, Precheck::Whole);
+            return Arrived { command: self, checked: Precheck::Whole };
         }
         let hash = match self.presented_hash() {
             Ok(hash) => hash,
-            Err(refusal) => return (self, Precheck::Refused(refusal.into())),
+            Err(refusal) => return Arrived { command: self, checked: Precheck::Refused(refusal.into()) },
         };
         let received = match self.signed() {
             Ok(received) => received,
-            Err(refusal) => return (self, Precheck::Refused(refusal)),
+            Err(refusal) => return Arrived { command: self, checked: Precheck::Refused(refusal) },
         };
         if received.claim().payload() != hash {
-            return (self, Precheck::Whole);
+            return Arrived { command: self, checked: Precheck::Whole };
         }
         let checked = received.clone().checked(keys);
-        (self.delivered(received), Precheck::Checked(Box::new(checked)))
+        Arrived { command: self.delivered(received), checked: Precheck::Checked(Box::new(checked)) }
     }
 }

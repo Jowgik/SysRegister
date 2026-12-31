@@ -14,8 +14,8 @@ impl KeyStore {
     /// wall cannot be written and its rows cannot be read for use (`WallKeyUnavailable`).
     ///
     /// # Errors
-    /// `UniqueViolation` for a key destroyed already; `ForeignKeyViolation` for a wall the service holds no key of; the
-    /// database library's refusal, typed.
+    /// `UniqueViolation` for a key destroyed already; `ForeignKeyViolation` for a wall the service holds no key of; `RowNotFound`
+    /// when the database answers that it wrote no row, the key then still held; the database library's refusal, typed.
     pub async fn destroy(&self, wall: Uuid) -> Result<(), Refusal> {
         let mut insert = Query::insert();
         let _row = insert
@@ -23,7 +23,7 @@ impl KeyStore {
             .columns([DestroyedColumn::Wall])
             .values([Expr::val(Cell::Id(wall).value())])
             .map_err(|_mismatch| UnitRefusal::StatementMismatch)?;
-        let _sent = Prepared::insert(&insert)?.bound().execute(&self.pool).await?;
+        Prepared::insert(&insert)?.one_written(&self.pool).await?;
         let _gone = self.held.lock().await.remove(&wall);
         Ok(())
     }

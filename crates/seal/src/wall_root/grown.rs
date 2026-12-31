@@ -10,9 +10,9 @@ use crate::refusal::Refusal;
 
 impl Tree {
     /// This tree with `changes` laid over it: each a unit's place and its leaf's hash, by place, each once. A leaf that is
-    /// new or whose hash is given again, and every branch above one, goes to `changed`; a tree no change reaches stays as it
+    /// new or whose hash is given again, and every branch above one, goes to `path`; a tree no change reaches stays as it
     /// was.
-    pub(super) fn grown(self, changes: &[(u128, [u8; 32])], empty: [u8; 32], changed: &mut Vec<Node>) -> Result<Self, Refusal> {
+    pub(super) fn grown(self, changes: &[(u128, [u8; 32])], empty: [u8; 32], path: &mut Vec<Node>) -> Result<Self, Refusal> {
         let (Some(first), Some(last)) = (changes.first(), changes.last()) else {
             return Ok(self);
         };
@@ -23,7 +23,7 @@ impl Tree {
         }
         if level == 0 {
             // One change, at the place of this leaf or of an empty tree: the leaf is the change.
-            changed.push(Node { level: 0, place: first.0, hash: first.1 });
+            path.push(Node { level: 0, place: first.0, hash: first.1 });
             return Ok(Self::Leaf { at: first.0, hash: first.1 });
         }
         let at = prefix(first.0, level)?;
@@ -46,10 +46,10 @@ impl Tree {
                 Span::Empty => (Self::Empty, Self::Empty),
             },
         };
-        let left = left.grown(&lefts, empty, changed)?;
-        let right = right.grown(&rights, empty, changed)?;
+        let left = left.grown(&lefts, empty, path)?;
+        let right = right.grown(&rights, empty, path)?;
         let hash = node_hash(level, left.hash(empty), right.hash(empty))?;
-        changed.push(Node { level, place: at, hash });
+        path.push(Node { level, place: at, hash });
         Ok(Self::Branch { level, at, hash, left: Box::new(left), right: Box::new(right) })
     }
 }

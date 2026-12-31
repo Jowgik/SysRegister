@@ -59,6 +59,8 @@ __all__ = [
     "PRODUCT_RESTORE",
     "PRODUCT_ADMIN_STOP",
     "PRODUCT_ADMIN_RESTORE",
+    "PRODUCT_ADMIN_DELETE",
+    "PRODUCT_ADMIN_ROLLBACK",
     "PRODUCT_MEMBER_REMOVE",
     "AGENT_KEYS",
     "UNIT_NODES",
@@ -73,6 +75,10 @@ __all__ = [
     "DATED",
     "SIGN_IN",
     "GRAPH",
+    "RESERVE_EFFECT",
+    "CONFIRM_EFFECT",
+    "RELEASE_EFFECT",
+    "RECONCILE_EFFECT",
 ]
 
 
@@ -131,6 +137,8 @@ PRODUCT_STOP = Route("POST", "/v1/platform/products/{product}/stop")
 PRODUCT_RESTORE = Route("POST", "/v1/platform/products/{product}/restore")
 PRODUCT_ADMIN_STOP = Route("POST", "/v1/platform/products/{product}/admin/stop")
 PRODUCT_ADMIN_RESTORE = Route("POST", "/v1/platform/products/{product}/admin/restore")
+PRODUCT_ADMIN_DELETE = Route("POST", "/v1/platform/products/{product}/admin/delete")
+PRODUCT_ADMIN_ROLLBACK = Route("POST", "/v1/platform/products/{product}/admin/rollback")
 PRODUCT_MEMBER_REMOVE = Route("POST", "/v1/platform/products/{product}/members/{member}/remove")
 AGENT_KEYS = Route("GET", "/v1/products/{product}/walls/{wall}/agents/{agent}/keys")
 UNIT_NODES = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/nodes")
@@ -145,3 +153,7 @@ AS_OF = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/as-of")
 DATED = Route("GET", "/v1/products/{product}/walls/{wall}/units/{unit}/dated")
 SIGN_IN = Route("POST", "/v1/products/{product}/walls/{wall}/sign-in")
 GRAPH = Route("POST", "/v1/products/{product}/walls/{wall}/graph")
+RESERVE_EFFECT = Route("POST", "/v1/products/{product}/walls/{wall}/effects/reserve")
+CONFIRM_EFFECT = Route("POST", "/v1/products/{product}/walls/{wall}/effects/confirm")
+RELEASE_EFFECT = Route("POST", "/v1/products/{product}/walls/{wall}/effects/release")
+RECONCILE_EFFECT = Route("POST", "/v1/products/{product}/walls/{wall}/effects/reconcile")

@@ -10,6 +10,7 @@
 use crate::attempts::AttemptRow;
 use crate::founded::FoundedRow;
 use crate::recorded::row::CommandRow;
+use crate::refusal_units::{RefusalSealRow, RefusalUnitRow};
 use crate::repeat::RepeatRow;
 use crate::sealing::{BlockRow, Hangs};
 use crate::wall_path::PathRow;
@@ -29,10 +30,9 @@ use record::value::HoldingRow;
 use crate::refusal::Refusal;
 use base::refusal::Refusal as UnitRefusal;
 use sea_query::{DynIden, IndexCreateStatement, PostgresQueryBuilder, Table, TableAlterStatement, TableCreateStatement, TableForeignKey};
-use crate::migrate::Compat;
+use crate::migrate::{Compat, migrator_of};
 use crate::store::Prepared;
 use sqlx::migrate::{Migration, Migrator};
-use std::borrow::Cow;
 use std::collections::HashMap;
 use transaction::fact::Row as TransactionFactRow;
 use transaction::path::Row;
@@ -154,6 +154,19 @@ pub enum Step {
     RowSecurity,
     /// The walls the record founded, each with its founding act's transaction (defects.md row 127).
     FoundedWalls,
+    /// The request log: each request a proof proved, one line under the wall that proof proved, outside the sealed record (defects.md
+    /// row 142).
+    RequestLog,
+    /// The units each refused move names, one row each (design.md 4.7; founder-rulings.md, 2026-12-28).
+    RefusalUnits,
+    /// The blocks of the log those units are sealed in, one for each refusal that names units (`crate::refusal_units`; design.md E5).
+    RefusalSeals,
+    /// The origin keys' metadata columns: who ordered each key, its name, reason, tag and role (design.md section 8; founder,
+    /// 2026-12-29).
+    OriginKeyMeta,
+    /// The origin keys' metadata table: one tagged row per named key, outside the sealed record, so the key row keeps its seven
+    /// original columns and old tag (design.md section 8; founder, 2026-12-29).
+    OriginKeyMetaTable,
 }
 
 /// Where a step's table is kept: in the sealed record, which a replay of the record makes again, or outside it.
@@ -161,7 +174,7 @@ pub enum Step {
 pub enum Kept {
     /// In the sealed record.
     Record,
-    /// Outside the sealed record: the attempts table (Decided 2026-11-15c), read by no decision.
+    /// Outside the sealed record, read by no decision: the attempts table (Decided 2026-11-15c) and the request log (defects.md row 142).
     Outside,
     /// Outside the sealed record and read with no wall set: the list of the walls the record founded (`crate::founded`).
     Listed,
@@ -251,23 +264,23 @@ steps! {
     Versions = 2, Record, Compatible, "unit versions", || Statement::Create(Box::new(tagged(<VersionRow>::table())));
     Facts = 3, Record, Compatible, "facts", || Statement::Create(Box::new(tagged(<FactRow>::table())));
     Holdings = 4, Record, Compatible, "holdings", || Statement::Create(Box::new(tagged(<HoldingRow>::table())));
-    Triggers = 5, Record, Compatible, "triggers", || Statement::Create(Box::new(tagged(<::trigger::Row as store::stored::Stored>::table())));
+    Triggers = 5, Record, Compatible, "triggers", || Statement::Create(Box::new(tagged(<::trigger::Row<'_> as Stored>::table())));
     Transactions = 6, Record, Compatible, "transactions", || Statement::Create(Box::new(tagged(<Header<crate::cause::Cause, base::mark::Lent>>::table())));
-    Paths = 7, Record, Compatible, "paths", || Statement::Create(Box::new(tagged(<Row>::table())));
+    Paths = 7, Record, Compatible, "paths", || Statement::Create(Box::new(tagged(<Row<'_>>::table())));
     Blocks = 9, Record, Compatible, "seal blocks", || Statement::Create(Box::new(tagged(<BlockRow>::table())));
     FactDeclarations = 12, Record, Compatible, "fact declarations", || Statement::Create(Box::new(tagged(<FactDeclarationRow>::table())));
     FactDeclarationEnds = 13, Record, Compatible, "fact declaration ends", || Statement::Create(Box::new(tagged(<FactEndRow>::table())));
     Measures = 14, Record, Compatible, "measures", || Statement::Create(Box::new(tagged(<MeasureRow>::table())));
     MeasureEnds = 16, Record, Compatible, "measure ends", || Statement::Create(Box::new(tagged(<MeasureEndRow>::table())));
     Nodes = 17, Record, Compatible, "nodes", || Statement::Create(Box::new(tagged(<NodeHeader>::table())));
-    Actions = 19, Record, Compatible, "actions", || Statement::Create(Box::new(tagged(<::action::Row as store::stored::Stored>::table())));
+    Actions = 19, Record, Compatible, "actions", || Statement::Create(Box::new(tagged(<::action::Row as Stored>::table())));
     Memberships = 20, Record, Compatible, "memberships", || Statement::Create(Box::new(tagged(<Change>::table())));
-    TransactionFacts = 23, Record, Compatible, "transaction facts", || Statement::Create(Box::new(tagged(<TransactionFactRow>::table())));
+    TransactionFacts = 23, Record, Compatible, "transaction facts", || Statement::Create(Box::new(tagged(<TransactionFactRow<'_>>::table())));
     NodeVersions = 24, Record, Compatible, "node versions", || Statement::Create(Box::new(tagged(<NodeVersionRow>::table())));
     NodeFacts = 25, Record, Compatible, "node facts", || Statement::Create(Box::new(tagged(<NodeFactRow>::table())));
     NodeCurrent = 26, Record, Compatible, "node current", || Statement::Create(Box::new(tagged(<NodeCurrent>::table())));
-    TriggerFacts = 29, Record, Compatible, "trigger facts", || Statement::Create(Box::new(tagged(<TriggerFactRow>::table())));
-    ActionFacts = 30, Record, Compatible, "action facts", || Statement::Create(Box::new(tagged(<ActionFactRow>::table())));
+    TriggerFacts = 29, Record, Compatible, "trigger facts", || Statement::Create(Box::new(tagged(<TriggerFactRow<'_>>::table())));
+    ActionFacts = 30, Record, Compatible, "action facts", || Statement::Create(Box::new(tagged(<ActionFactRow<'_>>::table())));
     OriginKeys = 33, Record, Compatible, "origin keys", || Statement::Create(Box::new(tagged(<KeyRow>::table())));
     OriginKeyEnds = 34, Record, Compatible, "origin key ends", || Statement::Create(Box::new(tagged(<KeyEndRow>::table())));
     GrantNodes = 35, Record, Compatible, "grant nodes", || Statement::Create(Box::new(tagged(<GrantRow>::table())));
@@ -277,6 +290,11 @@ steps! {
     Repeats = 41, Record, Compatible, "repeats", || Statement::Create(Box::new(tagged(<RepeatRow>::table())));
     Attempts = 50, Outside, Compatible, "attempts", || Statement::Create(Box::new(tagged(<AttemptRow>::table())));
     FoundedWalls = 56, Listed, Compatible, "founded walls", || Statement::Create(Box::new(tagged(<FoundedRow>::table())));
+    RequestLog = 57, Outside, Compatible, "request log", || Statement::Create(Box::new(tagged(<store::request_log::RequestLine>::table())));
+    RefusalUnits = 58, Record, Compatible, "refusal units", || Statement::Create(Box::new(tagged(<RefusalUnitRow>::table())));
+    RefusalSeals = 59, Record, Compatible, "refusal seals", || Statement::Create(Box::new(tagged(<RefusalSealRow>::table())));
+    OriginKeyMeta = 60, Record, Compatible, "origin key metadata", || Statement::Alter(Alteration::Columns(KeyColumn::add_meta()));
+    OriginKeyMetaTable = 61, Outside, Compatible, "origin key metadata table", || Statement::Create(Box::new(tagged(<crate::key_meta::KeyMetaRow>::table())));
 // END GENERATED STEPS
     TriggerTimes = 8, Record, Compatible, "trigger times", || Statement::Alter(Alteration::Columns(store::trigger::Column::add_time()));
     TriggerKeysShared = 21, Record, Compatible, "trigger keys shared", || Statement::Alter(Alteration::Columns(store::trigger::Column::drop_custom_key_once()));
@@ -383,7 +401,7 @@ impl References {
                     keys.extend(table.get_foreign_key_create_stmts().iter().map(|made| made.get_foreign_key().clone()));
                 }
                 Statement::Alter(Alteration::References(added)) => keys.extend(added),
-                Statement::Alter(Alteration::Columns(_)) | Statement::Alter(Alteration::Verdict) | Statement::Alter(Alteration::Security(_)) | Statement::Index(_) => {}
+                Statement::Alter(Alteration::Columns(_) | Alteration::Verdict | Alteration::Security(_)) | Statement::Index(_) => {}
             }
         }
         for key in &keys {
@@ -445,7 +463,7 @@ impl Statement {
 /// The five references that hold a membership's member to the table of its atom (gap 5: a membership naming no unit is
 /// refused by the key). A member of another atom leaves the column absent, which a reference does not hold.
 fn members_held() -> Vec<TableForeignKey> {
-    node::member::Atom::each().map(MembershipConstraint::member).collect()
+    node::member::Atom::each().map(|atom| MembershipConstraint::member(&atom)).collect()
 }
 
 impl Step {
@@ -481,8 +499,8 @@ impl Step {
         (self.spec().statement)()
     }
 
-    /// Every step of the record, in order: every step but the attempts table and the founded walls table, which are outside the
-    /// sealed record and which a replay of the record does not make again (Decided 2026-11-15c).
+    /// Every step of the record, in order: every step but the attempts table, the founded walls table and the request log, which are
+    /// outside the sealed record and which a replay of the record does not make again (Decided 2026-11-15c; defects.md row 142).
     pub fn record() -> impl Iterator<Item = Self> {
         Self::each().filter(|step| match step.spec().kept {
             Kept::Record => true,
@@ -539,11 +557,6 @@ impl Step {
     /// marked breaking (`walls::applied` reads the mark before any step is run). Crate-visible: `Walls` is the only run door.
     #[must_use]
     pub(crate) fn migrator() -> Migrator {
-        Migrator {
-            migrations: Cow::Owned(Self::migrations()),
-            ignore_missing: true,
-            locking: true,
-            no_tx: false,
-        }
+        migrator_of(Self::migrations())
     }
 }

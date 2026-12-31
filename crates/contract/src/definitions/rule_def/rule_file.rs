@@ -1,5 +1,7 @@
 //! Is one rule of a kind as the file writes it.
 
+use crate::definitions::rule_def::filter_file::FilterFile;
+use crate::definitions::rule_def::fold_file::FoldFile;
 use crate::definitions::rule_def::operator_word::OperatorWord;
 use crate::definitions::rule_def::value_file::ValueFile;
 use serde::Deserialize;
@@ -51,4 +53,10 @@ pub enum OperandFile {
     },
     /// Whether another rule holds: yes or no.
     Check(Box<RuleFile>),
+    /// A fact of the node, by its name: a membership kind's rule alone (ADR 0020).
+    NodeFact(String),
+    /// How many members of the node the filter takes: a membership kind's rule alone (ADR 0020).
+    Count(FilterFile),
+    /// The sum, lowest, highest or distinct count of one fact over the members the filter takes: a membership kind's rule alone.
+    Fold(FoldFile),
 }

@@ -11,12 +11,12 @@ mod rules;
 /// The kind the old call `Membership::designed(members, nodes, per_node, per_member, direction)` stated: every node holds exactly
 /// `per_node` members and every member is in exactly `per_member` nodes, in the one state of each side.
 pub(crate) fn designed(state: Uuid, note: Uuid, per_node: usize, per_member: usize, direction: Direction) -> Result<Membership, unit::refusal::Refusal> {
-    Membership::stating(state, unit::records::Sensitivity::NotSensitive, unit::access::Access::Open, &["open"], &["member"], direction)?.fact(note, unit::records::Sensitivity::NotSensitive)?.rule("open", "member", Count::between(per_node, per_node)?, Count::between(per_member, per_member)?)?.declared()
+    Membership::stating(state, Sensitivity::NotSensitive, unit::access::Access::Open, &["open"], &["member"], direction)?.fact(note, Sensitivity::NotSensitive)?.rule("open", "member", Count::between(per_node, per_node)?, Count::between(per_member, per_member)?)?.declared()
 }
 
 use unit::records::Stateful;
 use crate::agent_grants::{Agent, is_not_granted};
-use crate::common::{Lane, World, denied, image, lane, ok, recorded, rows, run, shown, triggers};
+use crate::common::{Failure, Lane, World, denied, image, lane, ok, recorded, rows, run, triggers};
 use fixture::ProjectWall;
 use fixture::sealed::Sealed;
 use action::operation::Operation;
@@ -76,39 +76,39 @@ pub(crate) struct Sample {
     seen: Vec<Seen>,
 }
 
-fn entity(world: &World, note: Uuid, mark: Sensitivity) -> Result<Entity, String> {
-    Entity::new(world.attribute, "open", Sensitivity::NotSensitive, unit::access::Access::Open).map_err(shown)?.with(note, mark).map_err(shown)?.then("open", "closed").map_err(shown)
+fn entity(world: &World, note: Uuid, mark: Sensitivity) -> Result<Entity, Failure> {
+    Ok(Entity::new(world.attribute, "open", Sensitivity::NotSensitive, unit::access::Access::Open)?.with(note, mark)?.then("open", "closed")?)
 }
 
 /// The proof that declarations stand for the attributes the kinds of these tests name: the world's and the note, which `declaring` declares.
-pub(crate) fn declarations_with_note(world: &World, note: Uuid) -> Result<Vec<FactDeclaration>, String> {
+pub(crate) fn declarations_with_note(world: &World, note: Uuid) -> Result<Vec<FactDeclaration>, Failure> {
     let mut standing = world.covers()?;
-    standing.push(FactDeclaration::parse(&note.to_string(), &World::any_text()).map_err(shown)?);
+    standing.push(FactDeclaration::parse(&note.to_string(), &World::any_text())?);
     Ok(standing)
 }
 
-fn both<B: Body>(defines: &ProjectWall, name: &str, first: B, second: B, declarations: &[FactDeclaration]) -> Result<(Carried, Carried, Vec<Seen>), String> {
-    let (shelf, one) = Shelf::<B>::of(defines.wall()).declared(name, first).map_err(shown)?;
-    let (_shelf, two) = shelf.declared(name, second).map_err(shown)?;
-    let carried = |version: &Version<B>| defines.defines(version, declarations).map_err(shown);
+fn both<B: Body>(defines: &ProjectWall, name: &str, first: B, second: B, declarations: &[FactDeclaration]) -> Result<(Carried, Carried, Vec<Seen>), Failure> {
+    let (shelf, one) = Shelf::<B>::of(defines.wall()).declared(name, first)?;
+    let (_shelf, two) = shelf.declared(name, second)?;
+    let carried = |version: &Version<B>| defines.defines(version, declarations);
     Ok((carried(&one)?, carried(&two)?, vec![seen(&one), seen(&two)]))
 }
 
 impl Sample {
     /// The two versions of the kind `name` of the class `which`, as the project `defines` of `world` declares them.
-    pub(crate) fn of(which: Which, world: &World, defines: &ProjectWall, note: Uuid, name: &str) -> Result<Self, String> {
+    pub(crate) fn of(which: &Which, world: &World, defines: &ProjectWall, note: Uuid, name: &str) -> Result<Self, Failure> {
         let sides = Sides::declare(Permit::Allowed, Permit::Refused);
         let declarations = declarations_with_note(world, note)?;
         let one = entity(world, note, Sensitivity::NotSensitive)?;
         // The second version flips the mark of the note and adds a step: a mark changed is a version, later acts only.
-        let two = entity(world, note, Sensitivity::Sensitive)?.then("closed", "open").map_err(shown)?;
+        let two = entity(world, note, Sensitivity::Sensitive)?.then("closed", "open")?;
         // The attributes an operation's or a transaction's actions may state: the note the kind names, as the entity kind does.
         let named: &[(Uuid, Sensitivity)] = &[(note, Sensitivity::NotSensitive)];
         let (first, second, seen) = match which {
-            Which::Entity => both(defines, name, one, two.valued(sides).measuring(world.measure).map_err(shown)?, &declarations)?,
+            Which::Entity => both(defines, name, one, two.valued(sides).measuring(world.measure)?, &declarations)?,
             Which::Membership => {
-                let fano = designed(world.state_attribute(), note, 3, 3, Direction::Nested).map_err(shown)?;
-                both(defines, name, fano, designed(world.state_attribute(), note, 3, 3, Direction::Flat).map_err(shown)?, &declarations)?
+                let fano = designed(world.state_attribute(), note, 3, 3, Direction::Flat)?;
+                both(defines, name, fano, designed(world.state_attribute(), note, 3, 3, Direction::Flat)?, &declarations)?
             }
             Which::Operation => {
                 let parameters = [
@@ -116,24 +116,24 @@ impl Sample {
                     ("amount", operations::ParameterType::Fact(FactType::Number)),
                     ("target", operations::ParameterType::Unit(String::from("account"))),
                 ];
-                let steps = || -> Result<Vec<Bound>, String> {
-                    Ok(vec![Bound::start("unit", "account", &[(note, "note")]).map_err(shown)?, Bound::state("target", &[(world.attribute, "amount")]).map_err(shown)?])
+                let steps = || -> Result<Vec<Bound>, Failure> {
+                    Ok(vec![Bound::start("unit", "account", &[(note, "note")])?, Bound::state("target", &[(world.attribute, "amount")])?])
                 };
                 let mut longer = steps()?;
-                longer.push(Bound::join("node", "unit", &[], &[(note, "note")]).map_err(shown)?);
+                longer.push(Bound::join("node", "unit", &[], &[(note, "note")])?);
                 both(
                     defines,
                     name,
-                    operations::Operation::declared(&parameters, Operation::Start, steps()?, named).map_err(shown)?,
-                    operations::Operation::declared(&parameters, Operation::Start, longer, named).map_err(shown)?,
+                    operations::Operation::declared(&parameters, Operation::Start, steps()?, named)?,
+                    operations::Operation::declared(&parameters, Operation::Start, longer, named)?,
                     &declarations,
                 )?
             }
             Which::Transaction => both(
                 defines,
                 name,
-                Transaction::allowing(&[Effect::Value, Effect::Fact], named).map_err(shown)?,
-                Transaction::allowing(&[Effect::Value, Effect::Fact, Effect::Membership], named).map_err(shown)?,
+                Transaction::allowing(&[Effect::Value, Effect::Fact], named)?,
+                Transaction::allowing(&[Effect::Value, Effect::Fact, Effect::Membership], named)?,
                 &declarations,
             )?,
         };
@@ -141,7 +141,7 @@ impl Sample {
     }
 
     /// The version in force of the kind as the wall's carried declarations rebuild it, and how many kinds of its class are in force.
-    fn restored(&self, declared: &[Declaration<Read>]) -> Result<(Option<Seen>, usize), String> {
+    fn restored(&self, declared: &[Declaration<Read>]) -> Result<(Option<Seen>, usize), Failure> {
         let class = self.last()?.class;
         let mut latest: BTreeMap<&str, &Declaration<Read>> = BTreeMap::new();
         for row in declared.iter().filter(|row| row.held().class().number() == class) {
@@ -154,8 +154,8 @@ impl Sample {
         Ok((wanted, latest.len()))
     }
 
-    fn last(&self) -> Result<&Seen, String> {
-        self.seen.last().ok_or_else(|| String::from("a sample has two versions"))
+    fn last(&self) -> Result<&Seen, Failure> {
+        self.seen.last().ok_or_else(|| Failure::missing("version", "a sample"))
     }
 }
 
@@ -181,25 +181,25 @@ pub(crate) struct Data {
 impl Data {
     /// The wall moves to `version`, which the project declared, carrying the project's sealed act, with `covers` standing for the
     /// attributes it names.
-    pub(crate) async fn moves<B: Body>(&self, kit: &Kit, version: &Version<B>, covers: &[FactDeclaration], reason: &str) -> Result<(), String> {
+    pub(crate) async fn moves<B: Body>(&self, kit: &Kit, version: &Version<B>, covers: &[FactDeclaration], reason: &str) -> Result<(), Failure> {
         ok(self.writer.apply(self.world.carrying_sealed(version, kit.sealed.of(version)?, covers, reason)?).await, reason)
     }
 }
 
-fn declaring(world: &World, note: Uuid) -> Result<DeclaringCommand, String> {
+fn declaring(world: &World, note: Uuid) -> Result<DeclaringCommand, Failure> {
     let command = world.declaring("declares the attribute the kinds name")?;
-    let text = FactDeclaration::parse(&note.to_string(), &World::any_text()).map_err(shown)?;
+    let text = FactDeclaration::parse(&note.to_string(), &World::any_text())?;
     Ok(command.declaring(Declare::Fact(text)))
 }
 
 /// The attribute the kinds name, declared on `writer`, after the world's own.
-async fn prepared(world: &World, writer: &Writer) -> Result<Uuid, String> {
+async fn prepared(world: &World, writer: &Writer) -> Result<Uuid, Failure> {
     let note = attribute::issue();
     ok(writer.apply(declaring(world, note)?).await, "the first act after the world's declares the attribute the kinds name")?;
     Ok(note)
 }
 
-pub(crate) async fn kit() -> Result<Kit, String> {
+pub(crate) async fn kit() -> Result<Kit, Failure> {
     let lane = lane().await?;
     let (world, writer, defines) = lane.found_project(World::mounting(), Clock::System).await?;
     ok(writer.apply(world.bootstrap()?).await, "the first command after the founding declares the world's attribute and measure")?;
@@ -210,14 +210,14 @@ pub(crate) async fn kit() -> Result<Kit, String> {
 impl Kit {
     /// The project declares `version`, with `covers` standing for the attributes it names: its act is applied on the project's wall
     /// and sealed, for the walls that move to it.
-    pub(crate) async fn defined<B: Body>(&self, version: &Version<B>, covers: &[FactDeclaration], reason: &str) -> Result<(), String> {
-        let command = declares(&self.world, &self.defines.defines(version, covers).map_err(shown)?, reason)?;
+    pub(crate) async fn defined<B: Body>(&self, version: &Version<B>, covers: &[FactDeclaration], reason: &str) -> Result<(), Failure> {
+        let command = declares(&self.world, &self.defines.defines(version, covers)?, reason)?;
         self.sealed.declared(&self.lane.walls, &self.writer, command, version, reason).await
     }
 
     /// A wall under the project that holds the data: it declares the world's attribute and measure and the note, moves to the node
     /// kind and the kinds of a unit that holds value, each declared by the project first, and starts its treasury.
-    pub(crate) async fn data(&self) -> Result<Data, String> {
+    pub(crate) async fn data(&self) -> Result<Data, Failure> {
         let mut world = World::mounting().with_nodes();
         world.attribute = self.world.attribute;
         world.measure = self.world.measure;
@@ -234,7 +234,7 @@ impl Kit {
             for version in &chain {
                 self.defined(version, &covers, "the project declares a kind of a unit that holds value").await?;
             }
-            let last = chain.last().ok_or_else(|| String::from("the chain of versions is never empty"))?;
+            let last = chain.last().ok_or_else(|| Failure::missing("last version", "the chain of versions"))?;
             data.moves(self, last, &covers, "the wall moves to the kind of a unit that holds value").await?;
         }
         ok(data.writer.apply(data.world.opens_treasury()?).await, "the second command starts the treasury")?;
@@ -243,23 +243,23 @@ impl Kit {
 }
 
 /// The act that carries `carried`: the wall declares the version as its own project.
-fn stating(mut command: Command, carried: &Carried) -> Result<Command, String> {
-    for fact in carried.facts().map_err(shown)? {
+fn stating(mut command: Command, carried: &Carried) -> Result<Command, Failure> {
+    for fact in carried.facts()? {
         command = command.action_stating(fact);
     }
     Ok(command)
 }
 
-pub(crate) fn declares(world: &World, carried: &Carried, reason: &str) -> Result<Command, String> {
+pub(crate) fn declares(world: &World, carried: &Carried, reason: &str) -> Result<Command, Failure> {
     let mut command = world.command(reason, Vec::new())?;
-    for fact in carried.facts().map_err(shown)? {
+    for fact in carried.facts()? {
         command = command.action_stating(fact);
     }
     Ok(command)
 }
 
 /// The kind versions the sealed acts of the wall carry, read back from the action facts rows.
-pub(crate) async fn declarations(lane: &Lane, writer: &Writer) -> Result<Vec<Declaration<Read>>, String> {
+pub(crate) async fn declarations(lane: &Lane, writer: &Writer) -> Result<Vec<Declaration<Read>>, Failure> {
     let facts: Vec<action::fact::Row<'static, Read>> = rows(&lane.walls, writer, store::action::fact::Column::Table).await?;
     let acts: Vec<action::Row<Read>> = rows(&lane.walls, writer, store::action::Column::Table).await?;
     let mut by_action: BTreeMap<Uuid, BTreeMap<Uuid, FactValue>> = BTreeMap::new();
@@ -268,8 +268,8 @@ pub(crate) async fn declarations(lane: &Lane, writer: &Writer) -> Result<Vec<Dec
     }
     let mut found = Vec::new();
     for (action, held) in &by_action {
-        let tx = acts.iter().find(|row| row.id() == *action).map(|row| row.transaction()).ok_or_else(|| String::from("the carrying act has no action row"))?;
-        let restored = Carried::stored(writer.wall(), tx, held.iter().map(|(attribute, value)| (*attribute, value))).map_err(shown)?;
+        let tx = acts.iter().find(|row| row.id() == *action).map(action::Row::transaction).ok_or_else(|| Failure::missing("action row of the carrying act", action))?;
+        let restored = Carried::stored(writer.wall(), tx, held.iter().map(|(attribute, value)| (*attribute, value)))?;
         if restored.act() == Act::Declared {
             found.push(restored.into_row());
         }
@@ -278,20 +278,20 @@ pub(crate) async fn declarations(lane: &Lane, writer: &Writer) -> Result<Vec<Dec
 }
 
 impl Kit {
-    pub(crate) fn sample(&self, which: Which, name: &str) -> Result<Sample, String> {
+    pub(crate) fn sample(&self, which: &Which, name: &str) -> Result<Sample, Failure> {
         Sample::of(which, &self.world, &self.defines, self.note, name)
     }
 
-    async fn restored(&self, sample: &Sample) -> Result<(Option<Seen>, usize), String> {
+    async fn restored(&self, sample: &Sample) -> Result<(Option<Seen>, usize), Failure> {
         sample.restored(&declarations(&self.lane, &self.writer).await?)
     }
 }
 
 const KINDS: [Which; 4] = [Which::Entity, Which::Membership, Which::Operation, Which::Transaction];
 
-async fn immutable_check(which: Which) -> Result<(), String> {
+async fn immutable_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
+    let sample = kit.sample(&which, "kind alpha")?;
     ok(kit.writer.apply(declares(&kit.world, &sample.first, "declares version 1")?).await, "version 1 declared")?;
     let before = image(&kit.lane.walls, &kit.writer).await?;
     let declared_before = declarations(&kit.lane, &kit.writer).await?;
@@ -302,15 +302,15 @@ async fn immutable_check(which: Which) -> Result<(), String> {
     if held(&before.headers, &after.headers) && kept_before.iter().all(|row| kept_after.contains(row)) && kept_after.len() > kept_before.len() {
         Ok(())
     } else {
-        Err(String::from("a new version of a kind changed or removed a row of the version before it"))
+        Err(Failure::unequal("the rows after a new version of a kind, every row before it among them", &kept_before, &kept_after))
     }
 }
 
-async fn deterministic_check(which: Which) -> Result<(), String> {
+async fn deterministic_check(which: Which) -> Result<(), Failure> {
     let lane = lane().await?;
     let (world, writer, defines) = lane.found_project(World::mounting(), Clock::System).await?;
     let note = attribute::issue();
-    let sample = Sample::of(which, &world, &defines, note, "kind alpha")?;
+    let sample = Sample::of(&which, &world, &defines, note, "kind alpha")?;
     let commands: Vec<Command> = vec![
         world.bootstrap()?.into(),
         declaring(&world, note)?.into(),
@@ -320,7 +320,7 @@ async fn deterministic_check(which: Which) -> Result<(), String> {
     ];
     let mut first_outcomes = Vec::new();
     for command in &commands {
-        first_outcomes.push(writer.apply(command.clone()).await.map_err(shown)?);
+        first_outcomes.push(writer.apply(command.clone()).await?);
     }
     let first = image(&lane.walls, &writer).await?;
     let by = recorded(&lane.walls, &writer).await?;
@@ -330,52 +330,54 @@ async fn deterministic_check(which: Which) -> Result<(), String> {
     let again = second_lane.refound(&world, &by, Clock::Replay(all)).await?;
     let mut second_outcomes = Vec::new();
     for command in &commands {
-        second_outcomes.push(again.apply(command.clone()).await.map_err(shown)?);
+        second_outcomes.push(again.apply(command.clone()).await?);
     }
     let second = image(&second_lane.walls, &again).await?;
     let refused = first_outcomes.iter().filter(|outcome| matches!(outcome, Outcome::Refused(_))).count();
     if first_outcomes != second_outcomes || first != second {
-        return Err(String::from("the replay on a second database gave other outcomes or other rows"));
+        return Err(Failure::unequal("the outcomes and rows of the replay on a second database", &(&first_outcomes, &first), &(&second_outcomes, &second)));
     }
-    if refused == 1 { Ok(()) } else { Err(format!("{refused} refusals, not the one repeat of version 1 (a version is declared once)")) }
+    if refused == 1 { Ok(()) } else { Err(Failure::unequal("the refusals, the one repeat of version 1 (a version is declared once)", &1_i32, &refused)) }
 }
 
-async fn ssot_check(which: Which) -> Result<(), String> {
+async fn ssot_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
+    let sample = kit.sample(&which, "kind alpha")?;
     let declared_before = declarations(&kit.lane, &kit.writer).await?.len();
     ok(kit.writer.apply(declares(&kit.world, &sample.first, "declares version 1")?).await, "version 1")?;
     ok(kit.writer.apply(declares(&kit.world, &sample.second, "declares version 2")?).await, "version 2")?;
     let (restored, kinds) = kit.restored(&sample).await?;
     if restored.as_ref() != Some(sample.last()?) || kinds != 1 {
-        return Err(format!("the kind in force {restored:?} is not what its acts declare, {:?}", sample.last()?));
+        return Err(Failure::unequal("the kind in force, what its acts declare, and the count of kinds", &(sample.last()?, 1), &(&restored, kinds)));
     }
-    if Some(declarations(&kit.lane, &kit.writer).await?.len()) != declared_before.checked_add(2) {
-        return Err(String::from("two versions are two carried acts: the history keeps every version, the shelf only the one in force"));
+    // Two versions are two carried acts: the history keeps every version, the shelf only the one in force.
+    let declared_after = declarations(&kit.lane, &kit.writer).await?.len();
+    if Some(declared_after) != declared_before.checked_add(2) {
+        return Err(Failure::unequal("the carried acts, one a version", &declared_before.checked_add(2), &declared_after));
     }
     Ok(())
 }
 
-async fn connected_check(which: Which) -> Result<(), String> {
+async fn connected_check(which: Which) -> Result<(), Failure> {
     let lane = lane().await?;
     let (world, writer, defines) = lane.found_project(World::mounting(), Clock::System).await?;
     ok(writer.apply(world.bootstrap()?).await, "the first command after the founding declares the world's attribute and measure")?;
     let note = attribute::issue();
-    let sample = Sample::of(which, &world, &defines, note, "kind alpha")?;
+    let sample = Sample::of(&which, &world, &defines, note, "kind alpha")?;
     denied(
         writer.apply(declares(&world, &sample.first, "declares a kind of attributes the wall never declared")?).await,
-        Cause::Declaration(DeclarationRefusal::AttributeNotDeclared),
+        &Cause::Declaration(DeclarationRefusal::AttributeNotDeclared),
         "a kind declared with attributes no declaration stands for",
     )
 }
 
-async fn enforced_check(which: Which) -> Result<(), String> {
+async fn enforced_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
-    let forged = stating(Command::new(kit.world.received_with(kit.world.forged_key()?)?, String::from("a forged declaration"), Vec::new()).map_err(shown)?, &sample.first)?;
+    let sample = kit.sample(&which, "kind alpha")?;
+    let forged = stating(Command::new(kit.world.received_with(kit.world.forged_key()?)?, String::from("a forged declaration"), Vec::new())?, &sample.first)?;
     match kit.writer.apply(forged).await {
         Ok(Outcome::Unproven(trigger::refusal::Refusal::ProofDoesNotMatch)) => {}
-        other => return Err(format!("a forged declaration: want Unproven(ProofDoesNotMatch), got {other:?}")),
+        other => return Err(Failure::unrefused(&trigger::refusal::Refusal::ProofDoesNotMatch, &other).within("a forged declaration, unproven")),
     }
     let data = kit.data().await?;
     let reader = Agent::new(&data.world, "the reader")?;
@@ -383,95 +385,96 @@ async fn enforced_check(which: Which) -> Result<(), String> {
     ok(data.writer.apply(data.world.command("an agent's key", Vec::new())?.beginning_key(reader.key_naming(&data.world, reader.id())?.public())).await, "its key begun")?;
     let got = data.writer.apply(stating(reader.command(&data.world, "declares a kind without the grant", Vec::new())?, &sample.first)?).await;
     if !is_not_granted(&got) {
-        return Err(format!("an agent that holds no grant declared a kind: {got:?}"));
+        return Err(Failure::unequal("a kind declared by an agent that holds no grant", "refused NotGranted", &got));
     }
-    if kit.restored(&sample).await?.0.is_none() { Ok(()) } else { Err(String::from("a refused declaration left a kind in force")) }
+    let in_force = kit.restored(&sample).await?.0;
+    if in_force.is_none() { Ok(()) } else { Err(Failure::unequal("the kind in force after a refused declaration", "none", &in_force)) }
 }
 
-async fn atomic_check(which: Which) -> Result<(), String> {
+async fn atomic_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
+    let sample = kit.sample(&which, "kind alpha")?;
     let before = image(&kit.lane.walls, &kit.writer).await?;
     let mut torn = kit.world.command("declares a kind whose body is no text", Vec::new())?;
     let [_act, _project, _name, _version, _class, body] = support::project::carried_attributes()?;
-    for fact in sample.first.facts().map_err(shown)? {
+    for fact in sample.first.facts()? {
         torn = torn.action_stating(fact);
     }
     torn = torn.action_stating(engine::command::ActFact::new(body, FactValue::number(1)));
     denied(
         kit.writer.apply(torn).await,
-        Cause::Declaration(DeclarationRefusal::ValueTypeMismatch),
+        &Cause::Declaration(DeclarationRefusal::ValueTypeMismatch),
         "a body of the wrong type",
     )?;
     let after = image(&kit.lane.walls, &kit.writer).await?;
-    if before.units == after.units && before.facts == after.facts && before.versions == after.versions && before.headers.len() == after.headers.len().saturating_sub(1) && kit.restored(&sample).await?.0.is_none() {
+    if before.units == after.units && before.facts == after.facts && before.versions == after.versions && before.headers.len().checked_add(1) == Some(after.headers.len()) && kit.restored(&sample).await?.0.is_none() {
         Ok(())
     } else {
-        Err(String::from("a refused declaration left a unit, a version, a fact or a carried version behind"))
+        Err(Failure::unequal("the units, facts and versions after a refused declaration, one header more and no carried version", &before, &after))
     }
 }
 
-async fn isolated_check(which: Which) -> Result<(), String> {
+async fn isolated_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
     let (other, writer_b, defines_b) = kit.lane.found_project(World::mounting(), Clock::System).await?;
     ok(writer_b.apply(other.bootstrap()?).await, "the first command after the founding declares the world's attribute and measure")?;
     let note_b = prepared(&other, &writer_b).await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
+    let sample = kit.sample(&which, "kind alpha")?;
     ok(kit.writer.apply(declares(&kit.world, &sample.first, "declares in the first wall")?).await, "declared in the first wall")?;
-    let theirs = Sample::of(which, &other, &defines_b, note_b, "kind alpha")?;
+    let theirs = Sample::of(&which, &other, &defines_b, note_b, "kind alpha")?;
     let seen_by_b = theirs.restored(&declarations(&kit.lane, &writer_b).await?)?;
     if seen_by_b.0.is_some() || seen_by_b.1 != 0 {
-        return Err(String::from("a kind declared in one wall is in force in another"));
+        return Err(Failure::unequal("the kind in force in another wall than the one that declared it", "none", &seen_by_b));
     }
-    if kit.restored(&sample).await?.0.is_some() { Ok(()) } else { Err(String::from("the wall that declared the kind lost it")) }
+    if kit.restored(&sample).await?.0.is_some() { Ok(()) } else { Err(Failure::missing("kind in force", "the wall that declared it")) }
 }
 
-async fn concurrent_check(which: Which) -> Result<(), String> {
+async fn concurrent_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    for round in 0..20 {
-        let sample = kit.sample(which.clone(),&format!("kind round {round}"))?;
+    for round in 0_i32..20_i32 {
+        let sample = kit.sample(&which, &format!("kind round {round}"))?;
         let gate = Arc::new(Barrier::new(2));
         let mut handles = Vec::new();
-        for _caller in 0..2 {
+        for _caller in 0_i32..2_i32 {
             let (writer, gate, command) = (kit.writer.clone(), Arc::clone(&gate), declares(&kit.world, &sample.first, "declares the same kind")?);
             handles.push(tokio::spawn(async move {
                 let _leader = gate.wait().await;
-                writer.apply(command).await.map_err(shown)
+                writer.apply(command).await
             }));
         }
         let mut applied = 0_usize;
         for handle in handles {
-            match handle.await.map_err(shown)?? {
-                Outcome::Applied(_) => applied = applied.saturating_add(1),
+            match handle.await?? {
+                Outcome::Applied(_) => applied = applied.checked_add(1).ok_or(Failure::overflow("a count of declarations"))?,
                 Outcome::Refused(_) | Outcome::Repeated(_) | Outcome::Unproven(_) => {}
             }
         }
         if applied != 1 {
-            return Err(format!("round {round}: {applied} of two identical declarations were applied, not one"));
+            return Err(Failure::unequal("the declarations applied of two identical", &1, &applied).within(&("round", round)));
         }
     }
-    let (_in_force, kinds) = kit.restored(&kit.sample(which.clone(),"kind round 0")?).await?;
-    if kinds == 20 { Ok(()) } else { Err(format!("{kinds} kinds are in force after 20 rounds, not 20")) }
+    let (_in_force, kinds) = kit.restored(&kit.sample(&which, "kind round 0")?).await?;
+    if kinds == 20 { Ok(()) } else { Err(Failure::unequal("the kinds in force after 20 rounds", &20_i32, &kinds)) }
 }
 
-async fn audited_check(which: Which) -> Result<(), String> {
+async fn audited_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
+    let sample = kit.sample(&which, "kind alpha")?;
     let command = declares(&kit.world, &sample.first, "declares version 1 of a kind for the audit")?;
     ok(kit.writer.apply(command.clone()).await, "declared")?;
     let headers: Vec<Header<Cause, Read>> = rows(&kit.lane.walls, &kit.writer, HeaderColumn::Table).await?;
-    let header = headers.iter().find(|header| header.id() == command.transaction()).ok_or_else(|| String::from("the declaration wrote no transaction"))?;
+    let header = headers.iter().find(|header| header.id() == command.transaction()).ok_or_else(|| Failure::missing("transaction the declaration wrote", &command.transaction()))?;
     if header.reason() != "declares version 1 of a kind for the audit" {
-        return Err(format!("the declaration's reason {:?} is not the one stated", header.reason()));
+        return Err(Failure::unequal("the declaration's reason", "declares version 1 of a kind for the audit", header.reason()));
     }
     let held = triggers(&kit.lane.walls, &kit.writer).await?;
-    let trigger = held.iter().find(|trigger| trigger.id() == header.trigger()).ok_or_else(|| String::from("the declaration names no trigger the wall holds"))?;
-    if trigger.agent() == kit.world.agent { Ok(()) } else { Err(String::from("the declaration shows another agent than the one the origin proved")) }
+    let trigger = held.iter().find(|trigger| trigger.id() == header.trigger()).ok_or_else(|| Failure::missing("trigger the wall holds of the declaration", &header.trigger()))?;
+    if trigger.agent() == kit.world.agent { Ok(()) } else { Err(Failure::unequal("the agent the declaration shows, the one the origin proved", &kit.world.agent, &trigger.agent())) }
 }
 
-async fn compatible_check(which: Which) -> Result<(), String> {
+async fn compatible_check(which: Which) -> Result<(), Failure> {
     let kit = kit().await?;
-    let sample = kit.sample(which.clone(),"kind alpha")?;
+    let sample = kit.sample(&which, "kind alpha")?;
     ok(kit.writer.apply(declares(&kit.world, &sample.first, "declares version 1")?).await, "version 1")?;
     let first_facts: Vec<String> = declarations(&kit.lane, &kit.writer).await?.iter().map(|row| format!("{row:?}")).collect();
     let first_seen = kit.restored(&sample).await?.0;
@@ -482,24 +485,24 @@ async fn compatible_check(which: Which) -> Result<(), String> {
     if first_facts.iter().all(|row| later.contains(row)) && versions == (Some(1), Some(2)) && now.as_ref() == Some(sample.last()?) {
         Ok(())
     } else {
-        Err(format!("a new version changed what was declared before it, or is not the one in force: {versions:?}"))
+        Err(Failure::unequal("the versions in force before and after a new version, with what was declared before it kept", &(Some(1_i32), Some(2_i32)), &(versions, &now, &later)))
     }
 }
 
-async fn load_check(which: Which) -> Result<(), String> {
+async fn load_check(which: Which) -> Result<(), Failure> {
     const ACTS: usize = 200;
     let kit = kit().await?;
     let mut commands = Vec::new();
     for each in 0..ACTS {
-        commands.push(declares(&kit.world, &kit.sample(which.clone(),&format!("kind load {each}"))?.first, "declares a kind under load")?);
+        commands.push(declares(&kit.world, &kit.sample(&which, &format!("kind load {each}"))?.first, "declares a kind under load")?);
     }
     let started = std::time::Instant::now();
     for command in commands {
         ok(kit.writer.apply(command).await, "a kind declared under load")?;
     }
     let micros = started.elapsed().as_micros();
-    let per_act = micros.checked_div(u128::try_from(ACTS).map_err(shown)?).ok_or_else(|| String::from("no act"))?;
-    println!("load {which:?}: {ACTS} declarations, {micros} us in all, {per_act} us per act (build with --release for the figure that counts)");
+    let per_act = micros.checked_div(u128::try_from(ACTS)?).ok_or(Failure::overflow("the time an act took"))?;
+    support::say!("load {which:?}: {ACTS} declarations, {micros} us in all, {per_act} us per act (build with --release for the figure that counts)");
     Ok(())
 }
 
@@ -507,7 +510,7 @@ async fn load_check(which: Which) -> Result<(), String> {
 macro_rules! per_kind {
     ($check:ident: $($name:ident => $which:expr),+ $(,)?) => {
         $(#[test]
-        fn $name() -> Result<(), String> {
+        fn $name() -> Result<(), Failure> {
             run($check($which))
         })+
     };
@@ -592,22 +595,22 @@ per_kind!(load_check:
 
 /// The five kinds are five classes, each its own number, and a version of one class is read back by no other class's body.
 #[test]
-fn correct_each_kind_has_its_own_class_and_no_other_class_reads_its_body() -> Result<(), String> {
+fn correct_each_kind_has_its_own_class_and_no_other_class_reads_its_body() -> Result<(), Failure> {
     run(async {
         let kit = kit().await?;
         let mut classes = BTreeSet::new();
         for which in KINDS {
-            let sample = kit.sample(which.clone(),"kind alpha")?;
+            let sample = kit.sample(&which, "kind alpha")?;
             let _new = classes.insert(sample.last()?.class);
         }
         if classes.len() != KINDS.len() {
-            return Err(String::from("two kinds share a class number"));
+            return Err(Failure::unequal("the count of class numbers, one a kind", &KINDS.len(), &classes));
         }
-        let entity = kit.sample(Which::Entity, "kind alpha")?;
+        let entity = kit.sample(&Which::Entity, "kind alpha")?;
         let body = &entity.last()?.body;
         match Shelf::<Membership>::restored_from(kit.writer.wall(), &[(entity.last()?.class, String::from("kind alpha"), 1, body.clone())]) {
             Err(unit::refusal::Refusal::ClassMismatch) => Ok(()),
-            other => Err(format!("an entity read as a membership: want ClassMismatch (JG1202), got {other:?}")),
+            other => Err(Failure::unrefused(&unit::refusal::Refusal::ClassMismatch, &other).within("an entity read as a membership")),
         }
     })
 }

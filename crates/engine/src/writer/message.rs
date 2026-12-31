@@ -6,6 +6,7 @@ use crate::kind_rules::carried::Carried;
 use crate::outcome::Outcome;
 use crate::refusal::Refusal;
 use crate::sealing::held::HeldUnit;
+use base::fact::FactValue;
 use base::id::Uuid;
 use std::collections::BTreeMap;
 use tokio::sync::oneshot;
@@ -70,8 +71,8 @@ pub enum Control {
     },
     /// The read scope of a reader over the units it lists or reads, asked for.
     ReadScope {
-        /// Who reads.
-        by: crate::grant::ReadBy,
+        /// The agent of the wall that reads.
+        agent: Uuid,
         /// The units the read asks: the one unit of a single read, or every unit a list would list.
         units: Vec<Uuid>,
         /// Where the answer goes.
@@ -79,8 +80,8 @@ pub enum Control {
     },
     /// How many units of each kind a reader's read grant reaches, asked for.
     UnitCounts {
-        /// Who reads.
-        by: crate::grant::ReadBy,
+        /// The agent of the wall that reads.
+        agent: Uuid,
         /// Where the answer goes: by the kind's name, how many of its units the reader reaches.
         answer: oneshot::Sender<Result<BTreeMap<String, usize>, Refusal>>,
     },
@@ -95,6 +96,17 @@ pub enum Control {
     Kinds {
         /// Where the answer goes.
         answer: oneshot::Sender<Result<crate::kind_rules::kinds::WallKinds, Refusal>>,
+    },
+    /// The unit of a kind holding a value of a fact its kind declares unique, asked for.
+    UniqueUnit {
+        /// The kind's name.
+        kind: String,
+        /// The attribute the kind marks unique.
+        attribute: Uuid,
+        /// The value the unit holds.
+        value: FactValue,
+        /// Where the answer goes: the unit that holds the value, or none.
+        answer: oneshot::Sender<Result<Option<Uuid>, Refusal>>,
     },
     /// The wall read again and audited.
     Restore {
@@ -150,5 +162,12 @@ pub enum Control {
         rows: Vec<crate::opening::SealedRow>,
         /// Where the answer goes.
         answer: oneshot::Sender<Result<crate::opening::Revealed, Refusal>>,
+    },
+    /// One typed effect or outbox act, applied by the writer's one path.
+    Effect {
+        /// The act.
+        act: crate::effect::EffectAct,
+        /// Where the answer goes.
+        answer: oneshot::Sender<Result<crate::effect::EffectAnswer, Refusal>>,
     },
 }

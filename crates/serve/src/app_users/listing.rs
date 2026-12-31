@@ -12,9 +12,9 @@ impl Front {
     ///
     /// # Errors
     /// The refusals of `proven_whole`; the refusals of the reads.
-    pub(crate) async fn token_keys(&self, wall: Uuid, received: Received) -> Result<Reply, Refusal> {
+    pub(crate) async fn token_keys(&self, wall: Uuid, received: &Received) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _whole = self.proven_whole(&opened, &received).await?;
+        let _whole = self.proven_whole(&opened, received).await?;
         let mut keys = Vec::new();
         for usher in self.ushers_of(wall).await? {
             keys.push(usher.shown(self.stands(&opened, &usher).await?)?);

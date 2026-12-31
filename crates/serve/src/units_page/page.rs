@@ -15,18 +15,18 @@ use trigger::claim::Received;
 
 impl Front {
     /// `GET /v1/walls/{wall}/units?kind={name}&limit={n}&after={cursor}`: one page of the kind's units the read grant reaches.
-    pub(crate) async fn units_page(&self, wall: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn units_page(&self, wall: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, &received).await?;
+        let reader = self.proven(&opened, received, &action::operation::Operation::Read).await?;
         let asked = UnitsAsked::parse(query)?;
         let _version = self.carriages(&opened).await?.in_force(wall)?.in_force(&asked.kind).ok_or(Refusal::KindUnknown)?;
-        let mut after: Option<Uuid> = match &asked.after {
+        let mut after: Option<Uuid> = match asked.page.after() {
             Some(text) => Some(Cursor::read(text, wall, &asked.kind)?.unit),
             None => None,
         };
         // The page asks one unit more than the limit, so whether a next page exists is read, not guessed.
-        let want = u64::try_from(asked.limit).map_err(|_outside| Refusal::QueryLimitOutside)?.checked_add(1).ok_or(Refusal::QueryLimitOutside)?;
-        let page = Page::of(wall, &asked.kind, want).map_err(unkeyed)?;
+        let want = asked.page.wanted_rows()?;
+        let page = Page::of(wall, &asked.kind, want).map_err(|why| unkeyed(&why))?;
         let scope = reader.scope(Vec::new()).await?;
         let walls = self.walls(&opened.environment);
         let mut listed: Vec<Start<Marked>> = Vec::new();
@@ -36,7 +36,7 @@ impl Front {
                 None => page.clone(),
             };
             let mut read: Vec<Start<Marked>> = Vec::new();
-            for step in this.steps().map_err(unkeyed)? {
+            for step in this.steps().map_err(|why| unkeyed(&why))? {
                 let short = want.checked_sub(u64::try_from(read.len()).map_err(|_outside| Refusal::QueryLimitOutside)?).ok_or(Refusal::QueryLimitOutside)?;
                 if short == 0 {
                     break;
@@ -57,12 +57,9 @@ impl Front {
                 Some(_) | None => break,
             }
         }
-        let size = usize::try_from(asked.limit).map_err(|_outside| Refusal::QueryLimitOutside)?;
-        let more = listed.len() > size;
-        listed.truncate(size);
-        let next = match (more, listed.last()) {
-            (true, Some(start)) => Cursor::after_page(wall, asked.kind.clone(), start.unit()).text()?,
-            (true, None) | (false, _) => String::new(),
+        let next = match asked.page.kept(&mut listed) {
+            Some(start) => Cursor::after_page(wall, asked.kind.clone(), start.unit()).text()?,
+            None => String::new(),
         };
         let acts: Vec<Uuid> = listed.iter().map(Start::tx).collect();
         let units = contract::answer::UnitAnswer::started(&listed, &walls.transaction_times(&opened.writer, &acts).await?)?;

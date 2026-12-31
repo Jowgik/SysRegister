@@ -8,6 +8,9 @@
 /// atoms that needs every case names them in a match of its own with no catch-all arm, so a case added here is a build error
 /// there. A number is given once and never moved or reused. Every crate calls it as `base::numbered!`.
 ///
+/// A number that both a stored row and a caller's bytes can hold names two refusals, `Refusal::Unknown | SentUnknown`: the first is
+/// `from_number`'s, of a stored number, and `taken` gives the one of the two its source names (`codec::Take::named`).
+///
 /// A closed enum whose cases carry data is numbered by its own patterns (`data`), in one table: each pattern names a case, or
 /// a case and the part of its data that picks its number, with its number and the name of its case. The macro makes from that
 /// one table the enum of the cases (`$case_ty`, numbered by the arm above, so a stored number is read back as a case matched
@@ -16,7 +19,7 @@
 /// one type is named with it (`Realized<T>`), and its patterns match every `T` alike.
 #[macro_export]
 macro_rules! numbered {
-    (data $ty:ident $(<$generic:ident>)?, $number:ident, $case_ty:ident, $refusal:ident :: $unknown:ident, $($pat:pat = $value:literal as $case:ident),+ $(,)?) => {
+    (data $ty:ident $(<$generic:ident>)?, $number:ident, $case_ty:ident, $refusal:ident :: $unknown:ident $(| $sent:ident)?, $($pat:pat = $value:literal as $case:ident),+ $(,)?) => {
         #[doc = concat!("The case of a `", stringify!($ty), "` as its number names it, made by `base::numbered!` from the one table of its numbers.")]
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum $case_ty {
@@ -26,7 +29,7 @@ macro_rules! numbered {
             )+
         }
 
-        $crate::numbered!($case_ty, number, $refusal::$unknown, $($case = $value),+);
+        $crate::numbered!($case_ty, number, $refusal::$unknown $(| $sent)?, $($case = $value),+);
 
         impl $(<$generic>)? $ty $(<$generic>)? {
             /// The case of the value, as its number names it.
@@ -41,6 +44,20 @@ macro_rules! numbered {
             #[must_use]
             pub const fn $number(&self) -> i64 {
                 self.case().number()
+            }
+        }
+    };
+    ($ty:ident, $number:ident, $refusal:ident :: $unknown:ident | $sent:ident, $($case:ident = $value:literal),+ $(,)?) => {
+        $crate::numbered!($ty, $number, $refusal::$unknown, $($case = $value),+);
+
+        impl $ty {
+            /// The case a number read from a body names, whoever the body is from: `T` is its source, which names its own refusal of a
+            /// number no case has.
+            ///
+            /// # Errors
+            #[doc = concat!("`", stringify!($unknown), "` for the store's bytes and `", stringify!($sent), "` for a caller's, when no case has the number.")]
+            pub fn taken<'a, T: $crate::codec::Take<'a>>(number: i64) -> Result<Self, $refusal> {
+                Self::from_number(number).map_err(|stored| T::named(stored, $refusal::$sent))
             }
         }
     };
@@ -130,28 +147,29 @@ pub const fn code_number(code: &str) -> Result<i64, CodeMalformed> {
     Ok(number)
 }
 
-/// Every refusal of one enum and its code, written once, for every refusal enum of the engine (the atoms, the seal and the
-/// engine itself). `code` is a match with no catch-all arm over the same table, so a variant left out of it is a build error,
-/// and `from_number` reads a stored number back by one match over the same table. No list of the refusals is stored (ban 19):
-/// a test that checks every code reads the table from the source (tests/ban). A code is given once and never moved or reused.
+/// Every refusal of one enum and its code, a variant of the one enum of codes (`Code`), for every refusal enum of the engine (the
+/// atoms, the seal and the engine itself). `code` is a match with no catch-all arm over the same table, so a variant left out of it is
+/// a build error, as is a code `Code` does not hold, and `from_number` reads a stored number back by one match over the same table. No
+/// list of the refusals is stored (ban 19): a test that checks every code reads the table from the source (tests/ban). A code is given
+/// once and never moved or reused.
 ///
 /// - `passes [A = 1, B = 2]` names the variants that hold a refusal of a unit below, passed up whole: each shows that
 ///   refusal's own code, and its number is its step in the pass path (`Passed`).
-/// - `carries [C = "JG100"]` (left out when there is none) names the variants that hold data of their own: each has one field and one code, and is not
+/// - `carries [C = base::Code::C]` (left out when there is none) names the variants that hold data of their own: each has one field and one code, and is not
 ///   read back by `from_number`, which cannot make its data.
 /// - The rest are the variants that hold nothing, each with its code; `from_number` reads exactly these.
 #[macro_export]
 macro_rules! coded {
     (
         $ty:ident passes [$($passed:ident = $step:literal),*]
-        $($variant:ident = $code:literal),+ $(,)?
+        $($variant:ident = $code:expr),+ $(,)?
     ) => {
         $crate::coded! { $ty passes [$($passed = $step),*] carries [] $($variant = $code),+ }
     };
     (
         $ty:ident passes [$($passed:ident = $step:literal),*]
-        carries [$($carrier:ident = $carried:literal),* $(,)?]
-        $($variant:ident = $code:literal),+ $(,)?
+        carries [$($carrier:ident = $carried:expr),* $(,)?]
+        $($variant:ident = $code:expr),+ $(,)?
     ) => {
         impl $ty {
             /// The refusal of this enum's own that holds no data whose number is `number`: one match over the table, each arm a
@@ -174,16 +192,12 @@ macro_rules! coded {
                 match self {
                     $(Self::$passed(passed) => passed.number(),)*
                     $(Self::$carrier(_) => {
-                        const PARSED: Result<i64, $crate::CodeMalformed> = $crate::code_number($carried);
-                        // A malformed code is a build error: the array's length is 1 only for a refusal.
-                        const _WELL_FORMED: [(); 0] = [(); match PARSED { Ok(_number) => 0, Err(_malformed) => 1 }];
-                        match PARSED { Ok(number) => number, Err(_malformed) => 0 }
+                        const GIVEN: $crate::Code = $carried;
+                        GIVEN.number()
                     },)*
                     $(Self::$variant => {
-                        const PARSED: Result<i64, $crate::CodeMalformed> = $crate::code_number($code);
-                        // A malformed code is a build error: the array's length is 1 only for a refusal.
-                        const _WELL_FORMED: [(); 0] = [(); match PARSED { Ok(_number) => 0, Err(_malformed) => 1 }];
-                        match PARSED { Ok(number) => number, Err(_malformed) => 0 }
+                        const GIVEN: $crate::Code = $code;
+                        GIVEN.number()
                     }),+
                 }
             }
@@ -193,8 +207,30 @@ macro_rules! coded {
             pub const fn code(&self) -> &'static str {
                 match self {
                     $(Self::$passed(passed) => passed.code(),)*
-                    $(Self::$carrier(_) => $carried,)*
-                    $(Self::$variant => $code),+
+                    $(Self::$carrier(_) => {
+                        const GIVEN: $crate::Code = $carried;
+                        GIVEN.text()
+                    },)*
+                    $(Self::$variant => {
+                        const GIVEN: $crate::Code = $code;
+                        GIVEN.text()
+                    }),+
+                }
+            }
+
+            /// The refusal's class: its code's own, as the table of codes names it. A passed-up refusal shows its own class.
+            #[must_use]
+            pub const fn class(&self) -> $crate::RefusalClass {
+                match self {
+                    $(Self::$passed(passed) => passed.class(),)*
+                    $(Self::$carrier(_) => {
+                        const GIVEN: $crate::Code = $carried;
+                        GIVEN.class()
+                    },)*
+                    $(Self::$variant => {
+                        const GIVEN: $crate::Code = $code;
+                        GIVEN.class()
+                    }),+
                 }
             }
         }
@@ -205,17 +241,27 @@ macro_rules! coded {
 
 pub mod amount;
 pub mod blank;
+pub mod bytes;
 pub mod blob;
+pub mod code;
 pub mod codec;
 pub mod decimal;
+pub mod ended;
 pub mod fact;
+pub mod hashed;
 pub mod id;
 pub mod leaf;
+pub mod limits;
 pub mod mark;
 pub mod passed;
 pub mod refusal;
+pub mod refusal_class;
+pub mod retry;
+pub mod signed;
 pub mod text;
 pub mod time;
 pub mod words;
 
+pub use code::Code;
 pub use passed::Passed;
+pub use refusal_class::RefusalClass;

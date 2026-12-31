@@ -35,7 +35,7 @@ DEFINITIONS = '{"kinds":[' + ",".join([entity("Sale"), entity("Vehicle"), entity
 def db() -> sysregister.Sreg:
     product: Product = made_product("live-nodes@example.test")
     client = sysregister.sreg(front_url(), product.keys.sandbox.secret, definitions=DEFINITIONS)
-    assert isinstance(client.deploy(DEFINITIONS, "sandbox"), Done)
+    assert isinstance(client.deploy(DEFINITIONS, "sandbox", "the first release"), Done)
     return client
 
 

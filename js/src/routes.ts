@@ -53,6 +53,8 @@ export const routes = {
   restoreProduct: { name: "restoreProduct", method: "POST", path: "/v1/platform/products/{product}/restore" },
   adminStopProduct: { name: "adminStopProduct", method: "POST", path: "/v1/platform/products/{product}/admin/stop" },
   adminRestoreProduct: { name: "adminRestoreProduct", method: "POST", path: "/v1/platform/products/{product}/admin/restore" },
+  adminDeleteProduct: { name: "adminDeleteProduct", method: "POST", path: "/v1/platform/products/{product}/admin/delete" },
+  adminRollbackProduct: { name: "adminRollbackProduct", method: "POST", path: "/v1/platform/products/{product}/admin/rollback" },
   removeMember: { name: "removeMember", method: "POST", path: "/v1/platform/products/{product}/members/{member}/remove" },
   agentKeys: { name: "agentKeys", method: "GET", path: "/v1/products/{product}/walls/{wall}/agents/{agent}/keys" },
   unitNodes: { name: "unitNodes", method: "GET", path: "/v1/products/{product}/walls/{wall}/units/{unit}/nodes" },
@@ -67,4 +69,8 @@ export const routes = {
   dated: { name: "dated", method: "GET", path: "/v1/products/{product}/walls/{wall}/units/{unit}/dated" },
   signIn: { name: "signIn", method: "POST", path: "/v1/products/{product}/walls/{wall}/sign-in" },
   graph: { name: "graph", method: "POST", path: "/v1/products/{product}/walls/{wall}/graph" },
+  reserveEffect: { name: "reserveEffect", method: "POST", path: "/v1/products/{product}/walls/{wall}/effects/reserve" },
+  confirmEffect: { name: "confirmEffect", method: "POST", path: "/v1/products/{product}/walls/{wall}/effects/confirm" },
+  releaseEffect: { name: "releaseEffect", method: "POST", path: "/v1/products/{product}/walls/{wall}/effects/release" },
+  reconcileEffect: { name: "reconcileEffect", method: "POST", path: "/v1/products/{product}/walls/{wall}/effects/reconcile" },
 } as const satisfies { [name: string]: Route };

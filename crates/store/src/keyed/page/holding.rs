@@ -27,8 +27,8 @@ impl Page {
     pub(super) fn holds(test: &Test, line: &DynIden) -> SimpleExpr {
         match test {
             Test::Whole { low, high } => {
-                let negative = inside(*low, *high, Segment::Negative).map(|(least, most)| Self::between(line, least, most));
-                let other = inside(*low, *high, Segment::Other).map(|(least, most)| Self::between(line, least, most));
+                let negative = inside(*low, *high, &Segment::Negative).map(|(least, most)| Self::between(line, least, most));
+                let other = inside(*low, *high, &Segment::Other).map(|(least, most)| Self::between(line, least, most));
                 match (negative, other) {
                     (Some(below), Some(above)) => Condition::any().add(below).add(above).into(),
                     (Some(only), None) | (None, Some(only)) => only,

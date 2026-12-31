@@ -17,7 +17,7 @@ impl Call {
         }
     }
 
-    pub(super) fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    pub(super) fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let operation = Pinned::take(input)?;
         let target = input.id()?;
         let stated = input.text()?;

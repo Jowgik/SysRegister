@@ -14,4 +14,5 @@ pub struct Segments {
     pub(super) transaction: Option<Vec<Line>>,
     pub(super) head: Option<Vec<Line>>,
     pub(super) answer: Option<Vec<Line>>,
+    pub(super) timeouts: Option<Vec<Line>>,
 }

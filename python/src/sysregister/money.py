@@ -20,64 +20,78 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import httpx
 
-from .base import SregError
-from .client import Applied, Front
-from .command import sign_command
-from .developer import Sreg, sreg
+from ._transport import blocking
+from .answers import Holding, Statement, holding_of, statement_of
+from .bodies import NamedReadRequest
+from .client import Applied
+from .developer import Sreg, SregCalls, sreg
 from .fields import Fields
-from .ids import Id, parse_id
+from .ids import Id
 from .measures import measure_of
 from .moves import EntryEmpty, Move, MoveAmountUnwritable, entry_content
+from .ops import query_of
 from .secretkey import SecretKey
-from .wire import NAMED_UNIT, looked_hash, proof_body
-
-
-@dataclass(frozen=True)
-class Holding:
-    """What an account holds in one currency now: its balance after the last transaction that moved value in it."""
-
-    measure: Id
-    balance: int
-    transaction: Id
+from .wire import NAMED_UNIT, OP_STATEMENT, looked_hash, proof_body
 
 
 def holdings_of(fields: Fields) -> tuple[Holding, ...]:
     """The holdings of a unit's read: the answer's `holdings`, each balance an exact whole number."""
-    return tuple(Holding(parse_id(each.text("measure")), each.number("balance"), parse_id(each.text("transaction"))) for each in fields.entries("holdings"))
+    return tuple(holding_of(each) for each in fields.entries("holdings"))
 
 
-class Ledger:
-    """The ledger of a developer's environment: moves of value by currency name, and what an account holds."""
+class LedgerCalls:
+    """Every call of the ledger of a developer's environment, for the blocking client (`Ledger`) and the async one (`aio.ledger`) alike:
+    moves of value by currency name, and what an account holds."""
 
-    def __init__(self, db: Sreg) -> None:
+    def __init__(self, db: SregCalls) -> None:
         self._db = db
-        self._front: Front = db._front
+        self._front = db._front
 
-    def transfer(self, moves: Sequence[Move], reason: str | None = None, idempotency_key: str | None = None) -> Applied:
+    async def transfer(self, moves: Sequence[Move], reason: str | None = None, idempotency_key: str | None = None) -> Applied:
         """Moves `moves` in one act: every move is applied, or the engine refuses the act whole with the code of the first it refuses. With `idempotency_key`, the signed claim carries it as its custom key."""
         said = f"moves value in {len(moves)} move{'' if len(moves) == 1 else 's'}" if reason is None else reason
-        signer = self._db._wall_signer()
-        command = sign_command(signer, entry_content(said, self._db.place().project.wall, moves), idempotency_key)
-        return self._front.act(signer.place.organization, command)
+        return await self._db.send_moves(said, moves, idempotency_key)
 
-    def holdings(self, unit: Id) -> tuple[Holding, ...]:
+    async def holdings(self, unit: Id) -> tuple[Holding, ...]:
         """What `unit` holds in each currency it has held value in, by the unit's read (`POST /v1/walls/{wall}/units/{unit}/named`)."""
-        signer = self._db._wall_signer()
+        signer = await self._db._wall_signer()
         wall = signer.place.organization
-        body = {"project": self._db.place().project.wall, "names": [], "proof": proof_body(signer.proof(looked_hash(unit, [])))}
-        return holdings_of(self._front._answered(NAMED_UNIT, self._front.path_of(NAMED_UNIT, {"wall": wall, "unit": unit}), {}, json.dumps(body)))
+        body: NamedReadRequest = {"project": (await self._db.place()).project.wall, "names": [], "proof": proof_body(signer.proof(looked_hash(unit, [])))}
+        return holdings_of(await self._front._answered(NAMED_UNIT, self._front.path_of(NAMED_UNIT, {"wall": wall, "unit": unit}), {}, json.dumps(body)))
 
-    def balance(self, unit: Id, currency: str) -> int | None:
+    async def balance(self, unit: Id, currency: str) -> int | None:
         """What `unit` holds in `currency`, or None when it never held value in it."""
-        measure = measure_of(self._db.place().project.wall, currency)
-        for each in self.holdings(unit):
+        measure = measure_of((await self._db.place()).project.wall, currency)
+        for each in await self.holdings(unit):
             if each.measure == measure:
                 return each.balance
         return None
+
+    async def statement(self, unit: Id, currency: str, since: str, until: str) -> Statement:
+        """The lines of `unit`'s holding in `currency` from the UTC second `since` to `until`, both held, each with the act that moved it and
+        the balance after it (`GET /v1/walls/{wall}/units/{unit}/statement`)."""
+        measure = measure_of((await self._db.place()).project.wall, currency)
+        query = query_of(("measure", measure), ("from", since), ("to", until))
+        return statement_of(await self._db._operation(OP_STATEMENT, {"unit": unit}, query))
+
+    async def close(self) -> None:
+        """Closes the connections this client holds."""
+        await self._db.close()
+
+
+class Ledger:
+    """The ledger of a developer's environment: each call of `LedgerCalls`, run to its end on the calling thread."""
+
+    def __init__(self, db: Sreg) -> None:
+        self._calls = LedgerCalls(db._calls)
+
+    transfer = blocking(LedgerCalls.transfer)
+    holdings = blocking(LedgerCalls.holdings)
+    balance = blocking(LedgerCalls.balance)
+    statement = blocking(LedgerCalls.statement)
 
 
 def ledger(url: str, secret_key: str | SecretKey, definitions: str | None = None, client: httpx.Client | None = None) -> Ledger:

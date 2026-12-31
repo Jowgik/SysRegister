@@ -1,9 +1,11 @@
 //! Cargo, run in the pinned image: the workspace read once, then each mutant's test binaries run and the result read as typed
 //! JSON (cargo's `--message-format=json`). A build that fails is a refusal with its compiler error named, never a kill.
 
+use std::path::Path;
 use std::process::{Command, Output};
 
 use serde::Deserialize;
+use support::failure::Failure;
 
 use crate::workspace::TestBinary;
 
@@ -104,7 +106,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 impl Docker {
-    fn run(&self, program_and_args: &[&str]) -> Result<Output, String> {
+    fn run(&self, program_and_args: &[&str]) -> Result<Output, Failure> {
         let (work, cargo, target, database, jobs) = (
             format!("{}:/work", self.work),
             format!("{}:/cargo", self.cache),
@@ -117,20 +119,20 @@ impl Docker {
             "CARGO_TARGET_DIR=/tgt", "-e", &jobs, "-e", &database, "-v", &work, "-v", &cargo, "-v", &target, "-w", "/work", IMAGE,
         ];
         args.extend_from_slice(program_and_args);
-        Command::new("docker").args(&args).output().map_err(|why| format!("docker: {why}"))
+        Command::new("docker").args(&args).output().map_err(|why| Failure::file(Path::new("docker"), why))
     }
 
     /// `cargo metadata` of the workspace as it is, members only.
-    pub(crate) fn metadata(&self) -> Result<Vec<u8>, String> {
+    pub(crate) fn metadata(&self) -> Result<Vec<u8>, Failure> {
         let out = self.run(&["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked"])?;
-        if out.status.success() { Ok(out.stdout) } else { Err(format!("cargo metadata: {}", tail(&text(&out.stderr)))) }
+        if out.status.success() { Ok(out.stdout) } else { Err(Failure::unequal("how cargo metadata ended", "success", &(out.status, tail(&text(&out.stderr))))) }
     }
 
     /// The given test binaries built and run once, each package and target named as the workspace holds it.
-    pub(crate) fn test(&self, binaries: &[TestBinary]) -> Result<Outcome, String> {
-        let fresh = Command::new("sh").args(["-c", &self.fresh]).output().map_err(|why| format!("the fresh database: {why}"))?;
+    pub(crate) fn test(&self, binaries: &[TestBinary]) -> Result<Outcome, Failure> {
+        let fresh = Command::new("sh").args(["-c", &self.fresh]).output().map_err(|why| Failure::file(Path::new("sh"), why).within("the fresh database"))?;
         if !fresh.status.success() {
-            return Err(format!("the fresh database: {}", tail(&text(&fresh.stderr))));
+            return Err(Failure::unequal("how the command of the fresh database ended", "success", &(fresh.status, tail(&text(&fresh.stderr)))));
         }
         let mut args: Vec<&str> = vec!["timeout", TIMEOUT_SECONDS, "cargo", "test", "--locked", "--message-format=json", "--no-fail-fast"];
         for binary in binaries {
@@ -147,12 +149,17 @@ impl Docker {
         for line in stdout.lines() {
             // Cargo's stdout holds two streams: its own JSON, and the test binaries' output. A line that is not a cargo message is
             // the test output; a failed test is read from libtest's exact line shape.
-            if let Ok(parsed) = serde_json::from_str::<CargoLine>(line) {
-                if let Some(error) = compile_error(&parsed) {
-                    errors.push(error);
+            match serde_json::from_str::<CargoLine>(line) {
+                Ok(parsed) => {
+                    if let Some(error) = compile_error(&parsed) {
+                        errors.push(error);
+                    }
                 }
-            } else if let Some(name) = line.strip_prefix("test ").and_then(|rest| rest.strip_suffix(" ... FAILED")) {
-                failed.push(name.to_owned());
+                Err(_test_output) => {
+                    if let Some(name) = line.strip_prefix("test ").and_then(|rest| rest.strip_suffix(" ... FAILED")) {
+                        failed.push(name.to_owned());
+                    }
+                }
             }
         }
         if !errors.is_empty() {

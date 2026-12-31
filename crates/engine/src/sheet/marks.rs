@@ -86,7 +86,7 @@ impl Sheet {
             };
             let holds = references.held_by(&shape.table)?.iter().map(|reference| Ok((places(reference.columns())?, reference.label()))).collect::<Result<Vec<_>, Refusal>>()?;
             let named = references.naming(&shape.table)?.iter().map(|reference| Ok((places(reference.target_columns())?, reference.label()))).collect::<Result<Vec<_>, Refusal>>()?;
-            for row in table.params.chunks(shape.width) {
+            for row in table.params.chunks(shape.width()) {
                 for (places, label) in &holds {
                     Keyed::of(label, row, places)?.put(&mut marks.holds);
                 }

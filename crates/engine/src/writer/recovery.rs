@@ -36,9 +36,9 @@ impl Applying {
         for batch in flight.into_values().rev() {
             batch.requeue(again);
         }
-        let (cause, snap, commands) = failed.unwound();
-        self.rewind(snap);
-        let answers = self.after_failure(Failed::Batch(cause), commands, again).await?;
+        let unwound = failed.unwound();
+        self.rewind(unwound.snap);
+        let answers = self.after_failure(Failed::Batch(unwound.cause), unwound.commands, again).await?;
         self.heard.extend(answers);
         Ok(())
     }

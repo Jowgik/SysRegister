@@ -34,11 +34,11 @@ impl Blocks {
     /// cannot read.
     pub(crate) async fn read(work: &mut Work) -> Result<Self, Refusal> {
         let wall = work.wall();
-        let (rows, unread): (Vec<BlockRow<Read>>, _) = work.select_carrying(BlockRow::of_wall(wall)?, BlockColumn::Sequence).await?;
-        let mut blocks = Self::of(wall, rows)?;
+        let rows = work.select_carrying::<BlockRow<Read>>(BlockRow::of_wall(wall)?, BlockColumn::Sequence).await?;
+        let mut blocks = Self::of(wall, rows.read)?;
         // A block its unit cannot read is named by its number (`BlockChanged`); a block whose number cannot be read either can be
         // named by nothing the seal holds, so the read is refused with the store's own refusal of that cell, never left out.
-        for row in unread {
+        for row in rows.unread {
             blocks.unreadable.push(row.carried(BlockColumn::Sequence)?.int(&BlockColumn::Sequence)?);
         }
         Ok(blocks)

@@ -6,8 +6,13 @@ use base::id::Uuid;
 /// argument of a unit parameter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
-    /// The unit an earlier step makes under this name.
-    Made(String),
+    /// The unit an earlier step makes under this name, in this scope of the call (`Part::Start`).
+    Made {
+        /// The scope the unit is made in.
+        scope: usize,
+        /// The name it is made under.
+        name: String,
+    },
     /// The existing unit a unit parameter's argument names.
     Held(Uuid),
 }

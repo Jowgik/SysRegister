@@ -10,10 +10,10 @@ impl Applying {
         let mut committed = Vec::new();
         self.pipe.release(&mut committed);
         for heard in &committed {
-            if let Ok(Outcome::Applied(applied)) = &heard.outcome
-                && let Some(act) = self.erasing.remove(&applied.transaction())
-            {
-                self.unerased.push(act);
+            match &heard.outcome {
+                Ok(Outcome::Applied(applied)) => self.unerased.extend(self.erasing.remove(&applied.transaction())),
+                // An act that was not applied erases nothing, and a refusal is its caller's own answer, given with the others below.
+                Ok(Outcome::Refused(_) | Outcome::Repeated(_) | Outcome::Unproven(_)) | Err(_) => {}
             }
         }
         self.heard.extend(committed);

@@ -67,47 +67,63 @@ pub enum Refusal {
     PassageMalformed,
     /// A row read back holds bytes for a sixteen-byte value that is no id (a path node's place) that are not 16.
     StoredNotSixteenBytes,
-    /// Bytes read by the one codec (`codec::Take`) are cut short, hold more than they should, a flag that is neither 0 nor 1 or a
+    /// Stored bytes read by the one codec (`codec::Take`) are cut short, hold more than they should, a flag that is neither 0 nor 1 or a
     /// name that is not UTF-8.
     BodyMalformed,
+    /// The bytes a caller sent (`codec::Caller`) are cut short, hold more than they should, a flag that is neither 0 nor 1 or a name that
+    /// is not UTF-8.
+    SentBodyMalformed,
+    /// A need number a caller sent names no need of a fact declaration.
+    SentNeedUnknown,
+    /// The bytes of a value a caller sent are not the width its type takes.
+    SentValueBytesWrongLength,
+    /// A flag a caller sent as a yes/no value is neither 0 nor 1.
+    SentValueFlagInvalid,
+    /// A text value a caller sent is not UTF-8.
+    SentValueNotUtf8,
 }
 
 crate::coded! {
     Refusal passes []
-    IdMalformed = "JG200",
-    IdNotVersion7 = "JG201",
-    ClockBeforeEpoch = "JG202",
-    ClockBeyondRange = "JG203",
-    ClockWentBack = "JG204",
-    TimeBeforeEpoch = "JG205",
-    FieldTooLong = "JG206",
-    LeafNotThirtyTwoBytes = "JG207",
-    StoredColumnMissing = "JG208",
-    StoredNull = "JG209",
-    StoredKindMismatch = "JG210",
-    StatementMismatch = "JG211",
-    StatementNoTable = "JG212",
-    StoredIdNotSixteenBytes = "JG213",
-    TextHoldsNul = "JG214",
+    IdMalformed = crate::Code::IdMalformed,
+    IdNotVersion7 = crate::Code::IdNotVersion7,
+    ClockBeforeEpoch = crate::Code::BaseClockBeforeEpoch,
+    ClockBeyondRange = crate::Code::BaseClockBeyondRange,
+    ClockWentBack = crate::Code::ClockWentBack,
+    TimeBeforeEpoch = crate::Code::TimeBeforeEpoch,
+    FieldTooLong = crate::Code::FieldTooLong,
+    LeafNotThirtyTwoBytes = crate::Code::LeafNotThirtyTwoBytes,
+    StoredColumnMissing = crate::Code::StoredColumnMissing,
+    StoredNull = crate::Code::StoredNull,
+    StoredKindMismatch = crate::Code::StoredKindMismatch,
+    StatementMismatch = crate::Code::StatementMismatch,
+    StatementNoTable = crate::Code::StatementNoTable,
+    StoredIdNotSixteenBytes = crate::Code::StoredIdNotSixteenBytes,
+    TextHoldsNul = crate::Code::TextHoldsNul,
     // The refusals of a fact's value and of an amount's minor units keep the codes the record unit gave them: the fact and
     // the amount are properties every atom stands on (founder-rulings.md#what-jowgik-is, one crate per atom), so they are here.
-    AmountOutOfRange = "JG300",
-    TextTooLong = "JG302",
-    BlobTooLong = "JG303",
-    FactTypeUnknown = "JG317",
-    ValueBytesWrongLength = "JG318",
-    ValueFlagInvalid = "JG319",
-    ValueNotUtf8 = "JG320",
-    DecimalScaleTooLarge = "JG326",
-    DecimalOutOfRange = "JG327",
-    DecimalMalformed = "JG328",
+    AmountOutOfRange = crate::Code::AmountOutOfRange,
+    TextTooLong = crate::Code::TextTooLong,
+    BlobTooLong = crate::Code::BlobTooLong,
+    FactTypeUnknown = crate::Code::FactTypeUnknown,
+    ValueBytesWrongLength = crate::Code::ValueBytesWrongLength,
+    ValueFlagInvalid = crate::Code::ValueFlagInvalid,
+    ValueNotUtf8 = crate::Code::ValueNotUtf8,
+    DecimalScaleTooLarge = crate::Code::DecimalScaleTooLarge,
+    DecimalOutOfRange = crate::Code::DecimalOutOfRange,
+    DecimalMalformed = crate::Code::DecimalMalformed,
     // The seal gave this code first; the table is the store's, which every atom's rows stand on.
-    TableUnknown = "JG732",
-    CodeUnknown = "JG215",
-    NeedUnknown = "JG216",
-    PassageMalformed = "JG217",
-    StoredNotSixteenBytes = "JG218",
-    BodyMalformed = "JG219",
+    TableUnknown = crate::Code::TableUnknown,
+    CodeUnknown = crate::Code::CodeUnknown,
+    NeedUnknown = crate::Code::NeedUnknown,
+    PassageMalformed = crate::Code::PassageMalformed,
+    StoredNotSixteenBytes = crate::Code::StoredNotSixteenBytes,
+    BodyMalformed = crate::Code::BaseBodyMalformed,
+    SentBodyMalformed = crate::Code::SentBodyMalformed,
+    SentNeedUnknown = crate::Code::SentNeedUnknown,
+    SentValueBytesWrongLength = crate::Code::SentValueBytesWrongLength,
+    SentValueFlagInvalid = crate::Code::SentValueFlagInvalid,
+    SentValueNotUtf8 = crate::Code::SentValueNotUtf8,
 }
 
 impl Refusal {
@@ -146,6 +162,11 @@ impl Refusal {
             Self::PassageMalformed => Said::Own(Words::new("A stored pass path is not whole steps of eight bytes.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::StoredNotSixteenBytes => Said::Own(Words::new("A stored sixteen-byte value is not 16 bytes.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::BodyMalformed => Said::Own(Words::new("Stored bytes are cut short, hold extra bytes, or hold a flag or text of the wrong form.", "Report the organization and its act to the operator; the stored bytes were changed outside the engine.")),
+            Self::SentBodyMalformed => Said::Own(Words::new("The bytes sent are cut short, hold extra bytes, or hold a flag or text of the wrong form.", "Send the command's bytes whole, as the SDK encodes them, with nothing after them.")),
+            Self::SentNeedUnknown => Said::Own(Words::new("The fact declaration sent carries a need number that names no need.", "Send 1 for a fact a start may leave out or 2 for one it must state.")),
+            Self::SentValueBytesWrongLength => Said::Own(Words::new("The bytes of a value sent are not the length its type takes.", "Send 8 bytes for a time, an amount or a number, 16 for a decimal and 1 for a yes/no.")),
+            Self::SentValueFlagInvalid => Said::Own(Words::new("A yes/no value sent is neither 0 nor 1.", "Send the byte 1 for yes or 0 for no.")),
+            Self::SentValueNotUtf8 => Said::Own(Words::new("A text value sent is not valid UTF-8.", "Send the text encoded as UTF-8.")),
         }
     }
 }

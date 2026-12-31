@@ -5,7 +5,7 @@
 //! step makes, or the declaration. The writer builds the change set of a call from its arguments and the held kind's steps alone, and
 //! a caller hands in no change set for a call. Each check is named by its bar (docs/design/core-rules.md). Bar 12 (compatibility) is
 //! N/A before a first release; bar 13 (mutant) and bar 15 (privacy) are out by the founder's word ("keep mutation nd privacy").
-//! No assert macro (clippy.toml): each check returns `Result<(), String>`.
+//! No assert macro (clippy.toml): each check returns `Result<(), Failure>`.
 
 mod bars;
 mod common;

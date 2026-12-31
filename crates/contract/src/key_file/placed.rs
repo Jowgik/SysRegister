@@ -20,7 +20,7 @@ impl Placed {
     /// The ids as text, as the file holds them.
     pub(super) fn of(place: &Place) -> Self {
         let ids = place.key();
-        Self { origin: ids.named(KeyNamed::Origin).to_string(), id: ids.named(KeyNamed::Id).to_string(), agent: ids.named(KeyNamed::Agent).to_string(), action: place.action().to_string() }
+        Self { origin: ids.named(&KeyNamed::Origin).to_string(), id: ids.named(&KeyNamed::Id).to_string(), agent: ids.named(&KeyNamed::Agent).to_string(), action: place.action().to_string() }
     }
 
     /// The place on `wall` these ids name.

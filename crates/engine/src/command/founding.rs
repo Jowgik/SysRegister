@@ -7,6 +7,7 @@ use crate::command::starting::Starting;
 use crate::declaration::fact::FactDeclaration;
 use crate::grant::Clauses;
 use action::operation::Operation;
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 /// The wall's founding act (docs/design.md, 4.5 and E2: "no act is exempt"): its first agent's unit starts, and a grant node
@@ -40,7 +41,7 @@ impl Founding {
     ///
     /// # Errors
     /// The one check of a reason (`transaction::stated_reason`); the fact type's refusal of a text or a number of the kind.
-    pub fn new(origination: impl Into<Origination>, reason: String, agent: Starting, kind: &crate::kind_rules::carried::Carried) -> Result<Self, crate::refusal::Refusal> {
-        Ok(Self { origination: origination.into(), reason: transaction::stated_reason(&reason)?, agent, kind: kind.facts()?, grants: BTreeMap::from([(Operation::Found, Clauses::open())]), automation: Automating::None, declarations: Vec::new() })
+    pub fn new(origination: impl Into<Origination>, reason: impl Borrow<str>, agent: Starting, kind: &crate::kind_rules::carried::Carried) -> Result<Self, crate::refusal::Refusal> {
+        Ok(Self { origination: origination.into(), reason: transaction::stated_reason(reason.borrow())?, agent, kind: kind.facts()?, grants: BTreeMap::from([(Operation::Found, Clauses::open())]), automation: Automating::None, declarations: Vec::new() })
     }
 }

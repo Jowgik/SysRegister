@@ -8,8 +8,9 @@ use unit::refusal::Refusal;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CountWord {
-    /// Any number.
-    Any,
+    /// Any number. Written with braces, because serde reads a unit case of a tagged enum past any field beside its tag, whatever
+    /// `deny_unknown_fields` says.
+    Any {},
     /// At least this many.
     AtLeast { n: usize },
     /// At most this many.
@@ -25,7 +26,7 @@ impl CountWord {
     /// `CountImpossible` for a `between` whose low is above its high.
     pub(super) fn count(&self) -> Result<Count, Refusal> {
         match self {
-            Self::Any => Ok(Count::any()),
+            Self::Any {} => Ok(Count::any()),
             Self::AtLeast { n } => Ok(Count::at_least(*n)),
             Self::AtMost { n } => Ok(Count::at_most(*n)),
             Self::Between { low, high } => Count::between(*low, *high),
@@ -53,24 +54,16 @@ pub enum DuplicatesWord {
     Refused,
 }
 
-/// How the nodes give direction, as the file writes it.
+/// How the nodes give direction, as the file writes it: `"flat"`, or `{"nested": "<the inner node's kind>"}`. It is serde's reading of
+/// the engine's one type (`remote`), not a type of its own: the read makes `unit::membership::Direction` itself, and a case the engine's
+/// type adds or changes is a build error here.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(remote = "Direction", rename_all = "snake_case")]
 pub enum DirectionWord {
     /// Every member of a node is alike.
     Flat,
-    /// The special member sits in the outer node, the rest in a node nested inside it.
-    Nested,
-}
-
-impl DirectionWord {
-    /// The engine's direction.
-    pub(super) const fn direction(&self) -> Direction {
-        match self {
-            Self::Flat => Direction::Flat,
-            Self::Nested => Direction::Nested,
-        }
-    }
+    /// The special member sits in the outer node, the rest in a node of the named kind nested inside it.
+    Nested(String),
 }
 
 /// The rule for one pair of a node state and a member state, as the file writes it.
@@ -93,7 +86,8 @@ pub struct MembershipFile {
     pub(super) counts: Vec<PairFile>,
     pub(super) pairs: PairsWord,
     pub(super) duplicates: DuplicatesWord,
-    pub(super) direction: DirectionWord,
+    #[serde(with = "DirectionWord")]
+    pub(super) direction: Direction,
 }
 
 impl MembershipFile {

@@ -17,5 +17,9 @@ base = { path = "../base" }
 record = { path = "../record" }
 trigger = { path = "../trigger" }
 
+[dev-dependencies]
+# The failure every test returns (tests/support/src/failure.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+
 [lints]
 workspace = true

@@ -9,7 +9,7 @@ use base::codec::{Part, Put, Take};
 use base::fact::Need;
 
 // The case number a stored command and its hash write for a declaration: one table, read back by `from_number`.
-base::numbered!(data Declare, number, DeclareCase, Fault::CaseUnknown, Declare::Fact(_) = 1 as Fact, Declare::Measure(_) = 2 as Measure, Declare::Kind(_) = 3 as Kind);
+base::numbered!(data Declare, number, DeclareCase, Fault::CaseUnknown | SentCaseUnknown, Declare::Fact(_) = 1 as Fact, Declare::Measure(_) = 2 as Measure, Declare::Kind(_) = 3 as Kind);
 
 /// The case number a stored command writes for a fact declared with its name, added after the three cases above: a command stored with
 /// cases 1 to 3 reads back as it always did, with no name. Only a fact that has a name is written under it (`FactDeclaration::name`).
@@ -43,18 +43,18 @@ impl Part for Declare {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let number = take.number()?;
         if number == NAMED_FACT_CASE {
             let attribute = take.id()?;
-            let need = Need::from_number(take.number()?)?;
+            let need = Need::taken::<T>(take.number()?)?;
             let stated = StatedLimits::take(take)?.needing(need);
             return Ok(Self::Fact(FactDeclaration::of(attribute, &stated)?.named(take.text()?)?));
         }
-        match DeclareCase::from_number(number)? {
+        match DeclareCase::taken::<T>(number)? {
             DeclareCase::Fact => {
                 let attribute = take.id()?;
-                let need = Need::from_number(take.number()?)?;
+                let need = Need::taken::<T>(take.number()?)?;
                 let stated = StatedLimits::take(take)?.needing(need);
                 Ok(Self::Fact(FactDeclaration::of(attribute, &stated)?))
             }

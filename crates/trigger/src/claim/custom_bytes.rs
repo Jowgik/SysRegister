@@ -16,8 +16,8 @@ impl Part for Custom {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
-        Ok(match CustomCase::from_number(take.number()?)? {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
+        Ok(match CustomCase::taken::<T>(take.number()?)? {
             CustomCase::Absent => Self::Absent,
             CustomCase::Key => Self::Key(take.text()?.to_owned()),
         })

@@ -23,7 +23,7 @@ impl Rows {
         }
         let mut leaves = grouped_of(expected, pairs, |pair| pair.0).map(|pair| pair.1);
         for own in leaves.values_mut() {
-            own.sort();
+            own.sort_unstable();
         }
         Ok(Covering { reached: S::REACHED, leaves })
     }

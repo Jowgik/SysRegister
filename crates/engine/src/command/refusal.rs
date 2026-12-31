@@ -12,7 +12,7 @@ pub enum ReadRefusal {
 
 base::coded! {
     ReadRefusal passes []
-    Moved = "JG1390",
+    Moved = base::Code::Moved,
 }
 
 impl ReadRefusal {

@@ -9,7 +9,7 @@ impl SignedHead {
     ///
     /// # Errors
     /// `PublishConflict` when the store holds another head at the number; `PublishUnsettled` when it holds none there.
-    pub fn settled(&self, held: Stands<'_>) -> Result<(), Refusal> {
+    pub fn settled(&self, held: &Stands<'_>) -> Result<(), Refusal> {
         match held {
             Stands::Present(same) if same.head == self.head => Ok(()),
             Stands::Present(_other) => Err(Refusal::PublishConflict),

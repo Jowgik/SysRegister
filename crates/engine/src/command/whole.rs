@@ -8,6 +8,8 @@ use crate::command::started::Started;
 use base::id::Uuid;
 use node::fact::Ask;
 use record::path::Move;
+use std::borrow::Borrow;
+use trigger::claim::OperationKey;
 
 /// One command: a trigger, the act it begins and the one content it runs. Its trigger is signed over the hash of the whole
 /// command (`hash`, one encoding of every field but the trigger's own), and the writer rebuilds that hash from the command it
@@ -21,6 +23,8 @@ pub struct Command {
     pub(super) trigger_under: Realized<record::start::Under>,
     pub(super) node_facts: Vec<Ask>,
     pub(super) content: Content,
+    /// The stored envelope this command was decoded from, none for one made in Rust or parsed from a fresh body.
+    pub(super) stored: Option<crate::command::Stored>,
 }
 
 impl Command {
@@ -30,8 +34,8 @@ impl Command {
     ///
     /// # Errors
     /// The one check of a reason (`transaction::stated_reason`): `ReasonBlank`, `TextHoldsNul`, `TextTooLong`.
-    pub fn new(origination: impl Into<Origination>, reason: String, moves: Vec<Move>) -> Result<Self, crate::refusal::Refusal> {
-        Ok(Self { origination: origination.into(), trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: Vec::new(), content: Content::new(transaction::stated_reason(&reason)?, moves) })
+    pub fn new(origination: impl Into<Origination>, reason: impl Borrow<str>, moves: Vec<Move>) -> Result<Self, crate::refusal::Refusal> {
+        Ok(Self { origination: origination.into(), trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: Vec::new(), content: Content::new(transaction::stated_reason(reason.borrow())?, moves), stored: None })
     }
 
     /// The ids a written command's parse issued, in order, or none for any other command.
@@ -47,6 +51,15 @@ impl Command {
     #[must_use]
     pub const fn transaction(&self) -> Uuid {
         self.content.transaction
+    }
+
+    /// The typed engine operation identity the command's trigger carries, or none when it names no key. It is independent of
+    /// the trigger id and of any framework call id, and travels signed in the command and stored with its act.
+    ///
+    /// # Errors
+    /// The trigger unit's refusal of the custom key's text.
+    pub fn operation_key(&self) -> Result<Option<OperationKey>, crate::refusal::Refusal> {
+        Ok(self.origination.operation_key()?)
     }
 
     /// Whether the act moves value: it has a path.

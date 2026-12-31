@@ -148,7 +148,12 @@ async function developer(): Promise<Developer> {
   const [project, wall] = [issueId(), issueId()];
   const bytes = Uint8Array.from([...file.key.exportSecret(), ...idBytes(project), ...idBytes(file.origin), ...idBytes(file.id)]);
   const secret = `${SECRET_PREFIX}${toBase64(bytes).split("+").join("-").split("/").join("_").split("=").join("")}`;
-  const place = JSON.stringify({ key: file.id, name: keyNameOf("sandbox", file.id), environment: "sandbox", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } });
+  const place = JSON.stringify({ key: file.id, name: "dev service",
+    key_name: keyNameOf("sandbox", file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write", environment: "sandbox", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } });
   return { file, project, wall, place, secret };
 }
 
@@ -209,7 +214,7 @@ function unitOf(path: string): Id {
 test("a transfer is one signed command posted to the acts route, naming the measure the project's names give the currency", async () => {
   const dev = await developer();
   const [source, alice] = [issueId(), issueId()];
-  const answer = (): Reply => ({ status: 200, body: JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1700000000000000, units: [] }) });
+  const answer = (): Reply => ({ status: 200, body: JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1700000000000000, units: [], started: [] }) });
   await scripted(dev, answer, async (url, calls) => {
     const applied = await ledger({ url, secretKey: dev.secret }).transfer([{ currency: "KRW", amount: 1000, from: source, to: alice }]);
     assert.equal(applied.time, 1700000000000000n);

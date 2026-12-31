@@ -31,11 +31,11 @@ impl WallRoot {
         }
         // Every leaf's hash first, then the tree: a hash that fails changes nothing.
         let changes: Vec<(u128, [u8; 32])> = leaves.into_iter().collect();
-        let mut changed = Vec::with_capacity(changes.len().checked_mul(2).ok_or(Refusal::CountBeyondRange)?);
+        let mut path = Vec::with_capacity(changes.len().checked_mul(2).ok_or(Refusal::CountBeyondRange)?);
         let tree = std::mem::replace(&mut self.tree, Tree::Empty);
-        self.tree = tree.grown(&changes, self.empty, &mut changed)?;
+        self.tree = tree.grown(&changes, self.empty, &mut path)?;
         self.units.extend(held);
-        changed.sort_unstable();
-        Ok(Applied { root: self.root(), path: changed })
+        path.sort_unstable();
+        Ok(Applied { root: self.root(), path })
     }
 }

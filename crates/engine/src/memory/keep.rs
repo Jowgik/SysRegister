@@ -6,6 +6,7 @@ use crate::acts::{Asked, Recorded};
 use crate::declaration::Declarations;
 use crate::declaration::fact::CheckedFact;
 use crate::kind_rules::kinds::WallKinds;
+use crate::refusal::Refusal;
 use action::act::Act;
 use base::id::Uuid;
 use base::mark::Read;
@@ -73,14 +74,22 @@ impl Memory {
     }
 
     /// Keeps a trigger the writer wrote: the act it began, or its repeat row.
-    pub fn spend(&mut self, trigger: &Proven, recorded: Recorded) {
-        self.used.spend(trigger.id(), trigger.origin(), trigger.custom(), Asked::of(trigger), recorded);
+    ///
+    /// # Errors
+    /// The trigger's operation key check, a refused operation transition or an unproven outcome, as `Used::spend` gives them.
+    pub fn spend(&mut self, trigger: &Proven, recorded: Recorded) -> Result<(), Refusal> {
+        self.used.spend(trigger.id(), trigger.origin(), trigger.custom(), Asked::of(trigger), recorded, trigger.time())
     }
 
-    /// Keeps the kinds a declaration made in force, and the units of each unique mark as those kinds mark them.
-    pub fn keep_kinds(&mut self, kinds: WallKinds) {
+    /// Keeps the kinds a declaration made in force, the units of each unique mark as those kinds mark them, and the counts of the nodes'
+    /// members as those kinds read their states.
+    ///
+    /// # Errors
+    /// The refusal of `count_again`.
+    pub fn keep_kinds(&mut self, kinds: WallKinds) -> Result<(), Refusal> {
         self.kinds = kinds;
         self.mark_again();
+        self.count_again()
     }
 
     /// Keeps the key rows and end rows an act wrote, the first key of a founding included.

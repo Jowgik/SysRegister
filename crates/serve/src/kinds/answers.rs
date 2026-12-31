@@ -1,7 +1,9 @@
 //! What the kinds route answers on the wire.
 
+use contract::updates::UpdateAnswer;
 use contract::wire::Kind;
 use contract::wire_types;
+use serde_json::Value;
 
 wire_types! {
     /// The limits a fact is declared with: the span, and for a text its character classes and allowed values, for a decimal its scale.
@@ -22,6 +24,9 @@ wire_types! {
         r#type: Option<String> => Kind::OptionalText("the declared type: time, amount, text, number, decimal, yes_no or bytes; null when the wall holds no declaration"),
         #[serde(skip_serializing_if = "Option::is_none")]
         limits: Option<LimitsAnswer> => Kind::Optional(LimitsAnswer::schema),
+        #[serde(skip_serializing_if = "Option::is_none")]
+        required: Option<bool> => Kind::OptionalFlag("true when a start must state the fact; left out when the wall holds no declaration"),
+        unique: Option<String> => Kind::OptionalText("how the fact is held unique among its kind's units: exact or ignoring_case; null when it is not unique"),
         sensitive: bool => Kind::Flag("true when the fact is personal data, false when it is not"),
     }
 
@@ -37,6 +42,7 @@ wire_types! {
         operator: String => Kind::Text("the operator: equal, not_equal, less_than, less_than_or_equal, greater_than, greater_than_or_equal, between, overlaps, disjoint, contains, adjacent or implies"),
         right: String => Kind::Text("the right operand, as words"),
         reads_time: bool => Kind::Flag("true when the rule reads the time of the act, so it is a time guard"),
+        form: Value => Kind::Json("the rule in the definitions file's form {left, operator, right}, with fact names where the wall states them and measure ids for holding"),
     }
 
     /// The value an entity kind declares its units may hold: the measures, and whether a unit may owe and whether it may hold at its start.
@@ -83,6 +89,7 @@ wire_types! {
         pairs: String => Kind::Text("any: a pair of members may share any number of nodes; once: a pair joins once"),
         duplicates: String => Kind::Text("allowed: two nodes may hold the same members; refused: no two nodes hold exactly the same members"),
         direction: String => Kind::Text("flat: every member of a node is alike; nested: one member sits in the outer node beside the inner node"),
+        inner: Option<String> => Kind::OptionalText("the kind of a nested kind's inner node, as its declaration names it; null for a flat kind"),
         rules: Vec<RuleAnswer> => Kind::List(RuleAnswer::schema),
     }
 
@@ -94,8 +101,9 @@ wire_types! {
 
     /// One step of an operation kind's expansion.
     ExpansionAnswer {
-        step: String => Kind::Text("what the step does: start, join, path, state, retract or leave"),
+        step: String => Kind::Text("what the step does as the definitions file names it: start, join, join_named, state, retract, leave, transfer or join_into"),
         says: String => Kind::Text("the step as words: the unit or node it names and each fact with the parameter that gives its value"),
+        fields: Value => Kind::Json("the step's fields in the definitions file's form, with fact names where the wall states them and the measure id for a transfer's currency"),
     }
 
     /// The body of an operation kind: its parameters and its expansion into atom steps.
@@ -117,6 +125,13 @@ wire_types! {
         effects: Vec<EffectAnswer> => Kind::List(EffectAnswer::schema),
     }
 
+    /// The end an act gave a kind of the wall.
+    KindEndAnswer {
+        kind: String => Kind::Text("the kind's name"),
+        life: String => Kind::Text("deprecated until its end comes, retired from then on"),
+        ends: i64 => Kind::Integer("microseconds, when the kind retires, or when it retired"),
+    }
+
     /// One kind version in force.
     KindAnswer {
         class: i64 => Kind::Integer("the class's number"),
@@ -134,6 +149,8 @@ wire_types! {
         operation: Option<OperationAnswer> => Kind::Optional(OperationAnswer::schema),
         #[serde(skip_serializing_if = "Option::is_none")]
         transaction_kind: Option<TransactionAnswer> => Kind::Optional(TransactionAnswer::schema),
+        #[serde(skip_serializing_if = "Option::is_none")]
+        end: Option<KindEndAnswer> => Kind::Optional(KindEndAnswer::schema),
     }
 
     /// `GET /v1/walls/{wall}/kinds`: every kind of the wall at the version in force.
@@ -148,10 +165,11 @@ wire_types! {
         by: Vec<String> => Kind::TextList("how it is named: link (the unit a link joins), link_node (the node that joins them), member (a kind its members may be), rule (a rule over its members reads that kind alone), parameter (a unit parameter's kind), start or join (a step makes one), follows (a trigger follows its units) or calls (a trigger calls it)"),
     }
 
-    /// One version of a kind and the kinds it names.
+    /// One version of a kind, the kinds it names and the update that brought it to the wall.
     KindVersionAnswer {
         declared: KindAnswer => Kind::Object(KindAnswer::schema),
         depends_on as "dependsOn": Vec<KindNamedAnswer> => Kind::List(KindNamedAnswer::schema),
+        update: UpdateAnswer => Kind::Object(UpdateAnswer::schema),
     }
 
     /// `GET /v1/walls/{wall}/kinds/{kind}/versions?limit={n}&after={version}`: one page of the kind's versions, latest first, and the

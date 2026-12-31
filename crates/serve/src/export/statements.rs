@@ -59,7 +59,7 @@ impl Export {
         for (kind, (table, history, columns)) in self.kinds.iter().zip(tables) {
             let mut names: Vec<String> = [UNIT, VERSION, TRANSACTION, TIME].iter().map(|fixed| String::from(*fixed)).collect();
             names.extend(columns.keys().map(Uuid::to_string));
-            let named: Vec<&str> = names.iter().map(String::as_str).collect();
+            let headed: Vec<&str> = names.iter().map(String::as_str).collect();
             let mut current = Vec::with_capacity(kind.chains.len());
             let mut past = Vec::new();
             for chain in &kind.chains {
@@ -70,8 +70,8 @@ impl Export {
                     current.push(row(chain.unit, last, &columns)?);
                 }
             }
-            inserted(&mut statements, &table, &named, current)?;
-            inserted(&mut statements, &history, &named, past)?;
+            inserted(&mut statements, &table, &headed, current)?;
+            inserted(&mut statements, &history, &headed, past)?;
         }
         Ok(statements)
     }

@@ -33,6 +33,7 @@ impl Breaks {
             KindRefusal::Operator(rule) => Some(Self::RuleNotHeld(rule)),
             KindRefusal::Unit(_)
             | KindRefusal::Record(_)
+            | KindRefusal::UniqueKeyEmpty
             | KindRefusal::Action(_)
             | KindRefusal::Transaction(_)
             | KindRefusal::BodyMalformed
@@ -44,6 +45,8 @@ impl Breaks {
             | KindRefusal::BusinessDateRepeated
             | KindRefusal::FactValueRepeated
             | KindRefusal::StateMissing
+            | KindRefusal::FactFixed
+            | KindRefusal::FinalStateReopened
             | KindRefusal::StepRepeated
             | KindRefusal::StartStateWrong
             | KindRefusal::TransitionRefused
@@ -53,6 +56,7 @@ impl Breaks {
             | KindRefusal::CountImpossible
             | KindRefusal::MemberCountWrong
             | KindRefusal::NestingBroken
+            | KindRefusal::InnerKindNotDeclared
             | KindRefusal::RuleMissing
             | KindRefusal::RuleRepeated
             | KindRefusal::RuleOutsideNode
@@ -65,6 +69,7 @@ impl Breaks {
             | KindRefusal::Unsatisfiable
             | KindRefusal::ValueNotDeclared
             | KindRefusal::MarkUnknown
+            | KindRefusal::SentMarkUnknown
             | KindRefusal::ComparisonUnknown
             | KindRefusal::ParameterRepeated
             | KindRefusal::ParameterUnknown
@@ -86,7 +91,15 @@ impl Breaks {
             | KindRefusal::StepStatesNothing
             | KindRefusal::JoinHoldsNoState
             | KindRefusal::MemberKindNotDeclared
-            | KindRefusal::LinkRepeated => None,
+            | KindRefusal::LinkRepeated
+            | KindRefusal::CalledNotHeld
+            | KindRefusal::CallCycle
+            | KindRefusal::CallDepthOver
+            | KindRefusal::OptionalOutsideGuard
+            | KindRefusal::ItemTypeWrong
+            | KindRefusal::GuardNotOptional
+            | KindRefusal::EachNotOverList
+            | KindRefusal::ListWithoutField => None,
         };
         match finer {
             Some(cause) => cause,

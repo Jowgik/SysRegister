@@ -6,6 +6,7 @@ use crate::command::whole::Command;
 use crate::grant::Naming;
 use base::fact::FactValue;
 use base::id::Uuid;
+use unit::operations::Item;
 
 impl Content {
     /// The existing units the content's call hands in, each with the unit parameter it is the argument of, when it calls a kind (a
@@ -26,17 +27,31 @@ impl Content {
     pub fn call_made(&self) -> Realized<CallMade<'_>> {
         self.calling.as_ref().map(|naming| {
             let (name, version, _grant, arguments) = naming.parts();
-            CallMade { name, version, arguments }
+            CallMade { name, version, arguments, lists: naming.lists() }
         })
+    }
+
+    /// Every existing unit the content's call names: each unit argument and each unit field of each item of its lists; none for a
+    /// content that calls no kind.
+    pub(crate) fn units_named(&self) -> Vec<Uuid> {
+        match &self.calling {
+            Realized::Kind(naming) => {
+                let listed = naming.lists().iter().flat_map(|(_list, items)| items).flat_map(Item::units);
+                naming.handed().iter().chain(listed).map(|(_name, unit)| *unit).collect()
+            }
+            Realized::Generic => Vec::new(),
+        }
     }
 }
 
-/// The call a command makes, as it was signed: the operation kind's name, the version called and one argument for each parameter.
+/// The call a command makes, as it was signed: the operation kind's name, the version called, one argument for each parameter given and
+/// the items of each list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallMade<'a> {
     name: &'a str,
     version: i64,
     arguments: &'a [(String, FactValue)],
+    lists: &'a [(String, Vec<Item>)],
 }
 
 impl<'a> CallMade<'a> {
@@ -56,6 +71,12 @@ impl<'a> CallMade<'a> {
     #[must_use]
     pub const fn arguments(&self) -> &'a [(String, FactValue)] {
         self.arguments
+    }
+
+    /// The items of each list, each list with the name of its parameter.
+    #[must_use]
+    pub const fn lists(&self) -> &'a [(String, Vec<Item>)] {
+        self.lists
     }
 }
 

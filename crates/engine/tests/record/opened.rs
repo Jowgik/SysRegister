@@ -8,6 +8,7 @@ use record::refusal::Refusal;
 use record::value::{Holding, Holdings, Permit, Sides};
 use record::path::{Move, Nets};
 use std::collections::BTreeMap;
+use support::failure::Failure;
 use transaction::Header;
 
 /// The holdings the paths of the transaction `by` leave: each of `minors` moved in `measure` from a unit that may owe and
@@ -21,15 +22,15 @@ pub(crate) fn holdings(
     measure: Uuid,
     minors: &[i64],
     before: &BTreeMap<(Uuid, Uuid), Holding>,
-) -> Result<Result<Holdings, Refusal>, String> {
+) -> Result<Result<Holdings, Refusal>, Failure> {
     let source = id::issue();
     let mut moves = Vec::new();
     for minor in minors {
-        let amount = base::amount::parse_minor(*minor).map_err(|r| format!("an amount refused: {r:?}"))?;
-        moves.push(Move::declared(measure, amount, source, unit).map_err(|r| format!("a move refused: {r:?}"))?);
+        let amount = base::amount::parse_minor(*minor)?;
+        moves.push(Move::declared(measure, amount, source, unit)?);
     }
-    let paths = record::path::Path::lines(moves).map_err(|r| format!("paths refused: {r:?}"))?;
-    let nets = Nets::of(by.wall(), by.id(), &paths).map_err(|r| format!("nets refused: {r:?}"))?;
+    let paths = record::path::Path::lines(moves)?;
+    let nets = Nets::of(by.wall(), by.id(), &paths)?;
     let owing = Sides::declare(Permit::Allowed, Permit::Allowed);
     let sides_of = BTreeMap::from([(unit, sides), (source, owing)]);
     Ok(Holdings::of(&nets, &sides_of, before, &mut Lines::begin()))

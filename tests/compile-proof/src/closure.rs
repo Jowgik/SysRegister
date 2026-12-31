@@ -47,12 +47,13 @@ struct Node {
 struct Dep {
     name: String,
     pkg: String,
-    dep_kinds: Vec<BTreeMap<String, Option<String>>>,
+    #[serde(rename = "dep_kinds")]
+    kinds: Vec<BTreeMap<String, Option<String>>>,
 }
 
 impl Dep {
     fn is_normal(&self) -> bool {
-        self.dep_kinds.iter().any(|kind| kind.get("kind").is_some_and(Option::is_none))
+        self.kinds.iter().any(|kind| kind.get("kind").is_some_and(Option::is_none))
     }
 }
 
@@ -116,7 +117,7 @@ pub(crate) fn rlibs(stdout: &str) -> Result<BTreeMap<String, PathBuf>, Refusal> 
             continue;
         }
         let is_lib = message.target.as_ref().is_some_and(|t| t.kind.iter().any(|k| k == "lib") && !t.name.is_empty());
-        let rlib = message.filenames.iter().flatten().find(|f| f.ends_with(".rlib"));
+        let rlib = message.filenames.iter().flatten().find(|f| std::path::Path::new(f).extension().is_some_and(|extension| extension == "rlib"));
         if let (true, Some(id), Some(rlib)) = (is_lib, message.package_id, rlib) {
             found.extend([(id, PathBuf::from(rlib))]);
         }

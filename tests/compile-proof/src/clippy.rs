@@ -43,7 +43,7 @@ pub(crate) struct Bans {
     paths: Vec<String>,
 }
 
-fn parse_seed(name: &str, text: String) -> Result<Seed, Refusal> {
+fn parse_seed(name: &str, text: &str) -> Result<Seed, Refusal> {
     let mut lines = text.lines();
     let Some(expect) = lines.next().and_then(|line| line.strip_prefix("// expect: ")) else {
         return Err(Refusal::SeedHeaderMalformed { seed: name.to_owned() });
@@ -51,7 +51,7 @@ fn parse_seed(name: &str, text: String) -> Result<Seed, Refusal> {
     let names = lines.next().and_then(|line| line.strip_prefix("// names: ")).map(str::to_owned);
     let uses: Vec<String> = text.lines().filter_map(|line| line.strip_prefix("// uses: ")).map(str::to_owned).collect();
     let expect = if expect == "clean" { SeedExpect::Clean } else { SeedExpect::Refused { code: expect.to_owned(), names } };
-    Ok(Seed { name: name.to_owned(), text: text.clone(), expect, uses })
+    Ok(Seed { name: name.to_owned(), text: text.to_owned(), expect, uses })
 }
 
 pub(crate) fn seeds() -> Result<(Vec<Seed>, Vec<Refusal>), Refusal> {
@@ -71,7 +71,7 @@ pub(crate) fn seeds() -> Result<(Vec<Seed>, Vec<Refusal>), Refusal> {
             seed: shown.clone(),
         })?;
         let text = fs::read_to_string(&path).map_err(|e| Refusal::io(&shown, &e))?;
-        match parse_seed(&name, text) {
+        match parse_seed(&name, &text) {
             Ok(seed) => seeds.push(seed),
             Err(refusal) => refusals.push(refusal),
         }
@@ -79,10 +79,20 @@ pub(crate) fn seeds() -> Result<(Vec<Seed>, Vec<Refusal>), Refusal> {
     Ok((seeds, refusals))
 }
 
+fn level_of(value: &str) -> String {
+    if let Some(rest) = value.strip_prefix('{')
+        && let Some((_, after)) = rest.split_once("level = \"")
+        && let Some((level, _)) = after.split_once('"')
+    {
+        return level.to_owned();
+    }
+    value.to_owned()
+}
+
 pub(crate) fn bans(cargo: &str, clippy_conf: &str) -> Result<Bans, Refusal> {
     let mut lints = manifest::table(cargo, manifest::RUST_LINTS)?;
     for (lint, level) in manifest::table(cargo, manifest::CLIPPY_LINTS)? {
-        lints.push((format!("clippy::{lint}"), level));
+        lints.push((format!("clippy::{lint}"), level_of(&level)));
     }
     let mut paths = Vec::new();
     for line in clippy_conf.lines() {
@@ -110,11 +120,13 @@ fn seed_for(seeds: &[Seed], wanted: &str, by_path: bool) -> bool {
 pub(crate) fn coverage(bans: &Bans, seeds: &[Seed]) -> Vec<Refusal> {
     let mut refusals = Vec::new();
     for (lint, level) in &bans.lints {
-        if level != "forbid" {
+        let seeded = seed_for(seeds, lint, false);
+        if level == "forbid" {
+            if !seeded {
+                refusals.push(Refusal::BanWithoutSeed { ban: lint.clone() });
+            }
+        } else if seeded {
             refusals.push(Refusal::BanNotForbidden { ban: lint.clone(), level: level.clone() });
-        }
-        if !seed_for(seeds, lint, false) {
-            refusals.push(Refusal::BanWithoutSeed { ban: lint.clone() });
         }
     }
     for path in &bans.paths {
@@ -127,9 +139,18 @@ pub(crate) fn coverage(bans: &Bans, seeds: &[Seed]) -> Vec<Refusal> {
 
 fn probe_manifest(cargo: &str, package: &str, uses: &[String]) -> Result<String, Refusal> {
     let edition = manifest::edition(cargo)?;
-    let lines = |pairs: Vec<(String, String)>| pairs.into_iter().map(|(k, v)| format!("{k} = \"{v}\"\n")).collect::<String>();
-    let rust = lines(manifest::table(cargo, manifest::RUST_LINTS)?);
-    let clippy = lines(manifest::table(cargo, manifest::CLIPPY_LINTS)?);
+    let lines = |pairs: Vec<(String, String)>| {
+        pairs
+            .into_iter()
+            .flat_map(|(k, v)| {
+                let rendered = if v.starts_with('{') { v } else { format!("\"{v}\"") };
+                [k, String::from(" = "), rendered, String::from("\n")]
+            })
+            .collect::<String>()
+    };
+    let only_bans = |pairs: Vec<(String, String)>| pairs.into_iter().filter(|(_, level)| level_of(level) == "forbid").collect::<Vec<_>>();
+    let rust = lines(only_bans(manifest::table(cargo, manifest::RUST_LINTS)?));
+    let clippy = lines(only_bans(manifest::table(cargo, manifest::CLIPPY_LINTS)?));
     let pinned = manifest::table(cargo, manifest::DEPENDENCIES)?;
     let mut dependencies = String::new();
     for name in uses {
@@ -137,7 +158,7 @@ fn probe_manifest(cargo: &str, package: &str, uses: &[String]) -> Result<String,
             section: format!("{} {name}", manifest::DEPENDENCIES),
         })?;
         let spec = if spec.starts_with('{') { spec.clone() } else { format!("\"{spec}\"") };
-        dependencies.push_str(&format!("{name} = {spec}\n"));
+        dependencies.extend([name.as_str(), " = ", spec.as_str(), "\n"]);
     }
     Ok(format!(
         "[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"{edition}\"\npublish = false\n\n[workspace]\n\n\

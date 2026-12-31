@@ -41,6 +41,9 @@ impl Command {
     /// # Errors
     /// `FieldTooLong` when a part is longer than a leaf holds.
     pub fn presented_hash(&self) -> Result<[u8; 32], UnitRefusal> {
+        if let Some(stored) = self.stored() {
+            return Ok(stored.hash());
+        }
         match &self.origination {
             Origination::Written(written) => written.hash(),
             Origination::Signs(_) | Origination::Delivered(_) | Origination::Initiated(_) => self.hash(),

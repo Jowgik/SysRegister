@@ -7,6 +7,7 @@ use crate::command::realized::Realized;
 use crate::command::whole::Command;
 use base::id::Uuid;
 use node::fact::Ask;
+use std::borrow::Borrow;
 
 /// One command that declares and ends and does nothing else (JG064, held by the compiler): a trigger, the act it begins and its
 /// content, which holds no part but its transaction, its reason, its declarations and its endings. It starts no unit, changes none
@@ -26,8 +27,8 @@ impl DeclaringCommand {
     ///
     /// # Errors
     /// The one check of a reason (`transaction::stated_reason`).
-    pub fn new(origination: impl Into<Origination>, reason: String) -> Result<Self, crate::refusal::Refusal> {
-        Ok(Self { origination: origination.into(), node_facts: Vec::new(), content: Content::new(transaction::stated_reason(&reason)?, Vec::new()) })
+    pub fn new(origination: impl Into<Origination>, reason: impl Borrow<str>) -> Result<Self, crate::refusal::Refusal> {
+        Ok(Self { origination: origination.into(), node_facts: Vec::new(), content: Content::new(transaction::stated_reason(reason.borrow())?, Vec::new()) })
     }
 
     /// The id of the transaction the command asks for.
@@ -39,6 +40,6 @@ impl DeclaringCommand {
 
 impl From<DeclaringCommand> for Command {
     fn from(command: DeclaringCommand) -> Self {
-        Self { origination: command.origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: command.node_facts, content: command.content }
+        Self { origination: command.origination, trigger_facts: ActFacts::Unstated, trigger_under: Realized::Generic, node_facts: command.node_facts, content: command.content, stored: None }
     }
 }

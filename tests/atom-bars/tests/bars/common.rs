@@ -2,7 +2,7 @@
 //! commands the checks send, every table of the five atoms read back through the atoms' own types, and a superuser outside
 //! the engine who changes rows with statements sea-query builds. The engine's own test helpers live in its test binary, which
 //! no other crate can reach, so the few this crate needs are written here. Tests use no assert macro (clippy.toml): each
-//! returns `Result<(), String>`.
+//! returns `Result<(), Failure>` (`support::failure`).
 
 use unit::records::Stateful;
 use base::text;
@@ -37,7 +37,8 @@ pub(crate) use fixture::image::{sorted, triggers};
 pub(crate) use fixture::outcome::refused;
 pub(crate) use support::project::sealer_of;
 pub(crate) use fixture::lane::founded;
-pub(crate) use fixture::outcome::{applied, ok, run, shown};
+pub(crate) use fixture::outcome::{applied, ok, run};
+pub(crate) use support::failure::Failure;
 pub(crate) use fixture::world::{AGENT, AGENT_STATE};
 pub(crate) use fixture::shared::{id_is};
 
@@ -92,94 +93,91 @@ impl World {
     }
 
     /// The version of the agent kind the founding act carries: the generic kind of every actor, its state the agent state attribute, and the world's attribute, not sensitive.
-    pub(crate) fn agent_kind(&self) -> Result<unit::shelf::Version<unit::agent::Agent>, String> {
+    pub(crate) fn agent_kind(&self) -> Result<unit::shelf::Version<unit::agent::Agent>, Failure> {
         let body = unit::agent::Agent::new(AGENT_STATE, "active", unit::records::Sensitivity::NotSensitive, unit::access::Access::Open)
-            .and_then(|body| body.with(self.attribute, unit::records::Sensitivity::NotSensitive))
-            .map_err(shown)?;
-        Ok(unit::shelf::Shelf::<unit::agent::Agent>::of(self.project).declared(AGENT, body).map_err(shown)?.1)
+            .and_then(|body| body.with(self.attribute, unit::records::Sensitivity::NotSensitive))?;
+        Ok(unit::shelf::Shelf::<unit::agent::Agent>::of(self.project).declared(AGENT, body)?.1)
     }
 
     /// The Entity kind of the units of these tests that hold value: its state and the world's attribute, the world's measure and both
     /// sides open (a unit may owe and may hold). The wall moves to it by `moves_to`.
-    pub(crate) fn holder(&self) -> Result<unit::shelf::Version<unit::records::Entity>, String> {
+    pub(crate) fn holder(&self) -> Result<unit::shelf::Version<unit::records::Entity>, Failure> {
         self.holding("holder", Self::open())
     }
 
     /// The Entity kind of a unit that may hold but never owe, beside `holder`.
-    pub(crate) fn tight_holder(&self) -> Result<unit::shelf::Version<unit::records::Entity>, String> {
+    pub(crate) fn tight_holder(&self) -> Result<unit::shelf::Version<unit::records::Entity>, Failure> {
         self.holding("tight holder", Self::tight())
     }
 
     /// An Entity kind of the world's project, named `name`, that declares the world's measure and `sides`.
-    fn holding(&self, name: &str, sides: Sides) -> Result<unit::shelf::Version<unit::records::Entity>, String> {
+    fn holding(&self, name: &str, sides: Sides) -> Result<unit::shelf::Version<unit::records::Entity>, Failure> {
         let body = unit::records::Entity::new(AGENT_STATE, "active", unit::records::Sensitivity::NotSensitive, unit::access::Access::Open)
             .and_then(|body| body.with(self.attribute, unit::records::Sensitivity::NotSensitive))
-            .and_then(|body| body.valued(sides).measuring(self.measure))
-            .map_err(shown)?;
-        Ok(unit::shelf::Shelf::<unit::records::Entity>::of(self.project).declared(name, body).map_err(shown)?.1)
+            .and_then(|body| body.valued(sides).measuring(self.measure))?;
+        Ok(unit::shelf::Shelf::<unit::records::Entity>::of(self.project).declared(name, body)?.1)
     }
 
     /// The two declarations the founding act makes, each one the kinds name: the world's attribute and the agent state.
-    fn declarations(&self) -> Result<[FactDeclaration; 2], String> {
-        let taken = FactDeclaration::parse(&self.attribute.to_string(), &Self::limits(FactType::Text)).map_err(shown)?;
-        let state = FactDeclaration::parse(&AGENT_STATE.to_string(), &Self::limits(FactType::Text)).map_err(shown)?;
+    fn declarations(&self) -> Result<[FactDeclaration; 2], Failure> {
+        let taken = FactDeclaration::parse(&self.attribute.to_string(), &Self::limits(&FactType::Text))?;
+        let state = FactDeclaration::parse(&AGENT_STATE.to_string(), &Self::limits(&FactType::Text))?;
         Ok([taken, state])
     }
 
     /// The act in which the wall moves to `kind`, a version of the world's project: it states the version's facts as the action's, as
     /// a wall's move does (design.md 4.7). The wall has declared the world's measure before (`bootstrap`).
-    pub(crate) fn moves_to(&self, kind: &unit::shelf::Version<unit::records::Entity>, reason: &str) -> Result<Command, String> {
+    pub(crate) fn moves_to(&self, kind: &unit::shelf::Version<unit::records::Entity>, reason: &str) -> Result<Command, Failure> {
         let declaring = self.sealed_kind(kind.name())?;
-        let carried = engine::kind_rules::carried::Carried::moved(self.project, kind, declaring, &self.declarations()?).map_err(shown)?;
+        let carried = engine::kind_rules::carried::Carried::moved(self.project, kind, declaring, &self.declarations()?)?;
         let mut command = self.command(reason, Vec::new())?;
-        for fact in carried.facts().map_err(shown)? {
+        for fact in carried.facts()? {
             command = command.action_stating(fact);
         }
         Ok(command)
     }
 
     /// The project's sealed declaring act of the kind `name`.
-    fn sealed_kind(&self, name: &str) -> Result<engine::kind_rules::declaring::Declaring, String> {
-        self.sealed.get(name).cloned().ok_or_else(|| format!("the project declared no kind {name:?}: the world's wall is founded by Lane::found"))
+    fn sealed_kind(&self, name: &str) -> Result<engine::kind_rules::declaring::Declaring, Failure> {
+        self.sealed.get(name).cloned().ok_or_else(|| Failure::missing("kind of this name the project declared (the world's wall is founded by Lane::found)", name))
     }
 
     /// Make the first agent and the treasury for the wall `wall`: each is pinned to the agent kind, and the world's agent is the unit
     /// the first agent starts.
-    pub(crate) fn first_agent_of(&mut self, wall: Uuid) -> Result<(), String> {
+    pub(crate) fn first_agent_of(&mut self, wall: Uuid) -> Result<(), Failure> {
         self.wall = wall;
         if self.own_project {
             self.project = wall;
         }
-        let first = Starting::of_version(&self.agent_kind()?).map_err(shown)?;
+        let first = Starting::of_version(&self.agent_kind()?)?;
         self.agent = first.unit();
         self.first_agent = Some(first);
-        let text = text::parse("a treasury").map_err(shown)?;
-        self.treasury = Some(Starting::of_version(&self.holder()?).map_err(shown)?.stating(self.active()?).stating(FactAsk::new(self.attribute, FactValue::text(text).map_err(shown)?, Stance::Assert)));
+        let text = text::parse("a treasury")?;
+        self.treasury = Some(Starting::of_version(&self.holder()?)?.stating(Self::active()?).stating(FactAsk::new(self.attribute, FactValue::text(text)?, Stance::Assert)));
         Ok(())
     }
 
     /// The founding act of the wall: it starts the first agent and grants it every operation the tests call.
-    pub(crate) fn founds(&self) -> Result<Command, String> {
-        let first = self.first_agent.clone().ok_or_else(|| String::from("the first agent is made when the wall is known"))?;
+    pub(crate) fn founds(&self) -> Result<Command, Failure> {
+        let first = self.first_agent.clone().ok_or_else(|| Failure::missing("first agent of the wall, made when the wall is known", &self.wall))?;
         let carried = if self.own_project {
             engine::kind_rules::carried::Carried::declared(self.project, &self.agent_kind()?, &self.declarations()?)
         } else {
             engine::kind_rules::carried::Carried::moved(self.project, &self.agent_kind()?, self.sealed_kind(AGENT)?, &self.declarations()?)
-        }
-        .map_err(shown)?;
-        let mut founding = engine::command::Founding::new(self.received()?, String::from("founds the wall"), first, &carried).map_err(shown)?;
+        }?;
+        let mut founding = engine::command::Founding::new(self.received()?, String::from("founds the wall"), first, &carried)?;
         let [taken, state] = self.declarations()?;
         founding = founding.declaring(taken).declaring(state);
         for operation in engine::grant::operations() {
             founding = founding.granting(operation);
         }
-        engine::command::Command::try_from(founding).map_err(shown)
+        Ok(Command::try_from(founding)?)
     }
 
     /// The founding act of this world's wall, made once for the wall: the same act every time it is asked for, so that a replay
     /// of the wall founds it with the act the first run did.
-    pub(crate) fn founding(&self) -> Result<Command, String> {
-        let mut held = self.founding.lock().map_err(shown)?;
+    pub(crate) fn founding(&self) -> Result<Command, Failure> {
+        let mut held = self.founding.lock()?;
         if let Some((wall, command)) = held.as_ref()
             && *wall == self.wall
         {
@@ -191,18 +189,18 @@ impl World {
     }
 
     /// What came of the founding act of this world's wall: the outcome `Lane::found` was given.
-    pub(crate) fn founded(&self) -> Result<Outcome, String> {
-        self.founded.lock().map_err(shown)?.clone().ok_or_else(|| String::from("the world's wall was not founded"))
+    pub(crate) fn founded(&self) -> Result<Outcome, Failure> {
+        self.founded.lock()?.clone().ok_or_else(|| Failure::missing("founding act of the world's wall", &self.wall))
     }
 
     /// The first command of a wall: it declares this world's measure.
-    pub(crate) fn bootstrap(&self) -> Result<DeclaringCommand, String> {
-        let held = measure::parse(&self.measure.to_string()).map_err(shown)?;
+    pub(crate) fn bootstrap(&self) -> Result<DeclaringCommand, Failure> {
+        let held = measure::parse(&self.measure.to_string())?;
         Ok(self.declaring("declares what the units of the tests state and hold")?.declaring(Declare::Measure(held)))
     }
 
     /// The widest limits a fact of `tag` takes, so a test's fact is held to its type and no narrower.
-    pub(crate) fn limits(tag: FactType) -> StatedLimits {
+    pub(crate) fn limits(tag: &FactType) -> StatedLimits {
         match tag {
             FactType::Time => StatedLimits::time(0, i64::MAX),
             FactType::Amount => StatedLimits::amount(-i64::MAX, i64::MAX),
@@ -215,36 +213,36 @@ impl World {
     }
 
     /// A command that declares and ends and does nothing else: its reason only.
-    pub(crate) fn declaring(&self, reason: &str) -> Result<DeclaringCommand, String> {
-        DeclaringCommand::new(self.received()?, String::from(reason)).map_err(shown)
+    pub(crate) fn declaring(&self, reason: &str) -> Result<DeclaringCommand, Failure> {
+        Ok(DeclaringCommand::new(self.received()?, String::from(reason))?)
     }
 
     /// A command that declares `attribute` as a yes or no: the declaration an approval stated under it is held to.
-    pub(crate) fn declares_flag(&self, attribute: Uuid) -> Result<DeclaringCommand, String> {
-        let declaration = FactDeclaration::parse(&attribute.to_string(), &Self::limits(FactType::YesNo)).map_err(shown)?;
+    pub(crate) fn declares_flag(&self, attribute: Uuid) -> Result<DeclaringCommand, Failure> {
+        let declaration = FactDeclaration::parse(&attribute.to_string(), &Self::limits(&FactType::YesNo))?;
         Ok(self.declaring("declares a yes or no")?.declaring(Declare::Fact(declaration)))
     }
 
     /// The decision of a deciding act as a fact of its node, checked against a yes or no declared for `attribute` here; the
     /// engine holds it to what the wall itself declares.
-    pub(crate) fn approval(attribute: Uuid, decision: Decision) -> Result<Ask, String> {
-        let declaration = FactDeclaration::parse(&attribute.to_string(), &Self::limits(FactType::YesNo)).map_err(shown)?;
-        Ok(Ask::from(declaration.approve(decision).map_err(shown)?))
+    pub(crate) fn approval(attribute: Uuid, decision: Decision) -> Result<Ask, Failure> {
+        let declaration = FactDeclaration::parse(&attribute.to_string(), &Self::limits(&FactType::YesNo))?;
+        Ok(Ask::from(declaration.approve(decision)?))
     }
 
     /// The origin's private key: it stays with the origin, the engine is given its public key only (`Lane::found`).
-    pub(crate) fn origin_key(&self) -> Result<OriginKey, String> {
-        OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, &self.secret).map_err(shown)
+    pub(crate) fn origin_key(&self) -> Result<OriginKey, Failure> {
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, &self.secret)?)
     }
 
     /// A key of this origin with another secret: a proof made with it is not the origin's.
-    pub(crate) fn forged_key(&self) -> Result<OriginKey, String> {
+    pub(crate) fn forged_key(&self) -> Result<OriginKey, Failure> {
         let other: Vec<u8> = id::issue().as_bytes().iter().chain(id::issue().as_bytes().iter()).copied().collect();
-        OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, &other).map_err(shown)
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => self.origin, KeyNamed::Id => self.key, KeyNamed::Agent => self.agent }, &other)?)
     }
 
     /// The signer of `key`, with a custom key of its own: a value-moving ask carries one.
-    pub(crate) fn received_with(&self, key: OriginKey) -> Result<Signer, String> {
+    pub(crate) fn received_with(&self, key: OriginKey) -> Result<Signer, Failure> {
         let id = id::issue();
         let custom = format!("key-{id}");
         let named = |name: Named| match name {
@@ -253,26 +251,26 @@ impl World {
             Named::Agent => self.agent,
             Named::Action => self.action,
         };
-        Signer::new(key, named, trigger::claim::Custom::Key(custom.clone())).map_err(shown)
+        Ok(Signer::new(key, named, trigger::claim::Custom::Key(custom.clone()))?)
     }
 
     /// The origin's own signer.
-    pub(crate) fn received(&self) -> Result<Signer, String> {
+    pub(crate) fn received(&self) -> Result<Signer, Failure> {
         self.received_with(self.origin_key()?)
     }
 
     /// A command whose act's node states `fact`, with no record row.
-    pub(crate) fn command_as(&self, fact: Ask, reason: &str) -> Result<Command, String> {
-        Ok(Command::new(self.received()?, String::from(reason), Vec::new()).map_err(shown)?.stating(fact))
+    pub(crate) fn command_as(&self, fact: Ask, reason: &str) -> Result<Command, Failure> {
+        Ok(Command::new(self.received()?, String::from(reason), Vec::new())?.stating(fact))
     }
 
     /// A command with no record row.
-    pub(crate) fn command(&self, reason: &str, moves: Vec<record::path::Move>) -> Result<Command, String> {
-        Command::new(self.received()?, String::from(reason), moves).map_err(shown)
+    pub(crate) fn command(&self, reason: &str, moves: Vec<record::path::Move>) -> Result<Command, Failure> {
+        Ok(Command::new(self.received()?, String::from(reason), moves)?)
     }
 
-    pub(crate) fn fact(&self, text: &str) -> Result<FactAsk, String> {
-        Ok(FactAsk::new(self.attribute, FactValue::text(text::parse(text).map_err(shown)?).map_err(shown)?, Stance::Assert))
+    pub(crate) fn fact(&self, text: &str) -> Result<FactAsk, Failure> {
+        Ok(FactAsk::new(self.attribute, FactValue::text(text::parse(text)?)?, Stance::Assert))
     }
 
     /// A unit that may owe and may hold.
@@ -286,38 +284,38 @@ impl World {
     }
 
     /// The unit every value of the tests comes from (design.md, section 5: value enters only through a unit declared to owe).
-    pub(crate) fn treasury(&self) -> Result<Uuid, String> {
-        self.treasury.clone().map(|starting| starting.unit()).ok_or_else(|| String::from("the treasury is made when the wall is known"))
+    pub(crate) fn treasury(&self) -> Result<Uuid, Failure> {
+        self.treasury.clone().map(|starting| starting.unit()).ok_or_else(|| Failure::missing("treasury of the wall, made when the wall is known", &self.wall))
     }
 
     /// The command that starts the treasury: a command of its own, since a command holds one primitive (design.md 4.2).
-    pub(crate) fn opens_treasury(&self) -> Result<Command, String> {
-        Ok(self.command("starts the treasury", Vec::new())?.starting(self.treasury.clone().ok_or_else(|| String::from("the treasury is made when the wall is known"))?))
+    pub(crate) fn opens_treasury(&self) -> Result<Command, Failure> {
+        Ok(self.command("starts the treasury", Vec::new())?.starting(self.treasury.clone().ok_or_else(|| Failure::missing("treasury of the wall, made when the wall is known", &self.wall))?))
     }
 
     /// The fact that puts a unit in its agent kind's one state.
-    pub(crate) fn active(&self) -> Result<FactAsk, String> {
-        Ok(FactAsk::new(AGENT_STATE, FactValue::text(text::parse("active").map_err(shown)?).map_err(shown)?, Stance::Assert))
+    pub(crate) fn active() -> Result<FactAsk, Failure> {
+        Ok(FactAsk::new(AGENT_STATE, FactValue::text(text::parse("active")?)?, Stance::Assert))
     }
 
     /// The start of a unit of the kind `kind` of this world with its state and one fact and no value; the engine issued its unit's id,
     /// and the kind gave its sides.
-    pub(crate) fn starting(&self, kind: &unit::shelf::Version<unit::records::Entity>) -> Result<Starting, String> {
-        Ok(Starting::of_version(kind).map_err(shown)?.stating(self.active()?).stating(self.fact("a name")?))
+    pub(crate) fn starting(&self, kind: &unit::shelf::Version<unit::records::Entity>) -> Result<Starting, Failure> {
+        Ok(Starting::of_version(kind)?.stating(Self::active()?).stating(self.fact("a name")?))
     }
 
     /// A command that sends `starting`.
-    pub(crate) fn starts(&self, starting: &Starting) -> Result<Command, String> {
+    pub(crate) fn starts(&self, starting: &Starting) -> Result<Command, Failure> {
         Ok(self.command("start", Vec::new())?.starting(starting.clone()))
     }
 
     /// A command whose act's node states `fact`, that starts an open unit.
-    pub(crate) fn starts_as(&self, fact: Ask, reason: &str) -> Result<Command, String> {
+    pub(crate) fn starts_as(&self, fact: Ask, reason: &str) -> Result<Command, Failure> {
         Ok(self.command_as(fact, reason)?.starting(self.starting(&self.holder()?)?))
     }
 
     /// A command that starts an open unit, and the id the engine issued to the unit.
-    pub(crate) fn start(&self) -> Result<(Command, Uuid), String> {
+    pub(crate) fn start(&self) -> Result<(Command, Uuid), Failure> {
         let starting = self.starting(&self.holder()?)?;
         let unit = starting.unit();
         Ok((self.starts(&starting)?, unit))
@@ -325,16 +323,16 @@ impl World {
 
     /// A command that moves `minor` into `unit`, a unit of the kind `kind` (a negative number takes it out): one path from the treasury,
     /// a unit of the holder kind, and nothing else. The leg is built from the two kind versions, which both declare the measure.
-    pub(crate) fn change(&self, unit: Uuid, kind: &unit::shelf::Version<unit::records::Entity>, minor: i64) -> Result<Command, String> {
-        let amount = base::amount::parse_minor(minor).map_err(shown)?;
+    pub(crate) fn change(&self, unit: Uuid, kind: &unit::shelf::Version<unit::records::Entity>, minor: i64) -> Result<Command, Failure> {
+        let amount = base::amount::parse_minor(minor)?;
         let holder = self.holder()?;
-        let leg = engine::kind_rules::judge::Declared::between(self.measure, self.treasury()?, &holder, unit, kind).map_err(shown)?;
-        self.command("change", vec![leg.moving(amount).map_err(shown)?])
+        let leg = engine::kind_rules::judge::Declared::between(self.measure, self.treasury()?, &holder, unit, kind)?;
+        self.command("change", vec![leg.moving(amount)?])
     }
 }
 
 /// A lane of one world with its wall's one writer founded on the system clock, the world's first command applied.
-pub(crate) async fn one(world: &mut World) -> Result<(Lane, Writer), String> {
+pub(crate) async fn one(world: &mut World) -> Result<(Lane, Writer), Failure> {
     let (lane, writer) = founded(world, Clock::System).await?;
     ok(writer.apply(world.bootstrap()?).await, "the first command after the founding declares the world's attribute and measure")?;
     ok(writer.apply(world.moves_to(&world.holder()?, "moves to the holder kind")?).await, "the second command moves the wall to the kind of its units that hold value")?;
@@ -357,7 +355,7 @@ pub(crate) struct Acts {
     pub(crate) act_nodes: Vec<action::node::Row<engine::cause::Cause, base::mark::Read>>,
 }
 
-pub(crate) async fn acts(walls: &Walls, by: &Writer) -> Result<Acts, String> {
+pub(crate) async fn acts(walls: &Walls, by: &Writer) -> Result<Acts, Failure> {
     Ok(Acts {
         triggers: triggers(walls, by).await?,
         headers: rows(walls, by, TransactionColumn::Table).await?,
@@ -376,18 +374,18 @@ pub(crate) struct Tamper {
 }
 
 impl Tamper {
-    pub(crate) async fn on(lane: &Lane) -> Result<Self, String> {
-        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect(&lane.url).await.map_err(shown)? })
+    pub(crate) async fn on(lane: &Lane) -> Result<Self, Failure> {
+        Ok(Self { pool: PgPoolOptions::new().max_connections(1).connect(&lane.url).await? })
     }
 
-    pub(crate) async fn update(&self, statement: &mut sea_query::UpdateStatement) -> Result<(), String> {
+    pub(crate) async fn update(&self, statement: &mut sea_query::UpdateStatement) -> Result<(), Failure> {
         let (sql, values) = statement.build(PostgresQueryBuilder);
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(engine::store::Prepared::checked(sql.clone()));
         for value in values.0 {
-            query = engine::bind::Param::of(value).map_err(shown)?.bind(query);
+            query = engine::bind::Param::of(value)?.bind(query);
         }
-        let done = query.execute(&self.pool).await.map_err(shown)?;
-        if done.rows_affected() == 0 { Err(format!("the tampering touched no row: {sql}")) } else { Ok(()) }
+        let done = query.execute(&self.pool).await?;
+        if done.rows_affected() == 0 { Err(Failure::missing("row the tampering touched", &sql)) } else { Ok(()) }
     }
 }
 
@@ -396,42 +394,42 @@ impl Walled for World {
     /// kind in its founding act, the holders in acts of theirs), and the world takes the project and each kind's declaring act as the
     /// project's wall sealed it; then the engine issues the wall and the world takes its id, and the origin's public key and the
     /// world's founding act are written in one transaction.
-    async fn found_on(walls: &Arc<Walls>, world: &mut Self, clock: Clock) -> Result<Writer, String> {
+    async fn found_on(walls: &Arc<Walls>, world: &mut Self, clock: Clock) -> Result<Writer, Failure> {
         let mut project = World::new();
         project.attribute = world.attribute;
         project.measure = world.measure;
         project.own_project = true;
-        let foundation = walls.foundation(Clock::System).await.map_err(shown)?;
+        let foundation = walls.foundation(Clock::System).await?;
         project.first_agent_of(foundation.wall())?;
-        let (pwriter, outcome) = walls.found(foundation, project.origin_key()?.public(), project.founding()?).await.map_err(shown)?;
+        let (pwriter, outcome) = Box::pin(walls.found(foundation, project.origin_key()?.public(), project.founding()?)).await?;
         let founding = applied(Ok(outcome), "the project's founding act")?.transaction();
         let sealer = sealer_of(pwriter.wall());
-        let mut sealed = std::collections::BTreeMap::new();
-        let _agent = sealed.insert(String::from(AGENT), support::declared_by(walls, &pwriter, founding, &sealer).await?);
+        let mut declarings = std::collections::BTreeMap::new();
+        let _agent = declarings.insert(String::from(AGENT), support::declared_by(walls, &pwriter, founding, &sealer).await?);
         for kind in [project.holder()?, project.tight_holder()?] {
-            let carried = engine::kind_rules::carried::Carried::declared(project.project, &kind, &project.declarations()?).map_err(shown)?;
+            let carried = engine::kind_rules::carried::Carried::declared(project.project, &kind, &project.declarations()?)?;
             let mut command = project.command("declares a kind", Vec::new())?;
-            for fact in carried.facts().map_err(shown)? {
+            for fact in carried.facts()? {
                 command = command.action_stating(fact);
             }
             let act = applied(pwriter.apply(command).await, "the project declares a kind")?.transaction();
-            let _kind = sealed.insert(kind.name().to_owned(), support::declared_by(walls, &pwriter, act, &sealer).await?);
+            let _kind = declarings.insert(kind.name().to_owned(), support::declared_by(walls, &pwriter, act, &sealer).await?);
         }
         world.project = project.project;
-        world.sealed = sealed;
-        let foundation = walls.foundation(clock).await.map_err(shown)?;
+        world.sealed = declarings;
+        let foundation = walls.foundation(clock).await?;
         world.first_agent_of(foundation.wall())?;
-        let (writer, outcome) = walls.found(foundation, world.origin_key()?.public(), world.founding()?).await.map_err(shown)?;
+        let (writer, outcome) = Box::pin(walls.found(foundation, world.origin_key()?.public(), world.founding()?)).await?;
         ok(Ok(outcome.clone()), "the founding act")?;
-        *world.founded.lock().map_err(shown)? = Some(outcome);
+        *world.founded.lock()? = Some(outcome);
         Ok(writer)
     }
 
-    fn walled_key(&self) -> Result<OriginKey, String> {
+    fn walled_key(&self) -> Result<OriginKey, Failure> {
         self.origin_key()
     }
 
-    fn walled_founding(&self) -> Result<Command, String> {
+    fn walled_founding(&self) -> Result<Command, Failure> {
         self.founding()
     }
 }

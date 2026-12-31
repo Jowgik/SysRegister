@@ -9,7 +9,7 @@ MILLIS_PER_SECOND = 1000.0
 MICROS_PER_MILLI = 1000
 NANOS_PER_MILLI = 1_000_000
 
-COLD_START_DEFAULT_MS = 15_000.0
+COLD_START_DEFAULT_MS = 1_000.0
 """The whole wait for a paused product to wake, when neither the caller nor `SREG_COLD_START_MS` names one."""
 
 WAKE_FIRST_WAIT_MS = 1000.0

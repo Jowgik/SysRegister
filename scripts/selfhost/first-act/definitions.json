@@ -1,0 +1,8 @@
+{ "kinds": [
+  { "name": "Note", "atom": "entity", "access": "open",
+    "state": "status", "first": "draft",
+    "steps": [ { "from": "draft", "to": "published" } ],
+    "facts": [ { "name": "status", "sensitive": false, "required": true,
+                 "limits": { "type": "text", "shortest": 1, "longest": 20, "format": ["letter"],
+                             "choices": { "only": ["draft", "published"] } } } ] }
+] }

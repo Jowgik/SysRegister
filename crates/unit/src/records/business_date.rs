@@ -21,62 +21,41 @@ mod tests {
     use crate::shelf::{Class, Shelf, Version};
     use base::id;
     use base::id::Uuid;
+    use support::failure::{Failure, same};
 
-    fn shown<E: std::fmt::Debug>(error: E) -> String {
-        format!("{error:?}")
-    }
-
-    fn entity(state: Uuid, date: Uuid) -> Result<Entity, String> {
-        let kind = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?;
-        kind.with(date, Sensitivity::NotSensitive).map_err(shown)
+    fn entity(state: Uuid, date: Uuid) -> Result<Entity, Refusal> {
+        Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?.with(date, Sensitivity::NotSensitive)
     }
 
     #[test]
-    fn correct_a_business_date_is_marked_and_read_back() -> Result<(), String> {
+    fn correct_a_business_date_is_marked_and_read_back() -> Result<(), Failure> {
         let (state, date) = (id::issue(), id::issue());
-        let kind = entity(state, date)?.mark_business_date(date).map_err(shown)?;
-        let (_shelf, version) = Shelf::<Entity>::of(id::issue()).declared("invoice", kind.clone()).map_err(shown)?;
+        let kind = entity(state, date)?.mark_business_date(date)?;
+        let (_shelf, version) = Shelf::<Entity>::of(id::issue()).declared("invoice", kind.clone())?;
         let body = version.encoded();
-        let back = Version::<Entity>::stored(Class::Entity.number(), version.name(), version.version(), &body).map_err(shown)?;
+        let back = Version::<Entity>::stored(Class::Entity.number(), version.name(), version.version(), &body)?;
         let results = (kind.business_date(), back.body().business_date(), *back.body() == kind);
-        if results == (BusinessDate::Marked(date), BusinessDate::Marked(date), true) {
-            Ok(())
-        } else {
-            Err(format!("the business date sealed and read back: got {results:?}"))
-        }
+        same("the business date sealed and read back", &results, &(BusinessDate::Marked(date), BusinessDate::Marked(date), true))
     }
 
     #[test]
-    fn correct_a_second_business_date_is_refused_jg1455() -> Result<(), String> {
+    fn correct_a_second_business_date_is_refused_jg1455() -> Result<(), Failure> {
         let (state, date, other) = (id::issue(), id::issue(), id::issue());
-        let kind = entity(state, date)?.with(other, Sensitivity::NotSensitive).map_err(shown)?.mark_business_date(date).map_err(shown)?;
-        let refused = kind.mark_business_date(other);
-        if refused == Err(Refusal::BusinessDateRepeated) && Refusal::BusinessDateRepeated.code() == "JG1455" {
-            Ok(())
-        } else {
-            Err(format!("a second business date want BusinessDateRepeated JG1455, got {refused:?}"))
-        }
+        let kind = entity(state, date)?.with(other, Sensitivity::NotSensitive)?.mark_business_date(date)?;
+        same("a second business date", &kind.mark_business_date(other), &Err(Refusal::BusinessDateRepeated))?;
+        same("the code of a second business date", Refusal::BusinessDateRepeated.code(), "JG1455")
     }
 
     #[test]
-    fn correct_a_business_date_the_kind_does_not_describe_is_refused_jg1205() -> Result<(), String> {
+    fn correct_a_business_date_the_kind_does_not_describe_is_refused_jg1205() -> Result<(), Failure> {
         let (state, date, outside) = (id::issue(), id::issue(), id::issue());
-        let refused = entity(state, date)?.mark_business_date(outside);
-        if refused == Err(Refusal::AttributeNotInKind) {
-            Ok(())
-        } else {
-            Err(format!("an undescribed business date want AttributeNotInKind, got {refused:?}"))
-        }
+        same("an undescribed business date", &entity(state, date)?.mark_business_date(outside), &Err(Refusal::AttributeNotInKind))
     }
 
     #[test]
-    fn correct_a_kind_marks_no_business_date_until_it_marks_one() -> Result<(), String> {
+    fn correct_a_kind_marks_no_business_date_until_it_marks_one() -> Result<(), Failure> {
         let (state, date) = (id::issue(), id::issue());
-        let results = (entity(state, date)?.business_date(), entity(state, date)?.mark_business_date(date).map_err(shown)?.business_date());
-        if results == (BusinessDate::Unmarked, BusinessDate::Marked(date)) {
-            Ok(())
-        } else {
-            Err(format!("unmarked until marked: got {results:?}"))
-        }
+        let results = (entity(state, date)?.business_date(), entity(state, date)?.mark_business_date(date)?.business_date());
+        same("unmarked until marked", &results, &(BusinessDate::Unmarked, BusinessDate::Marked(date)))
     }
 }

@@ -32,11 +32,16 @@ impl<S: HeadWriter> HeldHeads<S> {
         Self { store, key, held: Mutex::const_new(BTreeMap::new()) }
     }
 
+    /// Whether a head of `chain`, a wall's id or its log's, is held: what a caller asks to spend no request on a chain with no block yet.
+    pub async fn holds(&self, chain: Uuid) -> bool {
+        self.held.lock().await.contains_key(&chain)
+    }
+
     /// The wall's latest head: the one held, or the store's answer, held once its signature is checked. A wall the store has no head
     /// of is asked for again: only a head is held.
     async fn latest_of(&self, wall: Uuid) -> Result<Anchored, Refusal> {
-        let held = self.held.lock().await.get(&wall).cloned();
-        match held {
+        let kept = self.held.lock().await.get(&wall).cloned();
+        match kept {
             Some(head) => Ok(Anchored::Latest(head)),
             None => match self.store.latest(wall).await? {
                 Anchored::Nothing => Ok(Anchored::Nothing),

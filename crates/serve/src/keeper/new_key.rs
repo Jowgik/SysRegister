@@ -16,12 +16,12 @@ impl Front {
         let _active = self.active_product(product).await?;
         let keeper = self.keeper_held(product, order.developer).await?;
         self.factor_read(wire::Act::second(order.second_factor, keeper.project(), self.platform.wall())?).await?;
-        let made = Made::drawn(order.target.clone())?;
+        let made = Made::drawn(&order.target, order.meta)?;
         let half = made.half();
         // Stated on the platform wall first, so there is no standing key the product does not list.
         self.keys_stated(product, &[(order.target.clone(), half.key())]).await?;
         self.begun(&self.opened(keeper.project()).await?, &keeper, std::slice::from_ref(&half)).await?;
-        if let Some(wall) = self.environment_wall(&self.product_keys(product).await?, product, order.target).await? {
+        if let Some(wall) = self.environment_wall(&self.product_keys(product).await?, product, &order.target).await? {
             self.begun(&self.opened(wall).await?, &keeper, &[half]).await?;
         }
         Ok(Reply::ok(made.shown(keeper.project())?))

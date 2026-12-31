@@ -16,7 +16,9 @@ impl Front {
     /// `POST /v1/walls/{wall}/acts/named`: the act body written with names, as the engine reads it, with the hash its claim signs.
     pub(crate) async fn named_act(&self, wall: Uuid, asked: NamedAct) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _reader = self.proven(&opened, &asked.received).await?;
+        // The body is translated from the wall's kinds and applied by no one here: the route reads. The act it is signed into is judged by the
+        // writer when it is sent.
+        let _reader = self.proven(&opened, &asked.received, &action::operation::Operation::Read).await?;
         let standing: BTreeSet<Uuid> = self.standing(&opened).await?.into_keys().collect();
         let kinds = self.carriages(&opened).await?.in_force(wall)?;
         let body = Translating { names: Names::of(asked.project), standing: &standing, kinds: &kinds }.body(&asked.text)?.to_string();

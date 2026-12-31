@@ -2,7 +2,7 @@
 //! each outcome the same; replayed in reverse order they differ, or the test could not see order. The second database is
 //! given the times of the first, in order, by a replayed clock, since a time is part of every leaf and the system sets it.
 
-use crate::common::{Mounting as _, Image, Lane, World, founded, image, recorded, run, shown};
+use crate::common::{Failure, Mounting as _, Image, Lane, World, founded, image, recorded, run};
 use engine::command::{Changing, Command};
 use engine::outcome::Outcome;
 use engine::writer::{Clock, Writer};
@@ -11,7 +11,7 @@ use transaction::Header;
 
 /// Commands whose outcome depends on order: a change needs its start, an overdraw refuses, a restart refuses. The first is the
 /// wall's first command (the declaration of the attribute and the measure every start names), which no order but the first can follow.
-async fn scenario(world: &World) -> Result<Vec<Command>, String> {
+async fn scenario(world: &World) -> Result<Vec<Command>, Failure> {
     let open = World::sides(true, true);
     let tight = World::sides(false, true);
     let (start_a, start_b, start_c) = (world.valued_starting(tight)?, world.valued_starting(open.clone())?, world.valued_starting(open.clone())?);
@@ -43,10 +43,10 @@ async fn scenario(world: &World) -> Result<Vec<Command>, String> {
     Ok(list)
 }
 
-async fn run_by(lane: &Lane, writer: &Writer, commands: &[Command]) -> Result<(Vec<Outcome>, Image), String> {
+async fn run_by(lane: &Lane, writer: &Writer, commands: &[Command]) -> Result<(Vec<Outcome>, Image), Failure> {
     let mut outcomes = Vec::new();
     for command in commands {
-        outcomes.push(writer.apply(command.clone()).await.map_err(shown)?);
+        outcomes.push(writer.apply(command.clone()).await?);
     }
     let rows = image(&lane.walls, writer).await?;
     Ok((outcomes, rows))
@@ -54,26 +54,26 @@ async fn run_by(lane: &Lane, writer: &Writer, commands: &[Command]) -> Result<(V
 
 /// The commands on a second database, under the first one's key service, of the wall `by` records, its writer founded again on
 /// `clock`.
-async fn run_on_a_fresh_database(first: &Lane, world: &World, by: &Header<engine::cause::Cause, base::mark::Read>, commands: &[Command], clock: Clock) -> Result<(Vec<Outcome>, Image), String> {
+async fn run_on_a_fresh_database(first: &Lane, world: &World, by: &Header<engine::cause::Cause, base::mark::Read>, commands: &[Command], clock: Clock) -> Result<(Vec<Outcome>, Image), Failure> {
     let lane = first.sharing().await?;
     let writer = lane.refound(world, by, clock).await?;
     run_by(&lane, &writer, commands).await
 }
 
-fn times_of(outcomes: &[Outcome]) -> Result<Vec<Outcome>, String> {
+fn times_of(outcomes: &[Outcome]) -> Result<Vec<Outcome>, Failure> {
     outcomes
         .iter()
         .map(|outcome| match outcome {
             Outcome::Applied(_done) => Ok(outcome.clone()),
             Outcome::Refused(_done) => Ok(outcome.clone()),
             Outcome::Repeated(_done) => Ok(outcome.clone()),
-            Outcome::Unproven(refusal) => Err(format!("an unproven trigger in the scenario: {refusal:?}")),
+            Outcome::Unproven(refusal) => Err(Failure::from(refusal.clone()).within("an unproven trigger in the scenario")),
         })
         .collect()
 }
 
 #[test]
-fn deterministic_the_same_commands_in_the_same_order_give_the_same_rows_and_leaves() -> Result<(), String> {
+fn deterministic_the_same_commands_in_the_same_order_give_the_same_rows_and_leaves() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (lane, writer) = founded(&mut world, Clock::System).await?;
@@ -85,25 +85,25 @@ fn deterministic_the_same_commands_in_the_same_order_give_the_same_rows_and_leav
         let times = times_of(&all)?;
         let (second_outcomes, second) = run_on_a_fresh_database(&lane, &world, &by, &commands, Clock::Replay(times)).await?;
         if first_outcomes != second_outcomes {
-            return Err(String::from("a second database answered some command differently"));
+            return Err(Failure::unequal("the answers of a second database", &first_outcomes, &second_outcomes));
         }
         if first != second {
-            return Err(String::from("a second database holds other rows or leaves than the first"));
+            return Err(Failure::unequal("the rows and leaves a second database holds", &first, &second));
         }
         let applied = all.iter().filter(|outcome| matches!(outcome, Outcome::Applied(_))).count();
         let refused = all.iter().filter(|outcome| matches!(outcome, Outcome::Refused(_))).count();
         // The scenario holds the moves to the kinds of a unit that holds value, which the world makes when it boots.
-        let wanted = world.moves_to_valued_kinds().await?.len().saturating_add(16);
+        let wanted = world.moves_to_valued_kinds().await?.len().checked_add(16).ok_or(Failure::overflow("a count of commands"))?;
         if applied == wanted && refused == 3 {
             Ok(())
         } else {
-            Err(format!("the scenario applied {applied} and refused {refused}, not {wanted} and 3: it does not exercise both sides"))
+            Err(Failure::unequal("the commands the scenario applied and refused, so it exercises both sides", &(wanted, 3_i32), &(applied, refused)))
         }
     })
 }
 
 #[test]
-fn deterministic_the_same_commands_in_reverse_order_give_other_rows() -> Result<(), String> {
+fn deterministic_the_same_commands_in_reverse_order_give_other_rows() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (lane, writer) = founded(&mut world, Clock::System).await?;
@@ -114,7 +114,7 @@ fn deterministic_the_same_commands_in_reverse_order_give_other_rows() -> Result<
         all.extend(outcomes.clone());
         let times = times_of(&all)?;
         let Some((first_command, rest)) = commands.split_first() else {
-            return Err(String::from("the scenario has no command"));
+            return Err(Failure::missing("command", "the scenario"));
         };
         let mut reversed = rest.to_vec();
         reversed.reverse();
@@ -124,7 +124,7 @@ fn deterministic_the_same_commands_in_reverse_order_give_other_rows() -> Result<
         if first != other && differing > 0 {
             Ok(())
         } else {
-            Err(String::from("the reverse order gave the same rows: the test cannot see order"))
+            Err(Failure::unequal("the answers that differ in the reverse order, with other rows, so the test sees order", "at least one", &(differing, &other)))
         }
     })
 }

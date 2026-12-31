@@ -23,8 +23,8 @@ impl Applying {
             .keyings()
             .iter()
             .filter_map(|keying| match keying {
-                Keying::Begin(public) if public.agent() != agent => Some(public.agent()),
-                Keying::Begin(_own) => None,
+                Keying::Begin(public) | Keying::Named { public, meta: _ } if public.agent() != agent => Some(public.agent()),
+                Keying::Begin(_own) | Keying::Named { public: _own, meta: _ } => None,
                 Keying::End(_ended) => None,
             })
             .flat_map(|named| memory.held_by(named).into_values());

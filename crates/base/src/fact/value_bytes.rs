@@ -19,7 +19,7 @@ impl FactValue {
             Self::Amount(amount) => amount.to_be_bytes().to_vec(),
             Self::YesNo(flag) => vec![u8::from(*flag)],
             Self::Text(text) => text.as_str().as_bytes().to_vec(),
-            Self::Bytes(blob) => blob.to_vec(),
+            Self::Bytes(blob) => blob.clone(),
             Self::Number(number) => number.to_be_bytes().to_vec(),
             Self::Decimal(decimal) => decimal.encode(),
         }
@@ -30,7 +30,7 @@ impl FactValue {
     /// # Errors
     /// `ValueBytesWrongLength`, `ValueFlagInvalid`, `ValueNotUtf8`, `AmountOutOfRange`, `TextTooLong`, `BlobTooLong`, or
     /// `TimeBeforeEpoch`, `DecimalScaleTooLarge` or `DecimalOutOfRange`.
-    pub fn decode(fact_type: FactType, bytes: &[u8]) -> Result<Self, Refusal> {
+    pub fn decode(fact_type: &FactType, bytes: &[u8]) -> Result<Self, Refusal> {
         match fact_type {
             FactType::Time => Ok(Self::Time(time::parse(i64::from_be_bytes(Self::array(bytes)?))?)),
             FactType::Amount => Ok(Self::Amount(amount::parse_minor(i64::from_be_bytes(Self::array(bytes)?))?)),

@@ -36,21 +36,21 @@ impl StatedLimits {
     /// type, the span, then what is the fact type's own (a decimal's scale, a text's format and its choices) and nothing else.
     ///
     /// # Errors
-    /// The codec's `BodyMalformed`; `CaseUnknown` for a choices case no text has; the base refusal of a fact type number;
-    /// `LimitsMissing` as `spanned` gives it.
-    pub(crate) fn take(take: &mut &[u8]) -> Result<Self, crate::refusal::Refusal> {
+    /// The codec's refusal of a malformed body; the source's refusal of a choices case no text has, `CaseUnknown` or `SentCaseUnknown`;
+    /// the base refusal of a fact type number; `LimitsMissing` as `spanned` gives it.
+    pub(crate) fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, crate::refusal::Refusal> {
         let fact_type = FactType::from_number(take.number()?)?;
         let (low, high) = (take.number()?, take.number()?);
         Ok(match fact_type {
             FactType::Decimal => Self::decimal(take.number()?, low, high),
             FactType::Text => {
                 let format = parse(take.number()?)?;
-                match ChoicesCase::from_number(take.number()?)? {
+                match ChoicesCase::taken::<T>(take.number()?)? {
                     ChoicesCase::Any => Self::text(low, high, format),
                     ChoicesCase::Only => Self::text_of(low, high, format, &Choices::take_allowed(take)?.iter().map(String::as_str).collect::<Vec<&str>>()),
                 }
             }
-            FactType::Time | FactType::Amount | FactType::YesNo | FactType::Bytes | FactType::Number => Self::spanned(fact_type, low, high)?,
+            FactType::Time | FactType::Amount | FactType::YesNo | FactType::Bytes | FactType::Number => Self::spanned(&fact_type, low, high)?,
         })
     }
 }

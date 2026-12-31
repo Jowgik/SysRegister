@@ -1,11 +1,12 @@
 //! Parses what a marker states.
 
 use crate::table_source::create::Create;
+use crate::table_source::refused::Refused;
 use crate::table_source::table::Table;
 use std::path::Path;
 
 /// The name and the table a marker's inside states, with its create step when the marker gives one.
-pub(super) fn parse(inside: &str, path: &Path) -> Result<(String, Table), String> {
+pub(super) fn parse(inside: &str, path: &Path) -> Result<(String, Table), Refused> {
     let (table, create) = match inside.split_once("; step ") {
         Some((table, create)) => (table, Some(create)),
         None => (inside, None),
@@ -33,7 +34,7 @@ pub(super) fn parse(inside: &str, path: &Path) -> Result<(String, Table), String
 }
 
 /// The create step a marker states: `Case = number, Kept, Compat, "description", builder`.
-pub(super) fn parse_create(part: &str, path: &Path, inside: &str) -> Result<Create, String> {
+pub(super) fn parse_create(part: &str, path: &Path, inside: &str) -> Result<Create, Refused> {
     let mut fields = part.splitn(5, ',');
     let head = fields.next().ok_or_else(|| malformed_step(path, inside))?;
     let kept = fields.next().ok_or_else(|| malformed_step(path, inside))?.trim();
@@ -56,18 +57,15 @@ pub(super) fn parse_create(part: &str, path: &Path, inside: &str) -> Result<Crea
     Ok(Create { case: case.to_owned(), number, kept: kept.to_owned(), compat: compat.to_owned(), description, builder: builder.to_owned() })
 }
 
-fn unquote(text: &str, path: &Path, inside: &str) -> Result<String, String> {
+fn unquote(text: &str, path: &Path, inside: &str) -> Result<String, Refused> {
     let quoted = text.trim().strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).ok_or_else(|| malformed(path, inside))?;
     Ok(quoted.to_owned())
 }
 
-fn malformed(path: &Path, inside: &str) -> String {
-    format!(
-        "{}: a table marker is not 'Ident = number => \"name\" => \"doc\"' with an optional '; step Case = number, Kept, Compat, \"description\", builder': {inside}",
-        path.display()
-    )
+fn malformed(path: &Path, inside: &str) -> Refused {
+    Refused::Marker { path: path.to_owned(), inside: inside.to_owned() }
 }
 
-fn malformed_step(path: &Path, inside: &str) -> String {
-    format!("{}: a create step is not 'Case = number, Kept, Compat, \"description\", builder': {inside}", path.display())
+fn malformed_step(path: &Path, inside: &str) -> Refused {
+    Refused::Step { path: path.to_owned(), inside: inside.to_owned() }
 }

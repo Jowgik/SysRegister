@@ -94,11 +94,11 @@ const db: Host = {
     return {
       start: (facts: { readonly [name: string]: FactInput }, _why?: Why): Promise<StartedUnit> => {
         calls.push(["start", name, facts]);
-        return Promise.resolve({ transaction: id, time: 1n, unit: id });
+        return Promise.resolve({ transaction: id, time: 1n, unit: id, units: [id], started: [id], first: true });
       },
       change: (_unit: Id, facts: { readonly [name: string]: FactInput }, _why?: Why): Promise<Applied> => {
         calls.push(["change", name, facts]);
-        return Promise.resolve({ transaction: id, time: 1n });
+        return Promise.resolve({ transaction: id, time: 1n, units: [], started: [], first: true });
       },
       list: (): Promise<readonly ListedUnit[]> => Promise.resolve(listed),
       get: (): Promise<never> => Promise.reject(new Error("not asked")),
@@ -106,7 +106,7 @@ const db: Host = {
   },
   call: (operation: string, given: OperationArguments, _why?: Why): Promise<Applied> => {
     calls.push(["call", operation, given]);
-    return Promise.resolve({ transaction: id, time: 1n });
+    return Promise.resolve({ transaction: id, time: 1n, units: [], started: [], first: true });
   },
 };
 

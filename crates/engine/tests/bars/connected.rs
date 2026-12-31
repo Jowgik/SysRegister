@@ -2,7 +2,7 @@
 //! fact of a unit with no start is refused through the engine's typed path and writes no row. A write outside its starting transaction cannot be made: no command carries a row of an earlier
 //! transaction (N/A, nothing to refuse).
 
-use crate::common::{Mounting as _, World, count, ok, one, refused, rows, run};
+use crate::common::{Failure, Mounting as _, World, count, ok, one, refused, rows, run};
 use engine::command::Changing;
 use record::refusal::Refusal as RecordRefusal;
 use engine::cause::Cause;
@@ -13,7 +13,7 @@ use transaction::outcome::Outcome;
 use transaction::Header;
 
 #[test]
-fn connected_a_path_naming_no_unit_is_refused_with_its_code_and_recorded() -> Result<(), String> {
+fn connected_a_path_naming_no_unit_is_refused_with_its_code_and_recorded() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (lane, writer) = one(&mut world).await?;
@@ -26,23 +26,23 @@ fn connected_a_path_naming_no_unit_is_refused_with_its_code_and_recorded() -> Re
         let unknown = vec![world.path(5, shop, stranger)?, world.path(-5, stranger, shop)?];
         let refusal = refused(
             writer.apply(world.command("a sale", unknown)?).await,
-            Cause::Transaction(TransactionRefusal::PathUnitUnknown),
+            &Cause::Transaction(TransactionRefusal::PathUnitUnknown),
             "a path to a unit that has no start",
         )?;
         if refusal.cause().code() != "JG511" {
-            return Err(format!("the code is {}, not JG511", refusal.cause().code()));
+            return Err(Failure::unequal("the refusal's code", "JG511", refusal.cause().code()));
         }
-        let headers: Vec<Header<engine::cause::Cause, base::mark::Read>> = rows(&lane.walls, &writer, Column::Table).await?;
+        let headers: Vec<Header<Cause, base::mark::Read>> = rows(&lane.walls, &writer, Column::Table).await?;
         let recorded = headers.iter().find(|header| header.id() == refusal.transaction());
         match recorded {
-            Some(header) if header.outcome() == Outcome::<engine::cause::Cause>::Refused(Cause::Transaction(TransactionRefusal::PathUnitUnknown)) => Ok(()),
-            other => Err(format!("the refusal is not recorded as a transaction with its cause: {other:?}")),
+            Some(header) if header.outcome() == Outcome::<Cause>::Refused(Cause::Transaction(TransactionRefusal::PathUnitUnknown)) => Ok(()),
+            other => Err(Failure::unrefused(&TransactionRefusal::PathUnitUnknown, &other).within("the refusal recorded as a transaction with its cause")),
         }
     })
 }
 
 #[test]
-fn connected_a_unit_started_in_a_command_is_known_to_its_own_paths() -> Result<(), String> {
+fn connected_a_unit_started_in_a_command_is_known_to_its_own_paths() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (_lane, writer) = one(&mut world).await?;
@@ -59,7 +59,7 @@ fn connected_a_unit_started_in_a_command_is_known_to_its_own_paths() -> Result<(
 }
 
 #[test]
-fn connected_a_fact_of_a_unit_with_no_start_is_refused_through_the_typed_path_and_no_row_is_written() -> Result<(), String> {
+fn connected_a_fact_of_a_unit_with_no_start_is_refused_through_the_typed_path_and_no_row_is_written() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (lane, writer) = one(&mut world).await?;
@@ -69,13 +69,13 @@ fn connected_a_fact_of_a_unit_with_no_start_is_refused_through_the_typed_path_an
         let orphan = Changing::new(id::issue()).stating(world.fact("an orphan")?);
         let refusal = refused(
             writer.apply(world.command("an orphan fact", Vec::new())?.changing(orphan)).await,
-            Cause::Record(RecordRefusal::UnitUnknown),
+            &Cause::Record(RecordRefusal::UnitUnknown),
             "a fact of a unit that has no start",
         )?;
         if refusal.cause().code() != "JG321" {
-            return Err(format!("the code is {}, not JG321", refusal.cause().code()));
+            return Err(Failure::unequal("the refusal's code", "JG321", refusal.cause().code()));
         }
         let after = count(&lane.walls, &writer, store::record::fact::FactColumn::Table).await?;
-        if after == before { Ok(()) } else { Err(format!("{after} facts after the refusal, {before} before")) }
+        if after == before { Ok(()) } else { Err(Failure::unequal("the facts after the refusal", &before, &after)) }
     })
 }

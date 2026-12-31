@@ -20,7 +20,7 @@ use sea_query::{Expr, ExprTrait, IntoIden, JoinType, Order, SelectStatement, Sim
 
 impl Page {
     /// The held step: the units joined to their current asserted fact of the ordered attribute, in its key order from the cursor.
-    pub(super) fn held(&self, statement: &mut SelectStatement, sort: &Sort, segment: Segment, cut: Option<&Cut>) {
+    pub(super) fn held(&self, statement: &mut SelectStatement, sort: &Sort, segment: &Segment, cut: Option<&Cut>) {
         let (line, version) = (Ordered::Line.into_iden(), Ordered::Version.into_iden());
         let at = |column: FactColumn| (Ordered::Line, column);
         let joined = Expr::col(at(FactColumn::Wall))
@@ -35,7 +35,7 @@ impl Page {
         let _joined = statement.join_as(JoinType::InnerJoin, FactColumn::Table, Ordered::Line, joined).join_as(JoinType::InnerJoin, VersionColumn::Table, Ordered::Version, versioned);
         let _current = statement.and_where(Expr::exists(Lined::Facts.newer(&Named::aliased(line.clone(), version))).not());
         let bounded = Key::bounded_of(&line);
-        let _typed = statement.and_where(match (&sort.key, &segment) {
+        let _typed = statement.and_where(match (&sort.key, segment) {
             (Key::Whole, Segment::Negative) => bounded.gte(Cell::Bytes(vec![NEGATIVE_FROM]).value()),
             (Key::Whole, Segment::Other) => bounded.lt(Cell::Bytes(vec![NEGATIVE_FROM]).value()),
             (Key::Flag, Segment::Negative | Segment::Other) => bounded.is_not_null(),
@@ -43,7 +43,7 @@ impl Page {
         });
         for filter in self.filters.iter().filter(|filter| filter.attribute == sort.attribute) {
             let _tested = statement.and_where(match &filter.test {
-                Test::Whole { low, high } => match inside(*low, *high, segment.clone()) {
+                Test::Whole { low, high } => match inside(*low, *high, segment) {
                     Some((least, most)) => Self::between(&line, least, most),
                     None => Self::nothing(),
                 },

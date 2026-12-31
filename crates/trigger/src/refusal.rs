@@ -77,43 +77,98 @@ pub enum Refusal {
     CustomUnknown,
     /// A stored cause names the signed source case: a cause is by a time or an act, and a signed trigger has no cause.
     CauseSigned,
+    /// A source case number a caller sent names no case.
+    SentSourceCaseUnknown,
+    /// A custom key case number a caller sent names no case: a claim carries no custom key or one.
+    SentCustomUnknown,
+    /// A cause a caller sent names the signed source case: a cause is by a time or an act.
+    SentCauseSigned,
     /// A key begun for an agent that is no started Agent unit of the wall: a key signs as its agent, so its agent is an actor the
     /// wall started under the generic Agent kind (ADR 0009: "Every later agent starts on the same wall by an act that starts an Agent
     /// unit under the generic Agent kind with its origin, its public key and its grants"; docs/defects.md row 138).
     KeyAgentNotStarted,
+    /// An act starts a platform administration agent on a wall that started one already: a wall holds one (ADR 0017; founder,
+    /// 2026-12-21: "then C").
+    AdministrationStartedAgain,
+    /// The wall's platform administration agent begins a key while a key of another agent of the wall stands: it begins keys only on
+    /// a closed wall, whose every other key ended (ADR 0011:12, ADR 0017:31).
+    AdministrationKeyWhileOthersStand,
+    /// A key's name is missing or blank.
+    KeyNameMissing,
+    /// A key's reason is missing or blank.
+    KeyReasonMissing,
+    /// A key's tag is missing or blank.
+    KeyTagMissing,
+    /// A key's role is missing or blank.
+    KeyRoleMissing,
+    /// A key is made for the erase role alone: a read-write key holds Erase.
+    KeyEraseRoleAlone,
+    /// A key's name, reason, tag or role is longer than 255 bytes.
+    KeyMetaTooLong,
+    /// A stored key row carries only part of its metadata.
+    KeyMetaIncomplete,
+    /// A key's public bytes belong to a key of another agent already: one key never signs for two agents.
+    KeyPublicKeyHeld,
+    /// An operation key's claim is still held and has no recorded outcome yet: the ask is not run a second time while the claim stands.
+    OperationClaimed,
+    /// The claim under an operation key passed its expiry with no recorded outcome, so the engine marks the operation unknown and
+    /// does not run the ask again until its owner reconciles it.
+    OperationClaimUnknown,
+    /// The operation key was reconciled after an unknown claim and is closed: the next act takes a new operation key and the old
+    /// key is never run again.
+    OperationReconciled,
+    /// The operation record refuses that step from its state: the operation state model allows only its named transitions.
+    OperationStateRefused,
 }
 
 base::coded! {
     Refusal passes [Unit = 1, Record = 2]
-    CustomKeyLength = "JG400",
-    CustomKeyBlank = "JG401",
-    SecretNotThirtyTwoBytes = "JG402",
-    PublicKeyInvalid = "JG403",
-    KeyEndsBeforeStart = "JG404",
-    KeyUnknown = "JG405",
-    KeyIdAmbiguous = "JG406",
-    KeyOfAnotherOrigin = "JG407",
-    KeyNotYetValid = "JG408",
-    KeyEnded = "JG409",
-    ProofNotSixtyFourBytes = "JG410",
-    ProofDoesNotMatch = "JG411",
-    LeafMismatch = "JG412",
-    CustomKeyUsedForAnotherAsk = "JG413",
-    ValueAskWithoutCustomKey = "JG414",
-    FactAttributeRepeated = "JG415",
-    ClaimOfAnotherWall = "JG416",
-    CommandHashMismatch = "JG417",
-    AgentOfAnotherKey = "JG418",
-    ActionNotOperation = "JG419",
-    TriggerUsedForAnotherAsk = "JG420",
-    KeyOfAnotherWall = "JG421",
-    SourceNotOne = "JG422",
-    NotSigned = "JG423",
-    SourceCaseUnknown = "JG424",
-    CausedOriginNotWall = "JG425",
-    CustomUnknown = "JG429",
-    CauseSigned = "JG430",
-    KeyAgentNotStarted = "JG438",
+    CustomKeyLength = base::Code::CustomKeyLength,
+    CustomKeyBlank = base::Code::CustomKeyBlank,
+    SecretNotThirtyTwoBytes = base::Code::SecretNotThirtyTwoBytes,
+    PublicKeyInvalid = base::Code::PublicKeyInvalid,
+    KeyEndsBeforeStart = base::Code::KeyEndsBeforeStart,
+    KeyUnknown = base::Code::KeyUnknown,
+    KeyIdAmbiguous = base::Code::KeyIdAmbiguous,
+    KeyOfAnotherOrigin = base::Code::KeyOfAnotherOrigin,
+    KeyNotYetValid = base::Code::KeyNotYetValid,
+    KeyEnded = base::Code::KeyEnded,
+    ProofNotSixtyFourBytes = base::Code::ProofNotSixtyFourBytes,
+    ProofDoesNotMatch = base::Code::ProofDoesNotMatch,
+    LeafMismatch = base::Code::TriggerLeafMismatch,
+    CustomKeyUsedForAnotherAsk = base::Code::CustomKeyUsedForAnotherAsk,
+    ValueAskWithoutCustomKey = base::Code::ValueAskWithoutCustomKey,
+    FactAttributeRepeated = base::Code::TriggerFactAttributeRepeated,
+    ClaimOfAnotherWall = base::Code::ClaimOfAnotherWall,
+    CommandHashMismatch = base::Code::CommandHashMismatch,
+    AgentOfAnotherKey = base::Code::AgentOfAnotherKey,
+    ActionNotOperation = base::Code::ActionNotOperation,
+    TriggerUsedForAnotherAsk = base::Code::TriggerUsedForAnotherAsk,
+    KeyOfAnotherWall = base::Code::KeyOfAnotherWall,
+    SourceNotOne = base::Code::SourceNotOne,
+    NotSigned = base::Code::NotSigned,
+    SourceCaseUnknown = base::Code::SourceCaseUnknown,
+    CausedOriginNotWall = base::Code::CausedOriginNotWall,
+    CustomUnknown = base::Code::CustomUnknown,
+    CauseSigned = base::Code::CauseSigned,
+    SentSourceCaseUnknown = base::Code::SentSourceCaseUnknown,
+    SentCustomUnknown = base::Code::SentCustomUnknown,
+    SentCauseSigned = base::Code::SentCauseSigned,
+    KeyAgentNotStarted = base::Code::KeyAgentNotStarted,
+    AdministrationStartedAgain = base::Code::AdministrationStartedAgain,
+    AdministrationKeyWhileOthersStand = base::Code::AdministrationKeyWhileOthersStand,
+    KeyNameMissing = base::Code::KeyNameMissing,
+    KeyReasonMissing = base::Code::KeyReasonMissing,
+    KeyTagMissing = base::Code::KeyTagMissing,
+    KeyRoleMissing = base::Code::KeyRoleMissing,
+    KeyEraseRoleAlone = base::Code::KeyEraseRoleAlone,
+    KeyMetaTooLong = base::Code::KeyMetaTooLong,
+    KeyMetaIncomplete = base::Code::KeyMetaIncomplete,
+    KeyPublicKeyHeld = base::Code::KeyPublicKeyHeld,
+    OperationClaimed = base::Code::OperationClaimed,
+    OperationClaimUnknown = base::Code::OperationClaimUnknown,
+    OperationReconciled = base::Code::OperationReconciled,
+    OperationStateRefused = base::Code::OperationStateRefused,
 }
 
 impl Refusal {
@@ -121,7 +176,8 @@ impl Refusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Record(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Record(passed) => passed.words(),
             Self::CustomKeyLength => Said::Own(Words::new("The custom key is empty or longer than 255 bytes.", "Send a custom key from 1 to 255 bytes.")),
             Self::CustomKeyBlank => Said::Own(Words::new("The custom key has no visible character.", "Send a custom key with at least one visible character.")),
             Self::SecretNotThirtyTwoBytes => Said::Own(Words::new("A private key's secret is not 32 bytes.", "Send a secret of 32 bytes.")),
@@ -149,8 +205,25 @@ impl Refusal {
             Self::SourceCaseUnknown => Said::Own(Words::new("A stored or recorded source case number names no case.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::CausedOriginNotWall => Said::Own(Words::new("A stored trigger caused by a kind names an origin that is not its organization.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::CustomUnknown => Said::Own(Words::new("A stored custom key case number names no case.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::SentSourceCaseUnknown => Said::Own(Words::new("The cause sent carries a source case number that names no case.", "Send 2 for a time, 3 for an act, 4 for a time on a node or 5 for an act on a unit.")),
+            Self::SentCustomUnknown => Said::Own(Words::new("The claim sent carries a custom key case number that names no case.", "Send 1 for a claim with no custom key or 2 and the key's text for one that has it.")),
+            Self::SentCauseSigned => Said::Own(Words::new("The cause sent names the signed source case; a signed trigger has no cause.", "Send the signed trigger as its claim and its proof, with no cause.")),
             Self::CauseSigned => Said::Own(Words::new("A stored cause names the signed source case; a signed trigger has no cause.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::KeyAgentNotStarted => Said::Own(Words::new("The key names an agent the organization never started as an Agent unit.", "Start the agent under an Agent kind first, then begin its key.")),
+            Self::AdministrationStartedAgain => Said::Own(Words::new("The organization's wall started its platform administration agent already.", "Act as the administration agent the wall holds.")),
+            Self::AdministrationKeyWhileOthersStand => Said::Own(Words::new("The platform administration agent begins a key while another agent's key of the wall stands.", "Begin the key with a standing key of the wall, or restore the product only after its delete.")),
+            Self::KeyNameMissing => Said::Own(Words::new("The key has no name.", "Name the key's actor: a non-blank name of at most 255 bytes.")),
+            Self::KeyReasonMissing => Said::Own(Words::new("The key has no reason.", "State why the key is made: a non-blank reason of at most 255 bytes.")),
+            Self::KeyTagMissing => Said::Own(Words::new("The key has no tag.", "Give the key a tag: person, agent, background work, service, or a tag of your own.")),
+            Self::KeyRoleMissing => Said::Own(Words::new("The key has no role.", "Give the key a role: read, write, read-write, deploy, admin, or a role of your own.")),
+            Self::KeyEraseRoleAlone => Said::Own(Words::new("A key is made for the erase role alone.", "Give the key the read-write role, which holds Erase, beside the operations its actor needs.")),
+            Self::KeyMetaTooLong => Said::Own(Words::new("A key's name, reason, tag or role is longer than 255 bytes.", "Shorten it to at most 255 bytes.")),
+            Self::KeyMetaIncomplete => Said::Own(Words::new("A key row carries only part of its metadata.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::KeyPublicKeyHeld => Said::Own(Words::new("The key's public bytes belong to a key of another agent already.", "Make the actor a key of its own; one key never signs for two agents.")),
+            Self::OperationClaimed => Said::Own(Words::new("An operation key's claim is still held and has no recorded outcome yet.", "Wait for the first ask's answer or retry with the same operation key after it.")),
+            Self::OperationClaimUnknown => Said::Own(Words::new("The operation key's claim expired with no recorded outcome, so the engine does not know whether it applied.", "Reconcile the operation key before sending again; the engine never runs an unknown operation twice.")),
+            Self::OperationReconciled => Said::Own(Words::new("The operation key was reconciled after an unknown claim and is closed.", "Send the next act under a new operation key; the reconciled key never runs again.")),
+            Self::OperationStateRefused => Said::Own(Words::new("The operation record does not allow that step from its state.", "Use the documented next act for the operation's state: a retry of a closed operation returns its recorded outcome, and an unknown one is reconciled first.")),
         }
     }
 }

@@ -1,10 +1,8 @@
 //! The time an id's time field holds.
 
 use crate::refusal::Refusal;
+use crate::time::MICROS_PER_MILLI;
 use uuid::Uuid;
-
-/// Microseconds in a millisecond: a uuid version 7 counts its time field in milliseconds, a unit's times are microseconds.
-pub(super) const MICROS_PER_MILLI: i64 = 1000;
 
 /// The time a version 7 id's time field holds, in microseconds: its first 48 bits count milliseconds (RFC 9562, section 5.7).
 ///

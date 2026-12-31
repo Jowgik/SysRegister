@@ -18,7 +18,7 @@ pub struct Changes<M = Lent> {
     pub(super) unit: Uuid,
     pub(super) tx: Uuid,
     pub(super) under: Under,
-    pub(super) changes: Vec<Change<M>>,
+    pub(super) rows: Vec<Change<M>>,
 }
 
 impl Changes {
@@ -35,7 +35,7 @@ impl Changes {
         if wall != unit.wall() {
             return Err(Refusal::RowForeign);
         }
-        if let (true, None) = (facts.is_empty(), holdings.rows_of(unit.unit())) {
+        if facts.is_empty() && holdings.rows_of(unit.unit()).is_none() {
             return Err(Refusal::VersionWithoutChange);
         }
         let facts = Statement::in_order(facts)?;
@@ -47,14 +47,14 @@ impl Changes {
         if holdings.wall() != unit.wall() || holdings.tx() != tx {
             return Err(Refusal::RowForeign);
         }
-        let mut changes = Vec::new();
+        let mut rows = Vec::new();
         for statement in facts {
-            changes.push(Change::Fact(FactRow::recorded(unit.wall(), unit.unit(), tx, lines.fact()?, statement)));
+            rows.push(Change::Fact(FactRow::recorded(unit, tx, lines.fact()?, statement)));
         }
-        if let Some(rows) = holdings.rows_of(unit.unit()) {
-            changes.extend(rows.iter().cloned().map(Change::Holding));
+        if let Some(held) = holdings.rows_of(unit.unit()) {
+            rows.extend(held.iter().cloned().map(Change::Holding));
         }
-        Ok(Self { wall: unit.wall(), unit: unit.unit(), tx, under: unit.under().clone(), changes })
+        Ok(Self { wall: unit.wall(), unit: unit.unit(), tx, under: unit.under().clone(), rows })
     }
 }
 
@@ -82,7 +82,7 @@ impl<M> Changes<M> {
     pub fn into_rows(self) -> (Vec<FactRow<M>>, Vec<HoldingRow<M>>) {
         let mut facts = Vec::new();
         let mut holdings = Vec::new();
-        for change in self.changes {
+        for change in self.rows {
             match change {
                 Change::Fact(fact) => facts.push(fact),
                 Change::Holding(holding) => holdings.push(holding),

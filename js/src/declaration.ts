@@ -31,6 +31,8 @@ export interface FactDeclaration {
   readonly attribute: Id;
   readonly limits: Limits;
   readonly need: Need;
+  /** The name the declaring act states for the fact, so a wall's readback names it; absent for a declaration made without one. */
+  readonly name?: string;
 }
 
 /** The number a fact type has, by the type of the limits (`FactType`). */
@@ -122,10 +124,19 @@ export function declarationFields(declaration: FactDeclaration): Field[] {
       break;
   }
   fields.push(field.int(needNumber(declaration.need)));
+  // A name is a field only when the declaration has one, so the hash of a declaration stated without a name is as it always was.
+  if (declaration.name !== undefined) {
+    fields.push(field.text(declaration.name));
+  }
   return fields;
 }
 
-/** The declaration as a stored command holds it, after its case number (`Declare::put`): the attribute, the need, then the limits. */
+/** The case number a stored command writes for a fact declaration: 1 without a name, 4 with one (`engine::command::bytes::declare`). */
+export function declarationCase(declaration: FactDeclaration): bigint {
+  return declaration.name === undefined ? 1n : 4n;
+}
+
+/** The declaration as a stored command holds it, after its case number (`Declare::put`): the attribute, the need, the limits, then the name. */
 export function putDeclaration(put: Put, declaration: FactDeclaration): void {
   const { limits } = declaration;
   const [low, high] = span(limits);
@@ -150,5 +161,8 @@ export function putDeclaration(put: Put, declaration: FactDeclaration): void {
       break;
     default:
       break;
+  }
+  if (declaration.name !== undefined) {
+    put.text(declaration.name);
   }
 }

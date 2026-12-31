@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i16::overflowing_add_unsigned
+pub fn f(x: i16, y: u16) {
+    let _value = x.overflowing_add_unsigned(y);
+}

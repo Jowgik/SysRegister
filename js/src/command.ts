@@ -4,19 +4,20 @@
 // field, in the same order; the front's acceptance of a signed command is the test that they agree.
 //
 // What a command holds that this SDK states: the transfers, the starts, the changes of units' facts, the declarations of
-// facts and measures, the key changes and the facts of the action (a kind version an act carries, `carriedFacts`). Every other list of the
+// facts and measures, the key changes and the facts of the action (a kind version an act carries, `carriedFacts`, or a step of a kind's
+// end it takes, `endFacts`). Every other list of the
 // engine's command (the declared kinds, the endings, the joins, the call of an operation kind, the node's and the transaction's facts,
 // the reads) is written empty: a command that needs one is not
 // built here yet, and a list that is empty is the same bytes the engine writes for an empty list.
 
 import { Put } from "./bytes.js";
-import { CARRIED } from "./carried.js";
 import { concat, i64 } from "./octets.js";
 import { putReceived, Received, Signer } from "./claim.js";
-import { declarationFields, FactDeclaration, putDeclaration } from "./declaration.js";
+import { declarationCase, declarationFields, FactDeclaration, putDeclaration } from "./declaration.js";
 import { ActFactAsk, encodeValue, FactAsk, FactValue, factTypeNumber, stanceNumber, value } from "./fact.js";
 import { Id, idAt, issueId } from "./id.js";
 import type { Why } from "./jowgik.js";
+import { changesKinds } from "./kind_end.js";
 import { Domain, field, Field, leaf } from "./leaf.js";
 import { begunNodeId } from "./node_id.js";
 import { ID_RANDOM_BYTES } from "./sizes.js";
@@ -207,8 +208,7 @@ export function used(content: Content): Operation[] {
   if (content.declarations.length > 0) {
     found.add(Operation.Declare);
   }
-  // An act whose action states the act number carries a kind version, which declares it or moves to it: the operation Declare (`Carried::marked`).
-  if (content.actionFacts.some((each) => each.attribute === CARRIED.act)) {
+  if (changesKinds(content.actionFacts)) {
     found.add(Operation.Declare);
   }
   for (const each of content.links.steps) {
@@ -231,15 +231,14 @@ export function used(content: Content): Operation[] {
 /** Every operation the content calls (`Content::called`): one, or a mixed set across units, in ascending order. */
 export function called(content: Content): Operation[] {
   if (content.grants.length > 0) {
-    // A grant command calls Grant when it does nothing else: its grant nodes and, for each read grant, one record unit (`grant_call`).
-    const reads = content.grants.filter((each) => each.operation === Operation.Read).length;
+    // A grant command calls Grant when it does nothing else: its grant nodes alone, a read grant's reach being its scope (`grant_call`).
     const alone =
       content.changes.length === 0 &&
       content.transfers.length === 0 &&
       content.declarations.length === 0 &&
       content.keyings.length === 0 &&
       content.links.steps.length === 0 &&
-      content.starts.length === reads;
+      content.starts.length === 0;
     if (!alone) {
       const operations = [...new Set([...used(content), Operation.Grant])].sort((one, other) => one - other);
       throw new NoSingleOperation(operations);
@@ -487,7 +486,7 @@ export function encode(content: Content, received: Received): Uint8Array {
   for (const each of content.declarations) {
     switch (each.case) {
       case "fact":
-        put.number(1n);
+        put.number(declarationCase(each.declaration));
         putDeclaration(put, each.declaration);
         break;
       case "measure":

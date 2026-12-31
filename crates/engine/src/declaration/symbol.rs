@@ -3,10 +3,16 @@
 //! 2026-11-29, his word "B"). The ranges are those of UnicodeData.txt of Unicode 15.1.0, written out once, so the class does not
 //! move with a library or the toolchain.
 
-/// Whether `character` is a symbol: one pattern of every range, from its first to its last character, in order, none touching
-/// another. The one home of the table, matched by the compiler, so no list is stored or searched.
+/// Whether `character` is a symbol: a pattern of every range, from its first to its last character, in order, none touching
+/// another, in three parts each named by its first character. The one home of the table, matched by the compiler, so no list is
+/// stored or searched.
 #[must_use]
 pub(crate) const fn is_symbol(character: char) -> bool {
+    symbol_from_0024(character) || symbol_from_211e(character) || symbol_from_101a0(character)
+}
+
+/// The ranges of `is_symbol` from U+0024 to U+2118.
+const fn symbol_from_0024(character: char) -> bool {
     matches!(
         character,
         '\u{0024}'..='\u{0024}'
@@ -87,7 +93,14 @@ pub(crate) const fn is_symbol(character: char) -> bool {
         | '\u{2108}'..='\u{2109}'
         | '\u{2114}'..='\u{2114}'
         | '\u{2116}'..='\u{2118}'
-        | '\u{211e}'..='\u{2123}'
+    )
+}
+
+/// The ranges of `is_symbol` from U+211E to U+1019C.
+const fn symbol_from_211e(character: char) -> bool {
+    matches!(
+        character,
+        '\u{211e}'..='\u{2123}'
         | '\u{2125}'..='\u{2125}'
         | '\u{2127}'..='\u{2127}'
         | '\u{2129}'..='\u{2129}'
@@ -165,7 +178,14 @@ pub(crate) const fn is_symbol(character: char) -> bool {
         | '\u{10179}'..='\u{10189}'
         | '\u{1018c}'..='\u{1018e}'
         | '\u{10190}'..='\u{1019c}'
-        | '\u{101a0}'..='\u{101a0}'
+    )
+}
+
+/// The ranges of `is_symbol` from U+101A0 on.
+const fn symbol_from_101a0(character: char) -> bool {
+    matches!(
+        character,
+        '\u{101a0}'..='\u{101a0}'
         | '\u{101d0}'..='\u{101fc}'
         | '\u{10877}'..='\u{10878}'
         | '\u{10ac8}'..='\u{10ac8}'

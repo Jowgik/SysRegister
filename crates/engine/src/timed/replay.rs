@@ -22,7 +22,7 @@ impl Timed {
     /// The refusal of a stored command that cannot be read, `Fault::CommandMissing` for an act with no command stored that the audit
     /// does not hold out, `DeclaringDoorRetired` for an applied act of the retired door the audit does not hold out, or
     /// `FiringsBeyondCount`.
-    pub(crate) fn replayed(wall: base::id::Uuid, acts: &[Act], hold: Hold<'_>, held_kinds: &WallKinds) -> Result<Self, EngineRefusal> {
+    pub(crate) fn replayed(wall: base::id::Uuid, acts: &[Act], hold: &Hold<'_>, held_kinds: &WallKinds) -> Result<Self, EngineRefusal> {
         let mut kinds = Self::empty(wall);
         for act in acts {
             let command = match act.sent() {
@@ -30,7 +30,7 @@ impl Timed {
                     Sent::Made(command) => *command,
                     // A written act is read as the command its body says, parsed again with the ids it stored (`crate::body`), so what
                     // it declared is declared here as what a command made in Rust declares.
-                    Sent::Written(unparsed) => unparsed.parsed(held_kinds)?,
+                    Sent::Written(unparsed) => unparsed.replayed(held_kinds)?,
                 },
                 Err(unkept) => {
                     // An act whose command is not stored or does not read is one the audit holds out by its transaction

@@ -17,25 +17,34 @@ impl Applying {
     ///
     /// # Errors
     /// `ReplayStartsNothing` for a writer that replays a record; the database's refusal; the refusal of a command.
-    pub(super) async fn due_now(&mut self) -> Result<(Vec<Pending>, Vec<oneshot::Receiver<Result<Outcome, Refusal>>>), Refusal> {
+    pub(super) async fn due_now(&mut self) -> Result<Due, Refusal> {
         if !matches!(self.ticker, Ticker::System(_)) {
             return Err(TimedRefusal::ReplayStartsNothing.into());
         }
         if !self.timed.schedules() {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Due { commands: Vec::new(), heard: Vec::new() });
         }
         let mut work = Work::begin(&self.pool, self.wall, &self.keys).await?;
         let now = work.now().await;
         let now = work.ended(now).await?;
-        let mut pendings = Vec::new();
+        let mut commands = Vec::new();
         let mut heard = Vec::new();
         // The kinds read the facts the units state with each sensitive value opened (`Opening`), never the sealed bytes the rows hold.
         let wrap = self.keys.wrap_key(self.wall).await?;
         for firing in self.timed.firings(now, &crate::opening::Opening::of(&self.memory, &wrap), self.memory.kinds())? {
             let (answer, waiting) = oneshot::channel();
-            pendings.push(Pending { command: Sent::from(firing.command(self.wall, self.memory.kinds())?), arrival: Arrival::none(), answer });
+            commands.push(Pending { command: Sent::from(firing.command(self.wall, self.memory.kinds())?), arrival: Arrival::none(), answer });
             heard.push(waiting);
         }
-        Ok((pendings, heard))
+        Ok(Due { commands, heard })
     }
+}
+
+/// The acts now due (`Applying::due_now`).
+#[derive(Debug)]
+pub struct Due {
+    /// The commands that start them.
+    pub(super) commands: Vec<Pending>,
+    /// Where the outcome of each will be, in the commands' order.
+    pub(super) heard: Vec<oneshot::Receiver<Result<Outcome, Refusal>>>,
 }

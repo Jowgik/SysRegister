@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i64::overflowing_mul
+pub fn f(x: i64, y: i64) {
+    let _value = x.overflowing_mul(y);
+}

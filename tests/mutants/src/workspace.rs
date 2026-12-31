@@ -2,6 +2,7 @@
 //! what come from here and nowhere else; no name of a package or a test target is kept by hand but the covering list below.
 
 use serde::Deserialize;
+use support::failure::Failure;
 
 /// The package whose test binaries cover the crates under it: every one of its test targets but the load targets.
 const COVERING: [&str; 1] = ["engine"];
@@ -68,16 +69,16 @@ pub(crate) struct TestBinary {
 }
 
 impl Workspace {
-    pub(crate) fn read(json: &[u8]) -> Result<Self, String> {
-        serde_json::from_slice(json).map_err(|why| format!("cargo metadata is not the typed shape: {why}"))
+    pub(crate) fn read(json: &[u8]) -> Result<Self, Failure> {
+        serde_json::from_slice(json).map_err(|why| Failure::from(why).within("the typed shape of cargo metadata"))
     }
 
-    fn package(&self, name: &str) -> Result<&Package, String> {
-        self.packages.iter().find(|p| p.name == name).ok_or_else(|| format!("no package {name} in the workspace"))
+    fn package(&self, name: &str) -> Result<&Package, Failure> {
+        self.packages.iter().find(|p| p.name == name).ok_or_else(|| Failure::missing("package of this name in the workspace", name))
     }
 
     /// True when `from` reaches `to` through normal or dev dependencies between workspace members, itself included.
-    fn reaches(&self, from: &str, to: &str) -> Result<bool, String> {
+    fn reaches(&self, from: &str, to: &str) -> Result<bool, Failure> {
         let mut seen: Vec<&str> = Vec::new();
         let mut open: Vec<&str> = vec![from];
         while let Some(name) = open.pop() {
@@ -102,7 +103,7 @@ impl Workspace {
     }
 
     /// The root source files of a package's library, binary and macro targets, as cargo's metadata gives them.
-    pub(crate) fn source_roots(&self, package: &str) -> Result<Vec<String>, String> {
+    pub(crate) fn source_roots(&self, package: &str) -> Result<Vec<String>, Failure> {
         let mut paths: Vec<String> = Vec::new();
         for target in &self.package(package)?.targets {
             let built = target.kind.iter().any(|k| *k == TargetKind::Lib || *k == TargetKind::Bin || *k == TargetKind::ProcMacro);
@@ -115,7 +116,7 @@ impl Workspace {
 
     /// Every test binary that covers `package`: its own test targets, and every test target of each covering package that
     /// reaches it, the load targets left out.
-    pub(crate) fn tests_covering(&self, package: &str) -> Result<Vec<TestBinary>, String> {
+    pub(crate) fn tests_covering(&self, package: &str) -> Result<Vec<TestBinary>, Failure> {
         let mut found: Vec<TestBinary> = Vec::new();
         let mut holders = vec![package];
         for covering in COVERING {
@@ -131,7 +132,7 @@ impl Workspace {
             }
         }
         if found.is_empty() {
-            return Err(format!("no test binary covers {package}"));
+            return Err(Failure::missing("test binary that covers this package", package));
         }
         Ok(found)
     }

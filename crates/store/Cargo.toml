@@ -57,3 +57,11 @@ path = "tests/keyed_statements.rs"
 [[test]]
 name = "keyed_rows"
 path = "tests/keyed_rows.rs"
+
+[[test]]
+name = "request_log_unlimited"
+path = "tests/request_log_unlimited.rs"
+
+[[test]]
+name = "authority"
+path = "tests/authority.rs"

@@ -37,7 +37,7 @@ impl Terms {
 
     /// The fact declarations that stand here, in the order of their attributes.
     pub fn declarations(&self) -> impl Iterator<Item = &fact::FactDeclaration> {
-        self.facts.values().map(|row| row.declaration())
+        self.facts.values().map(FactDeclarationRow::<Read>::declaration)
     }
 
     /// The fact type of the declaration that stands for `attribute`: one keyed read of the declarations, by the attribute.

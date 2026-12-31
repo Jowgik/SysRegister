@@ -9,7 +9,7 @@ use base::id::Uuid;
 impl Seen {
     /// A proof that held, and the use of its key's limit.
     pub(crate) fn proven(&mut self, caller: &Caller, used: &Used) {
-        self.proofs.push(Proof::Proven { wall: caller.wall(), key: caller.key(), agent: caller.agent(), used: used.clone() });
+        self.proofs.push(Proof::Proven { caller: caller.clone(), used: used.clone() });
     }
 
     /// A proof that did not hold, on `wall` when the front holds it.

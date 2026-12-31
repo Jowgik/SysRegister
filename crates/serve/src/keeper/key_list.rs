@@ -15,7 +15,7 @@ impl Front {
         let mut keys = Vec::new();
         for (target, key) in self.product_key_ids(product).await? {
             if project.holds(key) {
-                keys.push(KeyAnswer::of(target, project.named(key)?)?);
+                keys.push(KeyAnswer::of(&target, project.named(key)?)?);
             }
         }
         Ok(Reply::ok(json!(KeysAnswer { product: product.to_string(), keys })))

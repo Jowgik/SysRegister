@@ -10,13 +10,14 @@ import { carriedFacts } from "./carried.js";
 import { putReceived, Signer } from "./claim.js";
 import { actionOf, Operation } from "./command.js";
 import { declarationFields, FactDeclaration, putDeclaration, TextClass } from "./declaration.js";
-import { CreationBody } from "./wire.js";
+import type { CreationBody } from "./bodies.js";
 import { encodeValue, factTypeNumber } from "./fact.js";
 import { Id, parseId } from "./id.js";
 import { Domain, field, Field, leaf } from "./leaf.js";
 import { begunNodeId } from "./node_id.js";
 import { Place } from "./key.js";
 import { toBase64 } from "./octets.js";
+import { openScope, scopeBytes } from "./scope.js";
 import { agentBody, KindClass } from "./shelf.js";
 import { COMMAND_TAG } from "./tags.js";
 import { AGENT_KIND_VERSION } from "./words.js";
@@ -47,8 +48,8 @@ const GRANTED: readonly Operation[] = [
   Operation.Erase,
 ];
 
-/** The scope of an open grant: no clause (`Clauses::open().encode()`): a count of none. */
-export const OPEN_SCOPE = new Put().count(0).done();
+/** The bytes of an open grant's scope, which a founding gives every one of its grants. */
+export const OPEN_SCOPE = scopeBytes(openScope);
 
 /** What a creation is made from: the organization, the key's place on it, and the ids the act makes (the first agent's, the act's transaction and the claim's). */
 export interface CreationInput {

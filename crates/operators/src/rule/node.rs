@@ -1,5 +1,6 @@
 //! The node a context is in.
 
+use super::crowd::Crowd;
 use super::node_member::NodeMember;
 use base::fact::Fact;
 use base::id::Uuid;
@@ -22,7 +23,7 @@ pub enum Node<'a> {
     },
     /// The unit judged is the node: its id and facts are the unit's.
     Itself {
-        /// All the node's members.
-        members: &'a [NodeMember<'a>],
+        /// The node's members.
+        crowd: Crowd<'a>,
     },
 }

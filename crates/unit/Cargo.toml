@@ -21,5 +21,9 @@ transaction = { path = "../transaction" }
 # allowed. the kinds and values will be only compared."); the operators are the one home of a comparison.
 operators = { path = "../operators" }
 
+[dev-dependencies]
+# The one failure every test returns (tests/support/src/failure.rs): a dev-dependency only, which cargo builds after this crate.
+support = { path = "../../tests/support" }
+
 [lints]
 workspace = true

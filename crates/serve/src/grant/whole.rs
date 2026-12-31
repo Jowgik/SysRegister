@@ -14,7 +14,8 @@ impl Front {
     /// # Errors
     /// As `proven`; the node unit's `NotGranted` for a reader with no read grant, or one that reaches less than the wall.
     pub(crate) async fn proven_whole(&self, opened: &Opened, received: &Received) -> Result<Reader, Refusal> {
-        let reader = self.proven(opened, received).await?;
+        // A reader of the whole wall is judged by its read grant's reach, so the operation proven here is Read and no other.
+        let reader = self.proven(opened, received, &action::operation::Operation::Read).await?;
         if reader.scope(Vec::new()).await?.reaches_wall() { Ok(reader) } else { Err(Refusal::Node(node::refusal::Refusal::NotGranted)) }
     }
 }

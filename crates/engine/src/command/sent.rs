@@ -38,4 +38,17 @@ impl Sent {
             },
         }
     }
+
+    /// The transaction this stored command names, when its bytes hold one: a command made whole names its content's, and a
+    /// written body's first issued id is its transaction. Used to place a repeat row's sealed values in the wall's sequence by its
+    /// block, since a repeat has no transaction row of its own.
+    pub(crate) fn transaction(&self) -> Option<Uuid> {
+        match self {
+            Self::Made(command) => Some(command.transaction()),
+            Self::Written(unparsed) => match unparsed.issued() {
+                Issued::Recorded(ids) => ids.first().copied(),
+                Issued::Never => None,
+            },
+        }
+    }
 }

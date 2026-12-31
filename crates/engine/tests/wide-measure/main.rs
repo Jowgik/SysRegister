@@ -17,9 +17,10 @@ use common::{MeasureWorld, World, denied, found, lane, ok, run};
 use engine::command::Changing;
 use split::{acts_of, changes_of, sent, starts_of};
 use std::time::Instant;
+use support::failure::Failure;
 
 #[test]
-fn measure_wide_work_sent_as_acts() -> Result<(), String> {
+fn measure_wide_work_sent_as_acts() -> Result<(), Failure> {
     run(async {
         for width in widths()? {
             let world = World::new();
@@ -49,16 +50,16 @@ fn measure_wide_work_sent_as_acts() -> Result<(), String> {
 
             // The first act names a stranger beside one unit fewer than it held, so it stays within the fact ceiling.
             let built = Instant::now();
-            let first = sizes.first().copied().ok_or("no act")?;
+            let first = sizes.first().copied().ok_or_else(|| Failure::missing("a first act", &sizes))?;
             let mut strays = Vec::with_capacity(sizes.len());
-            for command in changes_of(&world, units.get(1..first).ok_or("no unit")?, &[first.checked_sub(1).ok_or("an act of no unit")?], "a third name")? {
+            for command in changes_of(&world, units.get(1..first).ok_or_else(|| Failure::missing("the units of the first act but its first", &(first, units.len())))?, &[first.checked_sub(1).ok_or_else(|| Failure::overflow("an act of no unit"))?], "a third name")? {
                 strays.push(command.changing(Changing::new(id::issue()).stating(world.fact("nobody")?)));
             }
-            strays.extend(changes_of(&world, units.get(first..).ok_or("no unit")?, sizes.get(1..).ok_or("no act")?, "a third name")?);
+            strays.extend(changes_of(&world, units.get(first..).ok_or_else(|| Failure::missing("the units after the first act", &(first, units.len())))?, sizes.get(1..).ok_or_else(|| Failure::missing("the acts after the first", &sizes))?, "a third name")?);
             let build_stray = built.elapsed();
             let clock = Instant::now();
             let mut outcomes = sent(&writer, strays).await?.into_iter();
-            denied(outcomes.next().ok_or("no outcome")?, Cause::Record(RecordRefusal::UnitUnknown), "the act naming a stranger")?;
+            denied(outcomes.next().ok_or_else(|| Failure::missing("the outcome of the first act", "the outcomes of the acts sent"))?, &Cause::Record(RecordRefusal::UnitUnknown), "the act naming a stranger")?;
             for got in outcomes {
                 ok(got, "an act beside the refused one")?;
             }
@@ -66,15 +67,15 @@ fn measure_wide_work_sent_as_acts() -> Result<(), String> {
 
             // N changes, each naming a unit nobody started, as acts: each act is refused at its first unit, so the time is what
             // the plan spends on the acts' own shape.
-            let strangers: Vec<base::id::Uuid> = (0..width).map(|_n| id::issue()).collect();
+            let strangers: Vec<id::Uuid> = (0..width).map(|_n| id::issue()).collect();
             let unknown = changes_of(&world, &strangers, &sizes, "nobody")?;
             let clock = Instant::now();
             for got in sent(&writer, unknown).await? {
-                denied(got, Cause::Record(RecordRefusal::UnitUnknown), "an act of strangers")?;
+                denied(got, &Cause::Record(RecordRefusal::UnitUnknown), "an act of strangers")?;
             }
             let apply_unknown = clock.elapsed();
 
-            println!(
+            support::say!(
                 "N={width:6} acts={:4} build_start={:8.3}s apply_start={:8.3}s | build_change={:8.3}s apply_change={:8.3}s | build_stray={:8.3}s apply_stray={:8.3}s | apply_unknown={:8.3}s",
                 sizes.len(),
                 build_start.as_secs_f64(),
@@ -91,32 +92,32 @@ fn measure_wide_work_sent_as_acts() -> Result<(), String> {
 }
 
 /// The widths to measure: the ones `WIDTHS` names, comma apart, or 1,000 doubling to 16,000 when it is not set.
-fn widths() -> Result<Vec<usize>, String> {
+fn widths() -> Result<Vec<usize>, Failure> {
     match std::env::var("WIDTHS") {
-        Ok(named) => named.split(',').map(|width| width.trim().parse::<usize>().map_err(|failure| format!("WIDTHS {named}: {failure}"))).collect(),
+        Ok(named) => named.split(',').map(|width| width.trim().parse::<usize>().map_err(|failed| Failure::from(failed).within(&("WIDTHS", width)))).collect(),
         Err(std::env::VarError::NotPresent) => Ok(vec![1_000, 2_000, 4_000, 8_000, 16_000]),
-        Err(failure) => Err(format!("WIDTHS: {failure}")),
+        Err(unread) => Err(Failure::variable("WIDTHS", unread)),
     }
 }
 
 #[test]
-fn measure_a_start_stating_an_attribute_its_kind_does_not_describe_is_refused_beside_the_start_of_the_described_ones() -> Result<(), String> {
+fn measure_a_start_stating_an_attribute_its_kind_does_not_describe_is_refused_beside_the_start_of_the_described_ones() -> Result<(), Failure> {
     // The strict side of the world's agent kind (JG1205), small: it measures nothing, it holds the setup of the measure to the rule.
     run(async {
         let lane = lane().await?;
         let wall = found(&lane, World::new(), &[Operation::Declare, Operation::Start]).await?;
         let (world, writer) = (wall.world, wall.writer);
-        let stranger = base::id::issue();
-        let declared = engine::declaration::fact::FactDeclaration::parse(&stranger.to_string(), &World::any_text()).map_err(common::shown)?;
+        let stranger = id::issue();
+        let declared = engine::declaration::fact::FactDeclaration::parse(&stranger.to_string(), &World::any_text())?;
         ok(writer.apply(world.bootstrap()?.declaring(engine::command::Declare::Fact(declared))).await, "declare")?;
         let (starts, _units) = starts_of(&world, &[2])?;
         for got in sent(&writer, starts).await? {
             ok(got, "the good case: a start act of the described attributes")?;
         }
-        let value = base::fact::FactValue::text(base::text::parse("a stranger").map_err(common::shown)?).map_err(common::shown)?;
-        let other = engine::command::Starting::of_version(&world.agent_kind()?).map_err(common::shown)?.stating(world.active()?).stating(engine::command::FactAsk::new(stranger, value, record::fact::Stance::Assert));
+        let value = base::fact::FactValue::text(base::text::parse("a stranger")?)?;
+        let other = engine::command::Starting::of_version(&world.agent_kind()?)?.stating(world.active()?).stating(engine::command::FactAsk::new(stranger, value, record::fact::Stance::Assert));
         let cause = Cause::Kind(engine::kind_rules::refusal::Rule::Unit(unit::refusal::Refusal::AttributeNotInKind));
         let outcome = writer.apply(world.command("a start stating the stranger", Vec::new())?.starting(other)).await;
-        denied(outcome, cause, "a start stating an attribute its kind does not describe")
+        denied(outcome, &cause, "a start stating an attribute its kind does not describe")
     })
 }

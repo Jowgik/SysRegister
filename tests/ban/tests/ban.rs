@@ -1,7 +1,7 @@
 //! Ban 17, no wrapper (docs/ban.md), as a workspace test. Two checks:
 //!
 //! 1. `ban_17_no_wrapper_stands_in_any_crate` runs the check over `crates/*/src` of this workspace. It is RED while a
-//!    wrapper stands: the report lists every site as file:line. It is not ignored; it goes green only when the wrappers
+//!    wrapper stands: the report lists every site as `file:line`. It is not ignored; it goes green only when the wrappers
 //!    are removed (docs/ban.md, ban 17).
 //! 2. `control_*` run the same check over the fixtures under `tests/ban/fixtures`: each planted wrapper must be caught at its
 //!    line, and each allowed shape must pass. A check that finds nothing in the crates is proven only by these.
@@ -26,14 +26,27 @@
 //! `control_every_planted_line_cite_is_caught_at_its_line` holds it to `tests/ban/fixtures/line-cites`, whose cites by topic
 //! beside the planted ones it must pass.
 //!
+//! Ban 20, no text failure (docs/founder-rulings.md, 2026-12-23): `ban_20_no_function_returns_a_text_failure_in_the_workspace` runs
+//! the check over every `.rs` file of every member crate, test code and macro bodies included, with no file and no function left out;
+//! `control_every_planted_text_failure_is_caught_at_its_line` holds it to `tests/ban/fixtures/loose`, whose allowed shapes beside the
+//! planted ones it must pass.
+//!
+//! Ban 21, no dropped failure (docs/founder-rulings.md, 2026-12-23): `ban_21_no_failure_is_dropped_in_the_workspace` refuses every
+//! `if let Ok(..)` with no `else` and every `while let Ok(..)` in every `.rs` file of every member crate, test code and macro bodies
+//! included; `control_every_planted_dropped_failure_is_caught_at_its_line` holds it to `tests/ban/fixtures/dropped`, whose allowed
+//! shapes beside the planted ones it must pass.
+//!
 //! No assert macro (clippy.toml): each check returns `Result<(), Failure>`, and the harness fails the test on `Err`.
 
 use std::path::{Path, PathBuf};
 
-use ban::{Failure, Shape, Site, aliases_in_dir, aliases_in_workspace, lists_in_atoms, lists_in_dir, lists_in_engine, sites_in_dir, sites_in_workspace};
+use support::failure::Failure;
+use ban::{Shape, Site, aliases_in_dir, aliases_in_workspace, lists_in_atoms, lists_in_dir, lists_in_engine, sites_in_dir, sites_in_workspace};
 use ban::{Code, codes_in_source, codes_in_workspace};
 use ban::{indirections_in_atoms, indirections_in_dir};
 use ban::{line_cites_in_dir, line_cites_in_workspace};
+use ban::dropped::{dropped_failures_in_dir, dropped_failures_in_workspace};
+use ban::loose::{text_failures_in_dir, text_failures_in_workspace};
 
 #[test]
 fn ban_19_no_stored_list_or_finder_in_the_atoms() -> Result<(), Failure> {
@@ -42,12 +55,7 @@ fn ban_19_no_stored_list_or_finder_in_the_atoms() -> Result<(), Failure> {
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "ban 19 (docs/ban.md): {} stored list(s) or finder(s) stand in the engine crates' src:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("ban 19 (docs/ban.md): stored lists and finders in the engine crates' src", &sites))
 }
 
 #[test]
@@ -56,12 +64,7 @@ fn zero_cost_abstractions_no_dyn_box_rc_arc_or_leak_in_the_atoms() -> Result<(),
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "zero-cost abstractions (docs/design/rust-properties.md): {} indirection(s) stand in the atom crates' src:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("zero-cost abstractions (docs/design/rust-properties.md): indirections in the atom crates' src", &sites))
 }
 
 #[test]
@@ -83,18 +86,12 @@ fn control_every_planted_indirection_is_caught_at_its_line() -> Result<(), Failu
     if found == want {
         return Ok(());
     }
-    let shown: Vec<String> = found.iter().map(Site::to_string).collect();
-    let wanted: Vec<String> = want.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "the planted indirections were not caught exactly (comments and near names beside them must pass).\nwanted:\n{}\nfound:\n{}\n",
-        wanted.join("\n"),
-        shown.join("\n")
-    )))
+    Err(Failure::unequal("the planted indirections, caught exactly (comments and near names beside them must pass)", &want, &found))
 }
 
 /// The files that read a stored row back and find a row's key: no cell and no key is found by a search there (the class of
 /// `Cell::named` and `Covered::key`, founder-rulings.md#no-sql-and-strict-code).
-const ROW_READERS: [&str; 137] = [
+const ROW_READERS: [&str; 136] = [
     "crates/engine/src/sealing/atoms.rs",
     "crates/engine/src/sealing/audit.rs",
     "crates/engine/src/sealing/audit/declaring.rs",
@@ -195,7 +192,6 @@ const ROW_READERS: [&str; 137] = [
     "crates/store/src/stored/reads.rs",
     "crates/store/src/stored/row.rs",
     "crates/store/src/stored/row_column.rs",
-    "crates/store/src/stored/row_order.rs",
     "crates/store/src/stored/row_reading.rs",
     "crates/store/src/stored/sealing.rs",
     "crates/store/src/stored/shared.rs",
@@ -238,14 +234,13 @@ const ROW_READERS: [&str; 137] = [
 fn no_finder_reads_a_stored_row_or_its_key() -> Result<(), Failure> {
     let mut sites = Vec::new();
     for file in ROW_READERS {
-        let source = std::fs::read_to_string(root().join(file)).map_err(|why| Failure::new(format!("{file}: not read: {why}")))?;
+        let source = std::fs::read_to_string(root().join(file)).map_err(|why| Failure::file(Path::new(file), why))?;
         sites.extend(ban::lists_in_source(file, &source)?.into_iter().filter(|site| site.shape == Shape::Finder));
     }
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!("a stored row's cell or key is found by a search:\n{}\n", lines.join("\n"))))
+    Err(Failure::standing("searches that find a stored row's cell or key", &sites))
 }
 
 #[test]
@@ -266,13 +261,7 @@ fn control_every_planted_list_and_finder_is_caught_at_its_line() -> Result<(), F
     if found == want {
         return Ok(());
     }
-    let shown: Vec<String> = found.iter().map(Site::to_string).collect();
-    let wanted: Vec<String> = want.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "the planted lists and finders were not caught exactly (the allowed shapes beside them must pass).\nwanted:\n{}\nfound:\n{}\n",
-        wanted.join("\n"),
-        shown.join("\n")
-    )))
+    Err(Failure::unequal("the planted lists and finders, caught exactly (the allowed shapes beside them must pass)", &want, &found))
 }
 
 fn root() -> PathBuf {
@@ -289,12 +278,7 @@ fn ban_17_no_wrapper_stands_in_any_crate() -> Result<(), Failure> {
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "ban 17 (docs/ban.md): {} wrapper(s) stand in crates/*/src; each is a type that wraps a single value:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("ban 17 (docs/ban.md): wrappers in crates/*/src, each a type that wraps a single value", &sites))
 }
 
 fn planted(file: &str, line: usize, name: &str, shape: Shape) -> Site {
@@ -320,13 +304,7 @@ fn control_every_planted_wrapper_is_caught_at_its_line() -> Result<(), Failure> 
     if found == want {
         return Ok(());
     }
-    let shown: Vec<String> = found.iter().map(Site::to_string).collect();
-    let wanted: Vec<String> = want.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "the planted wrappers were not caught exactly.\nwanted:\n{}\nfound:\n{}\n",
-        wanted.join("\n"),
-        shown.join("\n")
-    )))
+    Err(Failure::unequal("the planted wrappers, caught exactly", &want, &found))
 }
 
 #[test]
@@ -336,8 +314,7 @@ fn control_every_allowed_shape_passes() -> Result<(), Failure> {
     if found.is_empty() {
         return Ok(());
     }
-    let shown: Vec<String> = found.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!("allowed shapes were caught as wrappers:\n{}\n", shown.join("\n"))))
+    Err(Failure::standing("allowed shapes caught as wrappers", &found))
 }
 
 #[test]
@@ -346,12 +323,68 @@ fn ban_18_no_type_alias_stands_in_the_workspace() -> Result<(), Failure> {
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "ban 18 (docs/ban.md): {} type alias(es) stand in crates/ or tests/; each gives a type a second name:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("ban 18 (docs/ban.md): type aliases in crates/ or tests/, each a second name of a type", &sites))
+}
+
+#[test]
+fn ban_20_no_function_returns_a_text_failure_in_the_workspace() -> Result<(), Failure> {
+    let sites = text_failures_in_workspace(&root())?;
+    if sites.is_empty() {
+        return Ok(());
+    }
+    Err(Failure::standing("ban 20 (docs/founder-rulings.md, 2026-12-23): functions of the workspace whose failure no type names", &sites))
+}
+
+#[test]
+fn control_every_planted_text_failure_is_caught_at_its_line() -> Result<(), Failure> {
+    let found = text_failures_in_dir(&fixtures().join("loose"), &fixtures())?;
+    let file = "loose/planted.rs";
+    let want = vec![
+        planted(file, 2, "plain", Shape::TextFailure),
+        planted(file, 3, "of_a_value", Shape::TextFailure),
+        planted(file, 4, "by_its_core_path", Shape::TextFailure),
+        planted(file, 5, "awaited", Shape::TextFailure),
+        planted(file, 6, "a_future", Shape::TextFailure),
+        planted(file, 9, "method", Shape::TextFailure),
+        planted(file, 12, "required", Shape::TextFailure),
+        planted(file, 16, "in_test_code", Shape::TextFailure),
+        planted(file, 20, "name", Shape::TextFailure),
+        planted(file, 21, "within_a_macro_call", Shape::TextFailure),
+    ];
+    if found == want {
+        return Ok(());
+    }
+    Err(Failure::unequal("the planted text failures, caught exactly (a typed failure and a text that is no failure must pass)", &want, &found))
+}
+
+#[test]
+fn ban_21_no_failure_is_dropped_in_the_workspace() -> Result<(), Failure> {
+    let sites = dropped_failures_in_workspace(&root())?;
+    if sites.is_empty() {
+        return Ok(());
+    }
+    Err(Failure::standing("ban 21 (docs/founder-rulings.md, 2026-12-23): sites of the workspace that take an Ok and drop the Err unseen", &sites))
+}
+
+#[test]
+fn control_every_planted_dropped_failure_is_caught_at_its_line() -> Result<(), Failure> {
+    let found = dropped_failures_in_dir(&fixtures().join("dropped"), &fixtures())?;
+    let file = "dropped/planted.rs";
+    let want = vec![
+        planted(file, 3, "if let Ok", Shape::DroppedFailure),
+        planted(file, 4, "if let Ok", Shape::DroppedFailure),
+        planted(file, 5, "if let Ok", Shape::DroppedFailure),
+        planted(file, 6, "if let Ok", Shape::DroppedFailure),
+        planted(file, 7, "while let Ok", Shape::DroppedFailure),
+        planted(file, 8, "if let Ok", Shape::DroppedFailure),
+        planted(file, 9, "if let Ok", Shape::DroppedFailure),
+        planted(file, 10, "while let Ok", Shape::DroppedFailure),
+        planted(file, 13, "if let Ok", Shape::DroppedFailure),
+    ];
+    if found == want {
+        return Ok(());
+    }
+    Err(Failure::unequal("the planted dropped failures, caught exactly (a condition with an else, a let else and a match must pass)", &want, &found))
 }
 
 #[test]
@@ -360,11 +393,7 @@ fn a_refusal_code_is_given_once_in_the_workspace() -> Result<(), Failure> {
     if repeated.is_empty() {
         return Ok(());
     }
-    Err(Failure::new(format!(
-        "a code is given once and never reused (crates/base/src/lib.rs): {} code(s) name more than one refusal:\n{}\n",
-        repeated.len(),
-        repeated.join("\n")
-    )))
+    Err(Failure::standing("codes that name more than one refusal (a code is given once and never reused, crates/base/src/lib.rs)", &repeated))
 }
 
 /// Each code that more than one refusal carries, with the table and variant of each, in code order.
@@ -399,18 +428,14 @@ fn push_repeated(group: &[&Code], repeated: &mut Vec<String>) {
 #[test]
 fn control_a_planted_repeated_code_is_caught() -> Result<(), Failure> {
     let path = fixtures().join("codes").join("planted.rs");
-    let source = std::fs::read_to_string(&path).map_err(|why| Failure::new(format!("{}: not read: {why}", path.display())))?;
+    let source = std::fs::read_to_string(&path).map_err(|why| Failure::file(&path, why))?;
     let found = codes_in_source("codes/planted.rs", &source)?;
     let want = vec![String::from("JG1 is given 2 times: Planted::First (JG1), Planted::Second (JG1)")];
     let repeated = repeated_in(&found);
     if repeated == want {
         return Ok(());
     }
-    Err(Failure::new(format!(
-        "the planted repeated code was not caught exactly (a code given once beside it must pass).\nwanted:\n{}\nfound:\n{}\n",
-        want.join("\n"),
-        repeated.join("\n")
-    )))
+    Err(Failure::unequal("the planted repeated code, caught exactly (a code given once beside it must pass)", &want, &repeated))
 }
 
 #[test]
@@ -429,13 +454,7 @@ fn control_every_planted_alias_is_caught_at_its_line() -> Result<(), Failure> {
     if found == want {
         return Ok(());
     }
-    let shown: Vec<String> = found.iter().map(Site::to_string).collect();
-    let wanted: Vec<String> = want.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "the planted aliases were not caught exactly (an associated type is no alias).\nwanted:\n{}\nfound:\n{}\n",
-        wanted.join("\n"),
-        shown.join("\n")
-    )))
+    Err(Failure::unequal("the planted aliases, caught exactly (an associated type is no alias)", &want, &found))
 }
 
 #[test]
@@ -444,12 +463,7 @@ fn no_line_cite_of_the_rulings_stands_in_the_workspace() -> Result<(), Failure> 
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "cite by topic (docs/founder-rulings.md): {} cite(s) by line number stand; each names the `## topic` that holds the ruling:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("cites by line number (docs/founder-rulings.md: cite by topic, each naming the `## topic` that holds the ruling)", &sites))
 }
 
 #[test]
@@ -458,12 +472,42 @@ fn no_accept_stands_outside_the_one_listen_owner() -> Result<(), Failure> {
     if sites.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = sites.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "the one listen owner (docs/defects.md row 58): {} accept(s) stand outside crates/serve/src/listen.rs:\n{}\n",
-        sites.len(),
-        lines.join("\n")
-    )))
+    Err(Failure::standing("accepts outside the one listen owner, crates/serve/src/listen.rs (docs/defects.md row 58)", &sites))
+}
+
+#[test]
+fn no_runtime_is_made_outside_its_one_owner() -> Result<(), Failure> {
+    let sites = ban::runtimes_in_workspace(&root())?;
+    if sites.is_empty() {
+        return Ok(());
+    }
+    Err(Failure::standing("tokio runtimes made outside their one owner, crates/serve/src/runtime.rs (run_to_end, run_to_end_on)", &sites))
+}
+
+#[test]
+fn control_every_planted_runtime_is_caught_at_its_line() -> Result<(), Failure> {
+    let dir = fixtures().join("runtimes");
+    let found = ban::runtimes_in_dir(&dir, &fixtures(), &dir.join("owner.rs"))?;
+    let file = "runtimes/planted.rs";
+    let want = vec![
+        planted(file, 3, "Builder::new_multi_thread", Shape::RuntimeMade),
+        planted(file, 6, "Builder::new_current_thread", Shape::RuntimeMade),
+        planted(file, 9, "Runtime::new", Shape::RuntimeMade),
+        planted(file, 11, "tokio::main", Shape::RuntimeMade),
+    ];
+    if found == want {
+        return Ok(());
+    }
+    Err(Failure::unequal("the planted runtimes, caught exactly (the owner, a handle of a running runtime and test code must pass)", &want, &found))
+}
+
+#[test]
+fn no_derive_names_copy_in_the_workspace() -> Result<(), Failure> {
+    let sites = ban::copies_in_workspace(&root())?;
+    if sites.is_empty() {
+        return Ok(());
+    }
+    Err(Failure::standing("derives that name Copy under crates/, tests/ or tools/ (docs/founder-rulings.md, 2026-12-23)", &sites))
 }
 
 #[test]
@@ -480,11 +524,5 @@ fn control_every_planted_line_cite_is_caught_at_its_line() -> Result<(), Failure
     if found == want {
         return Ok(());
     }
-    let shown: Vec<String> = found.iter().map(Site::to_string).collect();
-    let wanted: Vec<String> = want.iter().map(Site::to_string).collect();
-    Err(Failure::new(format!(
-        "the planted line cites were not caught exactly (a cite by topic and a colon before a word must pass).\nwanted:\n{}\nfound:\n{}\n",
-        wanted.join("\n"),
-        shown.join("\n")
-    )))
+    Err(Failure::unequal("the planted line cites, caught exactly (a cite by topic and a colon before a word must pass)", &want, &found))
 }

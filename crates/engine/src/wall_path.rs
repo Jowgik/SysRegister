@@ -140,8 +140,8 @@ impl<M> Stored for PathRow<M> {
                 .from(PathColumn::Table, (PathColumn::Wall, PathColumn::Tx))
                 .to(TransactionColumn::Table, (TransactionColumn::Wall, TransactionColumn::Id)),
         );
-        let _from_leaves = table.check((PathConstraint::LevelFromLeaves, Expr::col(PathColumn::Level).gte(0)));
-        table.to_owned()
+        let _from_leaves = table.check((PathConstraint::LevelFromLeaves, Expr::col(PathColumn::Level).gte(0_i32)));
+        table
     }
 
     fn columns() -> Vec<PathColumn> {

@@ -19,12 +19,12 @@ impl Part for Ask {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
-        let case = AskCase::from_number(take.number()?)?;
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
+        let case = AskCase::taken::<T>(take.number()?)?;
         let attribute = take.id()?;
         Ok(match case {
             AskCase::Fact => Self::Fact { attribute, value: FactValue::take(take)? },
-            AskCase::Approval => Self::Approval { attribute, decision: Decision::from_number(take.number()?)? },
+            AskCase::Approval => Self::Approval { attribute, decision: Decision::taken::<T>(take.number()?)? },
         })
     }
 }

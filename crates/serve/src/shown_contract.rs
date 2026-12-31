@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 pub(crate) fn contract() -> Value {
     json!({
         "version": contract::CONTRACT_VERSION,
+        "deprecated": route::door::deprecated(),
         "routes": route::Route::shown_all(),
         "proof": wire::ProofBody::schema(),
     })

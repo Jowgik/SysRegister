@@ -28,16 +28,16 @@ impl Stored {
     /// it names a table twice.
     pub fn parse(wall: Uuid, sequence: i64, previous: Previous, wall_root: [u8; 32], entries: Vec<(Table, Entry)>, head: [u8; 32]) -> Result<Self, Refusal> {
         let sequence = sequence::parse(sequence)?;
-        let mut held = BTreeMap::new();
+        let mut by_table = BTreeMap::new();
         for (table, entry) in entries {
-            if held.insert(table, entry).is_some() {
+            if by_table.insert(table, entry).is_some() {
                 return Err(Refusal::TableRepeated);
             }
         }
-        if held.is_empty() {
+        if by_table.is_empty() {
             return Err(Refusal::BlockWithoutEntries);
         }
-        Ok(Self { wall, sequence, previous, wall_root, entries: held, head })
+        Ok(Self { wall, sequence, previous, wall_root, entries: by_table, head })
     }
 
     /// The wall.

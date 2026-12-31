@@ -27,6 +27,8 @@ pub enum Refusal {
     RefusedActReaches,
     /// A stored operation number names no operation.
     OperationUnknown,
+    /// An operation number a caller sent names no operation.
+    SentOperationUnknown,
     /// A stored level number names no level.
     LevelUnknown,
     /// An applied act has no grant decision: no act is exempt from the grant for its operation.
@@ -51,18 +53,19 @@ pub enum Refusal {
 // (docs/design.md, section 4.2), and are retired.
 base::coded! {
     Refusal passes [Unit = 1, Node = 2, Transaction = 3, Trigger = 4, Record = 5]
-    ActionLeafMismatch = "JG1102",
-    RefusedActReaches = "JG1103",
-    OperationUnknown = "JG1114",
-    LevelUnknown = "JG1115",
-    AppliedWithoutGrant = "JG1116",
-    FactAttributeRepeated = "JG1110",
-    VersionOfAnotherWall = "JG1111",
-    VersionOfAnotherTransaction = "JG1112",
+    ActionLeafMismatch = base::Code::ActionLeafMismatch,
+    RefusedActReaches = base::Code::RefusedActReaches,
+    OperationUnknown = base::Code::OperationUnknown,
+    SentOperationUnknown = base::Code::SentOperationUnknown,
+    LevelUnknown = base::Code::LevelUnknown,
+    AppliedWithoutGrant = base::Code::AppliedWithoutGrant,
+    FactAttributeRepeated = base::Code::ActionFactAttributeRepeated,
+    VersionOfAnotherWall = base::Code::ActionVersionOfAnotherWall,
+    VersionOfAnotherTransaction = base::Code::VersionOfAnotherTransaction,
     // JG1113, the act's transaction naming another trigger, is retired: the transaction unit's TriggerDisagrees is that refusal.
-    CalledTwoWays = "JG1118",
-    CalledOperationsMalformed = "JG1119",
-    UsedMalformed = "JG1120",
+    CalledTwoWays = base::Code::CalledTwoWays,
+    CalledOperationsMalformed = base::Code::CalledOperationsMalformed,
+    UsedMalformed = base::Code::UsedMalformed,
 }
 
 impl Refusal {
@@ -70,10 +73,15 @@ impl Refusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Node(_) | Self::Transaction(_) | Self::Trigger(_) | Self::Record(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Node(passed) => passed.words(),
+            Self::Transaction(passed) => passed.words(),
+            Self::Trigger(passed) => passed.words(),
+            Self::Record(passed) => passed.words(),
             Self::ActionLeafMismatch => Said::Own(Words::new("A stored action does not match its fields and facts.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::RefusedActReaches => Said::Own(Words::new("A refused act carries value or reaches a unit; a refused act changes nothing.", "Send a valid act; a refused act moves nothing.")),
             Self::OperationUnknown => Said::Own(Words::new("A stored operation number names no operation.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::SentOperationUnknown => Said::Own(Words::new("An operation number sent names no operation.", "Send the number of an operation, 1 (start) to 14 (erase).")),
             Self::LevelUnknown => Said::Own(Words::new("A stored level number names no level.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::AppliedWithoutGrant => Said::Own(Words::new("An applied act has no grant decision.", "Report the organization and its act to the operator; every act needs the grant for its operation.")),
             Self::FactAttributeRepeated => Said::Own(Words::new("An action states two facts of one attribute.", "State one value per attribute in an action.")),

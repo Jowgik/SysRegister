@@ -19,7 +19,7 @@ pub struct Path {
 
 impl Path {
     /// A path of a transaction: numbered by `lines`, never by a caller.
-    const fn numbered(line: i64, each: Move) -> Self {
+    const fn numbered(line: i64, each: &Move) -> Self {
         Self { line, measure: each.measure, amount: each.amount, from: each.from, to: each.to }
     }
 
@@ -35,7 +35,7 @@ impl Path {
         let mut paths = Vec::with_capacity(moves.len());
         let mut line = line::FIRST;
         for each in moves {
-            paths.push(Self::numbered(line, each));
+            paths.push(Self::numbered(line, &each));
             line = line::next(line)?;
         }
         Ok(paths)

@@ -1,15 +1,16 @@
 //! Everything the writer's memory holds of its wall.
 
+use super::census::Census;
 use super::node_rows::NodeRows;
+use super::refusals::Refusals;
 use super::staged::Staging;
 use crate::acts::Used;
-use crate::cause::Cause;
 use crate::declaration::fact::FactDeclarationRow;
 use crate::declared::Declared;
 use crate::kind_rules::act_plan::{Declarer, Marked};
+use unit::unique::UniqueKey;
 use crate::kind_rules::kinds::WallKinds;
 use crate::refusal::Refusal;
-use action::operation::Called;
 use base::id::Uuid;
 use base::mark::Read;
 use node::member::Member;
@@ -29,7 +30,11 @@ use trigger::key::{KeyEndRow, KeyRow};
 /// The wall's memberships and grant nodes, as the writer holds them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Memory {
+    pub(super) wall: Uuid,
     pub(super) roster: Roster,
+    /// How many members each node holds, and how many nodes each member is in, by kind and state (ADR 0020, decision 5): `roster` read
+    /// with `starts`, `node_headers`, `facts`, `node_rows` and `kinds`, kept with them by `absorb`, `count_act` and `keep_kinds`.
+    pub(super) census: Census,
     pub(super) grants: BTreeMap<Uuid, crate::grant::Row<Read>>,
     pub(super) wall_root: WallRoot,
     pub(super) starts: BTreeMap<Uuid, Start<Read>>,
@@ -42,13 +47,13 @@ pub struct Memory {
     pub(super) kind_units: BTreeMap<String, BTreeSet<Uuid>>,
     /// The nodes of each kind, by the kind's name: `node_headers` read by the kind each pins, kept with it by `keep_header`.
     pub(super) kind_nodes: BTreeMap<String, BTreeSet<Uuid>>,
-    /// The units of each unique mark by the value they state: for each declaration a unit of the wall is under, each attribute it marks
-    /// unique (docs/design.md 4.3: the writer's check in memory, "with no claim table and no store index"). It is `starts`, `facts` and
-    /// `kinds` read the other way, kept with them by `keep_start`, `keep_fact` and `keep_kinds`. A declaration that marks nothing is
-    /// held with no attribute.
-    pub(super) unique: BTreeMap<Declarer, BTreeMap<Uuid, Marked>>,
+    /// The units of each unique key by the tuple they state: for each declaration a unit of the wall is under, each ordered key it
+    /// declares (docs/design.md 4.3: the writer's check in memory, "with no claim table and no store index"). It is `starts`, `facts`
+    /// and `kinds` read the other way, kept with them by `keep_start`, `keep_fact` and `keep_kinds`. A declaration that marks nothing
+    /// is held with no key.
+    pub(super) unique: BTreeMap<Declarer, BTreeMap<UniqueKey, Marked>>,
     pub(super) holdings: BTreeMap<(Uuid, Uuid), Holding>,
-    pub(super) refusals: BTreeMap<Uuid, BTreeMap<(Called<Cause>, Cause), Uuid>>,
+    pub(super) refusals: Refusals,
     pub(super) used: Used,
     pub(super) staged: Staging,
     pub(super) key_rows: Vec<KeyRow<Read>>,
@@ -75,7 +80,9 @@ impl Memory {
     /// The abstract unit's refusal from the hash of an empty tree.
     pub fn empty(wall: Uuid) -> Result<Self, Refusal> {
         Ok(Self {
+            wall,
             roster: Roster::empty(wall),
+            census: Census::none(),
             grants: BTreeMap::new(),
             wall_root: WallRoot::new()?,
             starts: BTreeMap::new(),
@@ -86,7 +93,7 @@ impl Memory {
             kind_nodes: BTreeMap::new(),
             unique: BTreeMap::new(),
             holdings: BTreeMap::new(),
-            refusals: BTreeMap::new(),
+            refusals: Refusals::none(),
             used: Used::none(),
             staged: Staging::Nothing,
             key_rows: Vec::new(),
@@ -104,10 +111,24 @@ impl Memory {
         })
     }
 
+    /// The wall this memory holds.
+    #[must_use]
+    pub const fn wall(&self) -> Uuid {
+        self.wall
+    }
+
     /// The kinds in force in the wall, held in memory and read by every act's judge.
     #[must_use]
     pub const fn kinds(&self) -> &WallKinds {
         &self.kinds
+    }
+
+    /// The agent of the act of the transaction `tx`, read through its trigger.
+    ///
+    /// # Errors
+    /// `StoredTriggerGone` for a transaction whose trigger memory does not hold.
+    pub(crate) fn acted_by(&self, tx: Uuid) -> Result<Uuid, Refusal> {
+        self.agents.get(&tx).copied().ok_or(Refusal::StoredTriggerGone)
     }
 
     /// The trigger ids and custom keys the wall used.

@@ -43,13 +43,14 @@ export interface StartedUnits {
   readonly transaction: Id;
   readonly time: bigint;
   readonly units: readonly Id[];
+  /** True when this is the first answer to the act's ask, false for a replay; null from a front of an older contract, which names no marker. */
+  readonly first: boolean | null;
 }
 
 /** What the builders ask of the developer's client. */
 export interface ActHost {
   definitions(): Defined | null;
   write(written: WrittenBody, why: Why): Promise<Applied>;
-  startedIn(kind: string, transaction: Id): Promise<readonly Id[]>;
   sendMoves(reason: string, moves: readonly Move[], why: Why): Promise<Applied>;
 }
 
@@ -62,7 +63,7 @@ export class StartAct {
     return new StartAct(this.host, [...this.parts, { kind, facts }]);
   }
 
-  /** Sends the act; its units are read back from the kinds' units by the transaction that made them, in the order the parts asked. */
+  /** Sends the act; its started unit ids come from the act's answer, in the order the parts asked, with no unit list read. */
   async send(reason?: string, idempotencyKey?: string): Promise<StartedUnits> {
     if (this.parts.length === 0) {
       throw new ActEmpty("starts");
@@ -75,28 +76,11 @@ export class StartAct {
       changes: [],
     };
     const applied = await this.host.write({ text: namedBodyText(body), operation: Operation.Start }, whyOf(said, idempotencyKey));
-    const found = new Map<string, readonly Id[]>();
-    const taken = new Map<string, number>();
-    const units: Id[] = [];
-    for (const part of this.parts) {
-      let held = found.get(part.kind);
-      if (held === undefined) {
-        held = await this.host.startedIn(part.kind, applied.transaction);
-        found.set(part.kind, held);
-        taken.set(part.kind, 0);
-      }
-      const asked = this.parts.filter((each) => each.kind === part.kind).length;
-      if (held.length !== asked) {
-        throw new StartedUnitsMissing(part.kind, applied.transaction, asked, held.length);
-      }
-      const at = taken.get(part.kind);
-      if (at === undefined || held[at] === undefined) {
-        throw new StartedUnitsMissing(part.kind, applied.transaction, asked, held.length);
-      }
-      units.push(held[at]);
-      taken.set(part.kind, at + 1);
+    if (applied.started.length !== this.parts.length) {
+      const kind = [...new Set(this.parts.map((each) => each.kind))].join(", ");
+      throw new StartedUnitsMissing(kind, applied.transaction, this.parts.length, applied.started.length);
     }
-    return { transaction: applied.transaction, time: applied.time, units };
+    return { transaction: applied.transaction, time: applied.time, units: applied.started, first: applied.first };
   }
 }
 

@@ -13,7 +13,7 @@ impl TokenKey {
     /// `IssuerNotTrusted` when no issuer of the key has the token's `iss`.
     pub fn trusted(&self, token: IdToken) -> Result<Trusted<'_>, Refusal> {
         for issuer in &self.issuers {
-            if issuer.issuer == token.claims.iss {
+            if issuer.name ==token.claims.iss {
                 return Ok(Trusted { token, issuer });
             }
         }

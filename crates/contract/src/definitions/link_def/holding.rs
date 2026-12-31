@@ -37,8 +37,8 @@ pub(crate) fn held(kinds: &[KindFile], text: &str) -> Result<(), Refused> {
             let Some(membership) = node.and_then(|node| node.membership.as_ref()) else {
                 return Err(refused(Fault::LinkNodeKindUnknown, "through"));
             };
-            let names = membership.member_kinds();
-            if !(names.contains(&kind.name) && names.contains(&link.kind)) {
+            let members = membership.member_kinds();
+            if !(members.contains(&kind.name) && members.contains(&link.kind)) {
                 return Err(refused(Fault::LinkNodeKindMembers, "through"));
             }
             if !membership.node_states().contains(&link.state) {

@@ -3,6 +3,7 @@
 use crate::keys::identity::ValueId;
 use crate::keys::wrap_key::WrapKey;
 use crate::keys::wrap_key::hmac_key::hmac_key;
+use base::hashed::feed;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -16,8 +17,7 @@ impl WrapKey {
     fn derive(&self, label: &str, value: &ValueId) -> Zeroizing<[u8; 32]> {
         let mut out = [0_u8; 32];
         let mut mac = Hmac::<Sha256>::new(&hmac_key(&self.secret));
-        mac.update(label.as_bytes());
-        mac.update(&value.encode());
+        feed(&mut mac, &[label.as_bytes(), &value.encode()]);
         let finished = mac.finalize().into_bytes();
         for (slot, byte) in out.iter_mut().zip(finished.iter()) {
             *slot = *byte;
@@ -44,9 +44,7 @@ impl WrapKey {
             0 => self.nonce("jowgik.personal.value-nonce.1", value),
             later => {
                 let mut mac = Hmac::<Sha256>::new(&hmac_key(&self.secret));
-                mac.update(b"jowgik.personal.copy-nonce.1");
-                mac.update(&value.encode());
-                mac.update(&later.to_be_bytes());
+                feed(&mut mac, &[b"jowgik.personal.copy-nonce.1", &value.encode(), &later.to_be_bytes()]);
                 let finished = mac.finalize().into_bytes();
                 let mut nonce = [0_u8; NONCE];
                 for (slot, byte) in nonce.iter_mut().zip(finished.iter()) {

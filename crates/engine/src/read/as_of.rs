@@ -65,7 +65,7 @@ impl Read<record::state::VersionRow<base::mark::Read>> {
     /// # Errors
     /// The abstract unit's `TimeBeforeEpoch` when `instant` is before 1970.
     pub fn as_of(self, instant: i64) -> Result<Self, Refusal> {
-        self.at_most(store::record::state::VersionColumn::Time, instant)
+        self.at_most(VersionColumn::Time, instant)
     }
 }
 
@@ -85,21 +85,19 @@ mod tests {
     use base::mark::Read as ReadMark;
     use record::state::VersionRow;
     use sea_query::PostgresQueryBuilder;
+    use support::failure::Failure;
 
     #[test]
-    fn correct_the_as_of_filter_holds_a_version_at_or_before_the_instant_and_a_plain_read_holds_none() -> Result<(), String> {
-        let plain = Read::<VersionRow<ReadMark>>::of().map_err(|refusal| format!("a read refused: {refusal:?}"))?;
+    fn correct_the_as_of_filter_holds_a_version_at_or_before_the_instant_and_a_plain_read_holds_none() -> Result<(), Failure> {
+        let plain = Read::<VersionRow<ReadMark>>::of()?;
         let (unbounded, _values) = plain.rows().build(PostgresQueryBuilder);
         if unbounded.contains("<=") {
-            return Err(format!("a read with no as-of holds a time bound: {unbounded}"));
+            return Err(Failure::unequal("a read with no as-of", &"no time bound", &unbounded));
         }
-        let bounded = Read::<VersionRow<ReadMark>>::of()
-            .map_err(|refusal| format!("a read refused: {refusal:?}"))?
-            .as_of(200)
-            .map_err(|refusal| format!("an as-of refused: {refusal:?}"))?;
+        let bounded = Read::<VersionRow<ReadMark>>::of()?.as_of(200)?;
         let (sql, _values) = bounded.rows().build(PostgresQueryBuilder);
         if !sql.contains("\"at\" <= $1") {
-            return Err(format!("the as-of select holds no time bound at or before the instant: {sql}"));
+            return Err(Failure::missing("time bound at or before the instant", &sql));
         }
         Ok(())
     }

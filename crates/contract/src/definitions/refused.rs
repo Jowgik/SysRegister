@@ -1,6 +1,7 @@
 //! Is a refusal of the definitions.
 
 use crate::definitions::Fault;
+use engine::words::Said;
 
 /// A refusal of the definitions: the fault, the line of the text it is on (1 when the text has no line for it) and the field it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,18 @@ impl Refused {
     #[must_use]
     pub const fn code(&self) -> &'static str {
         self.fault.code()
+    }
+
+    /// The fault's class: a refusal of the definitions is answered under its fault's.
+    #[must_use]
+    pub const fn class(&self) -> base::RefusalClass {
+        self.fault.class()
+    }
+
+    /// The fault's words: a refusal of the definitions says what its fault says.
+    #[must_use]
+    pub const fn words(&self) -> Said {
+        self.fault.words()
     }
 
     /// The fault's number.

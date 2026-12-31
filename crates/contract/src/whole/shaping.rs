@@ -7,7 +7,7 @@ use crate::wire::base64;
 use base::mark::Read as Marked;
 use engine::command::Argument;
 use engine::read::{Call, Changed, Sealing};
-use node::change::{Change, Step};
+use node::change::Change;
 use record::fact::FactRow;
 use record::value::HoldingRow;
 
@@ -50,11 +50,7 @@ impl JoinedAnswer {
     /// The membership row `change`.
     #[must_use]
     pub fn of(change: &Change<Marked>) -> Self {
-        let joined = match change.step() {
-            Step::Join => true,
-            Step::Leave => false,
-        };
-        Self { node: change.node().to_string(), member: change.member().id().to_string(), joined, count_after: change.count_after() }
+        Self { node: change.node().to_string(), member: change.member().id().to_string(), joined: change.step().joins(), count_after: change.count_after() }
     }
 }
 

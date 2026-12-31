@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u16::wrapping_rem
+pub fn f(x: u16, y: u16) {
+    let _value = x.wrapping_rem(y);
+}

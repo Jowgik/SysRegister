@@ -17,7 +17,7 @@ impl Part for Proof {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (index, size) = (take.count()?, take.number()?);
         let mut path = Vec::new();
         for _sibling in 0..take.count()? {

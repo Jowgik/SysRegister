@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: isize::saturating_mul
+pub fn f(x: isize, y: isize) {
+    let _value = x.saturating_mul(y);
+}

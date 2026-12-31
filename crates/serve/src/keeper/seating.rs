@@ -20,7 +20,7 @@ impl Front {
     }
 
     /// The keeper's seat on the wall `opened`, when it founded the wall.
-    pub(super) async fn seat(&self, opened: &Opened, keeper: &Keeper) -> Result<Option<Seat>, Refusal> {
+    pub(crate) async fn seat(&self, opened: &Opened, keeper: &Keeper) -> Result<Option<Seat>, Refusal> {
         let row = self.keeper_row(opened, keeper).await?;
         Ok(row.map(|row| Seat { wall: opened.writer.wall(), ids: KeyIds::new(row.public().origin(), row.public().id(), row.public().agent()) }))
     }

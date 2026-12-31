@@ -1,18 +1,25 @@
-//! What a request is replied with: a status over its JSON.
+//! What a request is replied with: how it was answered over its JSON.
 
-use hyper::StatusCode;
+use contract::refusal::Answered;
 use serde_json::Value;
+use std::fmt;
 
-/// A reply: its status and its JSON.
-#[derive(Debug)]
+/// A reply: how the request was answered, which gives its status, and its JSON. The JSON is in no `Debug`: the reply that makes a key
+/// holds its secret, once.
 pub struct Reply {
-    pub(crate) status: StatusCode,
+    pub(crate) answered: Answered,
     pub(crate) body: Value,
 }
 
+impl fmt::Debug for Reply {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Reply").field("answered", &self.answered).field("body", &"redacted").finish()
+    }
+}
+
 impl Reply {
-    /// A reply of 200 with `body`.
+    /// A reply of what was asked for, `body`.
     pub(crate) const fn ok(body: Value) -> Self {
-        Self { status: StatusCode::OK, body }
+        Self { answered: Answered::Whole, body }
     }
 }

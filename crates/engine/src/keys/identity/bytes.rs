@@ -27,7 +27,8 @@ impl ValueId {
             return Err(Refusal::ValueSealFailed);
         }
         let id = |at: usize| -> Result<Uuid, Refusal> {
-            let slice = bytes.get(at..at.saturating_add(16)).ok_or(Refusal::ValueSealFailed)?;
+            let end = at.checked_add(16).ok_or(Refusal::ValueSealFailed)?;
+            let slice = bytes.get(at..end).ok_or(Refusal::ValueSealFailed)?;
             Ok(Uuid::from_slice(slice).map_err(|_not_16| UnitRefusal::StoredNotSixteenBytes)?)
         };
         let slot = u64::from_be_bytes(bytes.get(64..72).ok_or(Refusal::ValueSealFailed)?.try_into().map_err(|_not_8| Refusal::ValueSealFailed)?);

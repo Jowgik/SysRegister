@@ -1,7 +1,7 @@
 //! What the tests of the developer layer's product and by-name routes stand on: the front's binary started on fresh databases with a head
 //! store the test is the sealer of, the portal's signed platform requests, a wall founded the way a developer's `jowgik found` founds
-//! it (`contract::founding::Founder`) and the signed requests a developer makes. It keeps the portal's secret, which the by_name harness
-//! does not (it holds no platform request), so it is its own file: the by_name harness is an existing test file.
+//! it (`contract::founding::Founder`) and the signed requests a developer makes. It keeps the portal's secret, which the `by_name` harness
+//! does not (it holds no platform request), so it is its own file: the `by_name` harness is an existing test file.
 
 use base::id::{self, Uuid};
 use engine::command::Command;
@@ -26,13 +26,9 @@ use std::net::TcpStream;
 use std::process::{Child, Stdio};
 use std::sync::Arc;
 use support::database::Database;
+use support::failure::Failure;
 use trigger::claim::{Claim, Custom, Received, Signer};
 use trigger::key::{KeyNamed, OriginKey};
-
-/// A refusal or a failure as the text a test returns.
-pub(crate) fn shown<T: std::fmt::Debug>(failure: T) -> String {
-    format!("{failure:?}")
-}
 
 /// A secret of 32 bytes from two issued ids.
 fn secret() -> Vec<u8> {
@@ -48,43 +44,43 @@ pub(crate) struct Reply {
 
 impl Reply {
     /// The reply must have this status and this code.
-    pub(crate) fn refused(&self, status: u16, code: &str, what: &str) -> Result<(), String> {
+    pub(crate) fn refused(&self, status: u16, code: &str, what: &str) -> Result<(), Failure> {
         if self.status == status && self.body.get("code").and_then(Value::as_str) == Some(code) {
             Ok(())
         } else {
-            Err(format!("{what}: want {status} {code}, got {self:?}"))
+            Err(Failure::unequal("the refusal", &(status, code), self).within(what))
         }
     }
 
     /// The reply must be a 200 with this text field: the field's text.
-    pub(crate) fn text(&self, field: &str, what: &str) -> Result<String, String> {
+    pub(crate) fn text(&self, field: &str, what: &str) -> Result<String, Failure> {
         if self.status != 200 {
-            return Err(format!("{what}: want 200, got {self:?}"));
+            return Err(Failure::unequal("the status", &200, self).within(what));
         }
-        self.body.get(field).and_then(Value::as_str).map(String::from).ok_or_else(|| format!("{what}: no text {field} in {self:?}"))
+        self.body.get(field).and_then(Value::as_str).map(String::from).ok_or_else(|| Failure::missing("text", self).within(field).within(what))
     }
 
     /// The reply must be an applied act: its transaction.
-    pub(crate) fn applied(&self, what: &str) -> Result<Uuid, String> {
+    pub(crate) fn applied(&self, what: &str) -> Result<Uuid, Failure> {
         if self.status == 200 && self.body.get("outcome").and_then(Value::as_str) == Some("applied") {
-            self.body.get("transaction").and_then(Value::as_str).ok_or_else(|| format!("{what}: no transaction in {self:?}")).and_then(|text| id::parse(text).map_err(shown))
+            self.body.get("transaction").and_then(Value::as_str).ok_or_else(|| Failure::missing("transaction", self).within(what)).and_then(|text| Ok(id::parse(text)?))
         } else {
-            Err(format!("{what}: want applied, got {self:?}"))
+            Err(Failure::unequal("the outcome", "applied", self).within(what))
         }
     }
 
     /// The units an applied act made a version of.
-    pub(crate) fn units(&self) -> Result<Vec<Uuid>, String> {
-        let listed = self.body.get("units").and_then(Value::as_array).ok_or_else(|| format!("no units in {self:?}"))?;
-        listed.iter().map(|each| each.as_str().ok_or_else(|| format!("a unit is no text in {self:?}")).and_then(|text| id::parse(text).map_err(shown))).collect()
+    pub(crate) fn units(&self) -> Result<Vec<Uuid>, Failure> {
+        let listed = self.body.get("units").and_then(Value::as_array).ok_or_else(|| Failure::missing("units", self))?;
+        listed.iter().map(|each| each.as_str().ok_or_else(|| Failure::missing("text of a unit", self)).and_then(|text| Ok(id::parse(text)?))).collect()
     }
 
     /// The reply read as a deploy's answer: 200, or 409 with the act that was refused.
-    pub(crate) fn deployed(&self) -> Result<DeployAnswer, String> {
+    pub(crate) fn deployed(&self) -> Result<DeployAnswer, Failure> {
         if self.status != 200 && self.status != 409 {
-            return Err(format!("a deploy: want 200 or 409, got {self:?}"));
+            return Err(Failure::unequal("the status of a deploy", &[200, 409], self));
         }
-        serde_json::from_value(self.body.clone()).map_err(|why| format!("a deploy's answer is not its type ({why}): {self:?}"))
+        serde_json::from_value(self.body.clone()).map_err(|why| Failure::from(why).within(self))
     }
 }
 
@@ -109,13 +105,13 @@ impl Drop for Server {
 }
 
 impl Server {
-    pub(crate) fn start() -> Result<Self, String> {
+    pub(crate) fn start() -> Result<Self, Failure> {
         let (sandbox, live, keys) = (Database::create("sandbox")?, Database::create("live")?, Database::create("keys")?);
         let portal = secret();
-        let portal_key = OriginKey::new(|_named| id::issue(), &portal).map_err(shown)?.public();
+        let portal_key = OriginKey::new(|_named| id::issue(), &portal)?.public();
         let sealer_key = std::env::temp_dir().join(format!("jowgik-front-dev-layer-{}.key", id::issue()));
         let environment = support::head_store(&sealer_key)?;
-        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(shown)?;
+        std::fs::write(&sealer_key, support::project::sealer().key().to_bytes()).map_err(|why| Failure::file(&sealer_key, why))?;
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sreg-front"))
             .envs(environment)
             .env("SREG_FRONT_ADDRESS", "127.0.0.1:0")
@@ -125,76 +121,76 @@ impl Server {
             .env("SREG_PORTAL_KEY", base64(&portal_key.bytes()))
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .spawn()
-            .map_err(shown)?;
-        let stdout = child.stdout.take().ok_or_else(|| String::from("the front has no stdout"))?;
-        let mut line = String::new();
-        let _read = BufReader::new(stdout).read_line(&mut line).map_err(shown)?;
-        let address = line.trim().strip_prefix("listening ").ok_or_else(|| format!("the front did not listen: {line:?}"))?.to_owned();
+            .spawn()?;
+        let stdout = child.stdout.take().ok_or_else(|| Failure::missing("stdout", &child))?;
+        let mut printed = String::new();
+        let _read = BufReader::new(stdout).read_line(&mut printed)?;
+        let address = printed.trim().strip_prefix("listening ").ok_or_else(|| Failure::missing("address the front listens on", &printed))?.to_owned();
         Ok(Self { child, address, sealer_key, portal, sandbox, live, keys })
     }
 
     /// One request over its own connection: `proof` goes in the `jowgik-proof` header, `body` as JSON.
-    pub(crate) fn send(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<Reply, String> {
-        let mut stream = TcpStream::connect(&self.address).map_err(shown)?;
+    pub(crate) fn send(&self, method: &str, path: &str, proof: Option<&Value>, body: Option<&Value>) -> Result<Reply, Failure> {
+        let mut stream = TcpStream::connect(&self.address)?;
         let sent = match body {
             Some(json) => json.to_string(),
             None => String::new(),
         };
         let mut request = format!("{method} {path} HTTP/1.1\r\nhost: front\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: {}\r\n", sent.len());
         if let Some(proof) = proof {
-            request.push_str(&format!("jowgik-proof: {proof}\r\n"));
+            let header = format!("jowgik-proof: {proof}\r\n");
+            request.push_str(&header);
         }
         request.push_str("\r\n");
         request.push_str(&sent);
-        stream.write_all(request.as_bytes()).map_err(shown)?;
+        stream.write_all(request.as_bytes())?;
         let mut reply = String::new();
-        let _read = stream.read_to_string(&mut reply).map_err(shown)?;
-        let (head, text) = reply.split_once("\r\n\r\n").ok_or_else(|| format!("no head in {reply:?}"))?;
-        let status = head.split(' ').nth(1).ok_or_else(|| format!("no status in {head:?}"))?.parse::<u16>().map_err(shown)?;
-        Ok(Reply { status, body: serde_json::from_str(text).map_err(|why| format!("{why}: {text:?}"))? })
+        let _read = stream.read_to_string(&mut reply)?;
+        let (head, text) = reply.split_once("\r\n\r\n").ok_or_else(|| Failure::missing("head", &reply))?;
+        let status = head.split(' ').nth(1).ok_or_else(|| Failure::missing("status", head))?.parse::<u16>()?;
+        Ok(Reply { status, body: serde_json::from_str(text).map_err(|why| Failure::from(why).within(text))? })
     }
 
     /// A platform request signed by the portal: its body as the proof's hash covers it.
-    pub(crate) fn platform(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, String> {
+    pub(crate) fn platform(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, Failure> {
         let proof = support::project::Portal::of(&self.send("GET", "/v1/platform", None, None)?.body, &self.portal)?.proof(method, path, body)?;
         self.send(method, path, Some(&proof), body)
     }
 
     /// The chain of `wall`, which `environment`'s database holds, signed by the sealer this test is and written to the head store, as the
     /// separate sealer does (design.md E5): its blocks read through a second engine, each head written once.
-    pub(crate) fn seal(&self, wall: Uuid, environment: Environment) -> Result<usize, String> {
+    pub(crate) fn seal(&self, wall: Uuid, environment: &Environment) -> Result<usize, Failure> {
         let url = match environment {
             Environment::Sandbox => self.sandbox.url(),
             Environment::Live => self.live.url(),
         };
         support::project::run(async {
             let sealer = support::project::sealer();
-            let bucket = std::env::var("HEAD_STORE_BUCKET").map_err(shown)?;
-            let trust = Trust::from_env().map_err(shown)?;
-            let mut store = S3Heads::connect(sealer.key(), bucket.clone(), 1, &trust).await.map_err(shown)?;
-            let reader = S3Heads::connect(sealer.key(), bucket, 1, &trust).await.map_err(shown)?;
-            let service: Arc<dyn KeyService> = Arc::new(KeyStore::connect(self.keys.url(), 2).await.map_err(shown)?);
-            let walls = Walls::connect(url, 2, service, Anchor::new(Arc::new(reader), sealer.key())).await.map_err(shown)?;
-            let reopened = walls.reopen_all(&Clock::System).await.map_err(shown)?;
-            let opened = reopened.iter().find(|each| each.wall() == wall).ok_or_else(|| format!("the wall {wall} is not among the walls the database founded"))?;
-            let chain = walls.stored_chain(opened.writer().map_err(shown)?).await.map_err(shown)?;
-            match sealer.seal_log(chain, &mut store).await.map_err(shown)? {
+            let bucket = std::env::var("HEAD_STORE_BUCKET").map_err(|why| Failure::variable("HEAD_STORE_BUCKET", why))?;
+            let trust = Trust::from_env().map_err(|why| Failure::missing("trust of the head store", &why))?;
+            let mut store = S3Heads::connect(sealer.key(), bucket.clone(), 1, &trust).await?;
+            let reader = S3Heads::connect(sealer.key(), bucket, 1, &trust).await?;
+            let service: Arc<dyn KeyService> = Arc::new(KeyStore::connect(self.keys.url(), 2).await?);
+            let walls = Walls::connect(url, 2, service, Anchor::new(Arc::new(reader), sealer.key())).await?;
+            let reopened = walls.reopen_all(&Clock::System).await?;
+            let opened = reopened.iter().find(|each| each.wall() == wall).ok_or_else(|| Failure::missing("wall among the walls the database founded", &wall))?;
+            let chain = walls.stored_chain(opened.writer().map_err(Clone::clone)?).await?;
+            match sealer.seal_log(chain, &mut store).await? {
                 Outcome::Signed(written) => Ok(written),
-                Outcome::Withheld(report) => Err(format!("the sealer withheld the chain of {wall}: {report:?}")),
+                Outcome::Withheld(report) => Err(Failure::missing("signature of the chain", &report).within(&wall)),
             }
         })
     }
 
     /// A wall issued by the front in `environment`.
-    pub(crate) fn issued(&self, environment: Environment) -> Result<Uuid, String> {
+    pub(crate) fn issued(&self, environment: &Environment) -> Result<Uuid, Failure> {
         let issued = self.platform("POST", "/v1/walls", Some(&json!({"environment": environment})))?;
-        id::parse(&issued.text("wall", "a wall issued")?).map_err(shown)
+        Ok(id::parse(&issued.text("wall", "a wall issued")?)?)
     }
 }
 
 /// A wall of a developer and the key the developer signs with there: the wall, the ids its claims name and the secret.
-pub(crate) struct Wall {
+pub(crate) struct KeyedWall {
     pub(crate) wall: Uuid,
     place: Place,
     secret: Vec<u8>,
@@ -202,44 +198,44 @@ pub(crate) struct Wall {
 
 /// A wall made here and its founding as the wire carries it (`WallBody`), not yet sent.
 pub(crate) struct Founding {
-    pub(crate) wall: Wall,
+    pub(crate) wall: KeyedWall,
     pub(crate) body: Value,
 }
 
-impl Wall {
+impl KeyedWall {
     /// The project's declaring act of its Agent kind as the project's wall sealed it: the sealer signs the project's chain, then the act is
     /// read from the front (`GET /v1/walls/{wall}/kinds/Agent/declaring`).
-    pub(crate) fn declaring(server: &Server, project: &Self) -> Result<Declaring, String> {
-        let _signed = server.seal(project.wall, Environment::Live)?;
-        let proof = ProofBody::shown(&project.proof(Asked::Declaring.named(project.wall, "Agent").map_err(shown)?)?);
+    pub(crate) fn declaring(server: &Server, project: &Self) -> Result<Declaring, Failure> {
+        let _signed = server.seal(project.wall, &Environment::Live)?;
+        let proof = ProofBody::shown(&project.proof(Asked::Declaring.named(project.wall, "Agent")?)?);
         let read = server.send("GET", &format!("/v1/walls/{}/kinds/Agent/declaring", project.wall), Some(&proof), None)?;
         let encoded = read.text("encoded", "the project's declaring act")?;
-        Declaring::decode(&contract::wire::bytes(&encoded).map_err(shown)?).map_err(shown)
+        Ok(Declaring::decode(&contract::wire::bytes(&encoded)?)?)
     }
 
     /// The founding of the issued `wall` as its own project.
-    pub(crate) fn own(wall: Uuid) -> Result<Founding, String> {
-        Self::made(wall, Founder::of(wall).map_err(shown)?)
+    pub(crate) fn own(wall: Uuid) -> Result<Founding, Failure> {
+        Self::made(wall, Founder::of(wall)?)
     }
 
     /// The founding of the issued `wall` under `project`, whose declaring act of its Agent kind is `declaring`.
-    pub(crate) fn under(wall: Uuid, project: &Self, declaring: &Declaring) -> Result<Founding, String> {
-        Self::made(wall, Founder::under(wall, project.wall, declaring.clone()).map_err(shown)?)
+    pub(crate) fn under(wall: Uuid, project: &Self, declaring: &Declaring) -> Result<Founding, Failure> {
+        Self::made(wall, Founder::under(wall, project.wall, declaring.clone())?)
     }
 
     /// The wall `wall` and the founding the founder `founder` makes, signed by a first key made here.
-    fn made(wall: Uuid, founder: Founder) -> Result<Founding, String> {
+    fn made(wall: Uuid, founder: Founder) -> Result<Founding, Failure> {
         let place = Place::new(wall, KeyIds::new(id::issue(), id::issue(), founder.agent()), id::issue());
         let made = Self { wall, place: place.clone(), secret: secret() };
-        let command = founder.command(made.signer()?, "founds the wall", &[state::declared(STATE).map_err(shown)?]).map_err(shown)?;
+        let command = founder.command(made.signer()?, "founds the wall", &[state::declared(STATE)?])?;
         let ids = place.key();
         let body = json!({
             "wall": wall.to_string(),
-            "command": base64(&Command::encode(&command).map_err(shown)?),
+            "command": base64(&Command::encode(&command)?),
             "key": {
-                "origin": ids.named(KeyNamed::Origin).to_string(),
-                "id": ids.named(KeyNamed::Id).to_string(),
-                "agent": ids.named(KeyNamed::Agent).to_string(),
+                "origin": ids.named(&KeyNamed::Origin).to_string(),
+                "id": ids.named(&KeyNamed::Id).to_string(),
+                "agent": ids.named(&KeyNamed::Agent).to_string(),
                 "public": base64(&made.key(&place)?.public().bytes()),
             },
         });
@@ -247,50 +243,50 @@ impl Wall {
     }
 
     /// The private key that signs at `place`.
-    fn key(&self, place: &Place) -> Result<OriginKey, String> {
+    fn key(&self, place: &Place) -> Result<OriginKey, Failure> {
         let ids = place.key();
-        OriginKey::new(|named| ids.named(named), &self.secret).map_err(shown)
+        Ok(OriginKey::new(|named| ids.named(named), &self.secret)?)
     }
 
     /// The signer of one command of this wall.
-    pub(crate) fn signer(&self) -> Result<Signer, String> {
-        self.place.signer(self.key(&self.place)?, id::issue()).map_err(shown)
+    pub(crate) fn signer(&self) -> Result<Signer, Failure> {
+        Ok(self.place.signer(self.key(&self.place)?, id::issue())?)
     }
 
     /// The claim over `hash` at this wall under `action`, signed now by the wall's key.
-    fn received(&self, hash: [u8; 32], action: Uuid) -> Result<Received, String> {
+    fn received(&self, hash: [u8; 32], action: Uuid) -> Result<Received, Failure> {
         let place = Place::new(self.wall, self.place.key(), action);
         let key = self.key(&place)?;
         let made = id::issue();
-        Claim::new(&key, |name| place.named(made, name), hash, Custom::Absent).map_err(shown)?.sign(&key).map_err(shown)
+        Ok(Claim::new(&key, |name| place.named(made, &name), hash, Custom::Absent)?.sign(&key)?)
     }
 
     /// The proof of a read over `hash`, signed now.
-    pub(crate) fn proof(&self, hash: [u8; 32]) -> Result<Received, String> {
+    pub(crate) fn proof(&self, hash: [u8; 32]) -> Result<Received, Failure> {
         self.received(hash, self.place.action())
     }
 
     /// An act in the developer's own form: the body's exact `text`, signed over its hash for `operation`, posted to this wall.
-    pub(crate) fn act_text(&self, server: &Server, text: &str, operation: Operation) -> Result<Reply, String> {
-        let hash = Written::hash_of(text.as_bytes()).map_err(shown)?;
-        let proof = ProofBody::shown(&self.received(hash, operation.action().map_err(shown)?)?);
+    pub(crate) fn act_text(&self, server: &Server, text: &str, operation: &Operation) -> Result<Reply, Failure> {
+        let hash = Written::hash_of(text.as_bytes())?;
+        let proof = ProofBody::shown(&self.received(hash, operation.action()?)?);
         server.send("POST", &format!("/v1/walls/{}/acts", self.wall), None, Some(&json!({"body": text, "hash": base64(&hash), "proof": proof})))
     }
 
     /// The proof of a read over `hash` signed by another secret under this wall's key id: a bad signature.
-    pub(crate) fn forged_json(&self, hash: [u8; 32]) -> Result<Value, String> {
+    pub(crate) fn forged_json(&self, hash: [u8; 32]) -> Result<Value, Failure> {
         let other = Self { wall: self.wall, place: self.place.clone(), secret: secret() };
         Ok(ProofBody::shown(&other.received(hash, self.place.action())?))
     }
 
     /// The kinds this wall holds, read by its own key.
-    pub(crate) fn kinds(&self, server: &Server) -> Result<Reply, String> {
-        let proof = ProofBody::shown(&self.proof(Asked::Kinds.hash(self.wall).map_err(shown)?)?);
+    pub(crate) fn kinds(&self, server: &Server) -> Result<Reply, Failure> {
+        let proof = ProofBody::shown(&self.proof(Asked::Kinds.hash(self.wall)?)?);
         server.send("GET", &format!("/v1/walls/{}/kinds", self.wall), Some(&proof), None)
     }
 
     /// The signed proof of a read over `hash` as the JSON a request carries, signed by `self`.
-    pub(crate) fn proof_json(&self, hash: [u8; 32]) -> Result<Value, String> {
+    pub(crate) fn proof_json(&self, hash: [u8; 32]) -> Result<Value, Failure> {
         Ok(ProofBody::shown(&self.proof(hash)?))
     }
 }
@@ -298,16 +294,16 @@ impl Wall {
 /// One deploy of a file to a wall of a project, driven as `jowgik deploy` drives it.
 pub(crate) struct Deployer<'a> {
     pub(crate) server: &'a Server,
-    pub(crate) project: &'a Wall,
-    pub(crate) wall: &'a Wall,
+    pub(crate) project: &'a KeyedWall,
+    pub(crate) wall: &'a KeyedWall,
     pub(crate) target: Target,
 }
 
 impl Deployer<'_> {
     /// One call of the deploy route, carrying `acts`.
-    pub(crate) fn call(&self, definitions: &str, acts: &[(Uuid, Command)]) -> Result<Reply, String> {
-        let asked = |wall: &Wall| Deploy::asked(wall.wall, self.target.clone()).map_err(shown);
-        let body = Deploy::request(definitions, self.target.clone(),self.wall.wall, &self.project.proof(asked(self.project)?)?, &self.wall.proof(asked(self.wall)?)?, acts).map_err(shown)?;
+    pub(crate) fn call(&self, definitions: &str, acts: &[(Uuid, Command)]) -> Result<Reply, Failure> {
+        let asked = |wall: &KeyedWall| Deploy::asked(wall.wall, &self.target);
+        let body = Deploy::request(definitions, &self.target,self.wall.wall, &self.project.proof(asked(self.project)?)?, &self.wall.proof(asked(self.wall)?)?, acts)?;
         self.server.send("POST", &format!("/v1/walls/{}/deploy", self.project.wall), None, Some(&body))
     }
 
@@ -319,20 +315,20 @@ impl Deployer<'_> {
 
     /// The deploy run until nothing is left to sign, the sealer signing the project's chain after each call: every answer in order. The
     /// run stops at an act the engine refused, which is that answer's `refused`.
-    pub(crate) fn run(&self, definitions: &str) -> Result<Vec<DeployAnswer>, String> {
-        let compiled: Compiled = Definitions::parse(definitions).map_err(shown)?.compile(&Names::of(self.project.wall), definitions).map_err(shown)?;
+    pub(crate) fn run(&self, definitions: &str) -> Result<Vec<DeployAnswer>, Failure> {
+        let compiled: Compiled = Definitions::parse(definitions)?.compile(&Names::of(self.project.wall), definitions)?;
         let mut answers = Vec::new();
         let mut acts: Vec<(Uuid, Command)> = Vec::new();
-        for _round in 0..8 {
+        for _round in 0_u8..8_u8 {
             let answer = self.call(definitions, &acts)?.deployed()?;
-            let _signed = self.server.seal(self.project.wall, Environment::Live)?;
+            let _signed = self.server.seal(self.project.wall, &Environment::Live)?;
             let finished = answer.done() || answer.refused().is_some();
-            acts = if finished { Vec::new() } else { answer.signed(&compiled, |wall| self.signer_of(wall)).map_err(shown)? };
+            acts = if finished { Vec::new() } else { answer.signed(&compiled, |wall| self.signer_of(wall))? };
             answers.push(answer);
             if finished {
                 return Ok(answers);
             }
         }
-        Err(format!("the deploy did not finish in 8 calls: {answers:?}"))
+        Err(Failure::missing("end of the deploy in 8 calls", &answers))
     }
 }

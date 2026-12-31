@@ -28,7 +28,7 @@ impl<C: Cause> Body<C> {
     /// # Errors
     /// `ReasonBlank`; the abstract unit's refusal of a time before 1970, and its `PassageMalformed` or `CodeUnknown` for a path
     /// and number no cause has.
-    pub fn stored(wall: Uuid, id: Uuid, trigger: Uuid, reason: &str, time: i64, under: Under, outcome: Outcome<(&[u8], i64)>) -> Result<Self, Refusal> {
+    pub fn stored(wall: Uuid, id: Uuid, trigger: Uuid, reason: &str, time: i64, under: Under, outcome: &Outcome<(&[u8], i64)>) -> Result<Self, Refusal> {
         Ok(Self { wall, id, trigger, reason: stated_reason(reason)?, time: time::parse(time)?, under, outcome: Outcome::stored(outcome)? })
     }
 
@@ -36,7 +36,7 @@ impl<C: Cause> Body<C> {
     ///
     /// # Errors
     /// `ReasonBlank`; `TextHoldsNul`; `TextTooLong`; the abstract unit's refusal of a time before 1970 (`base::time::parse`).
-    pub(crate) fn of(by: Trigged, id: Uuid, reason: &str, time: i64, under: Under, outcome: Outcome<C>) -> Result<Self, Refusal> {
+    pub(crate) fn of(by: &Trigged, id: Uuid, reason: &str, time: i64, under: Under, outcome: Outcome<C>) -> Result<Self, Refusal> {
         Ok(Self { wall: by.wall, id, trigger: by.trigger, reason: stated_reason(reason)?, time: time::parse(time)?, under, outcome })
     }
 }

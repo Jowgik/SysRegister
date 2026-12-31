@@ -1,8 +1,10 @@
 //! What a fact an atom holds is.
 
 use super::fact_type::FactType;
+use super::ordered::{Repeated, ordered};
 use super::value::FactValue;
 use crate::id::Uuid;
+use crate::leaf::Field;
 use crate::refusal::Refusal;
 
 /// A fact an atom holds: an attribute and a value. The one definition of a held fact: the trigger, the action, the
@@ -25,7 +27,7 @@ impl Fact {
     ///
     /// # Errors
     /// The refusal of `FactValue::decode` when the bytes are not a value of the type.
-    pub fn stored(attribute: Uuid, fact_type: FactType, bytes: &[u8]) -> Result<Self, Refusal> {
+    pub fn stored(attribute: Uuid, fact_type: &FactType, bytes: &[u8]) -> Result<Self, Refusal> {
         Ok(Self { attribute, value: FactValue::decode(fact_type, bytes)? })
     }
 
@@ -51,5 +53,19 @@ impl Fact {
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         self.value.encode()
+    }
+
+    /// The fact as fields of its holder's leaf, in a fixed order: its value is encoded for the leaf, so the fields own it.
+    #[must_use]
+    pub fn fields(&self) -> [Field<'static>; 3] {
+        [Field::Id(self.attribute), Field::Int(self.fact_type().number()), Field::Bytes(self.encode().into())]
+    }
+
+    /// The facts in the one order the leaf and the store use, by attribute, each attribute once.
+    ///
+    /// # Errors
+    /// `Repeated::Attribute` when an attribute is stated twice.
+    pub fn in_order(facts: Vec<Self>) -> Result<Vec<Self>, Repeated> {
+        ordered(facts, Self::attribute)
     }
 }

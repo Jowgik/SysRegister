@@ -24,7 +24,7 @@ impl<M> Stored<M> {
     /// The rows as the changes of a unit realized `under`, the kind and version its start row holds.
     #[must_use]
     pub fn under(self, under: &Under) -> Changes<M> {
-        Changes { wall: self.wall, unit: self.unit, tx: self.tx, under: under.clone(), changes: self.changes }
+        Changes { wall: self.wall, unit: self.unit, tx: self.tx, under: under.clone(), rows: self.changes }
     }
 }
 
@@ -41,7 +41,7 @@ impl<M> VersionRow<M> {
         if changes.is_empty() && self.version != version::FIRST {
             return Err(Refusal::VersionWithoutChange);
         }
-        if changes.iter().any(|change| !change.belongs_to(self.wall, self.unit, self.tx)) {
+        if changes.iter().any(|change| !change.belongs_to(self)) {
             return Err(Refusal::RowForeign);
         }
         Ok(Stored { wall: self.wall, unit: self.unit, tx: self.tx, changes })

@@ -3,12 +3,14 @@
 use crate::command::Sent;
 use crate::recorded::entry::{Entry, Kept};
 use crate::recorded::unkept::Unkept;
+use crate::refusal_units::{RefusalSealRow, RefusalUnitRow};
 use base::id::Uuid;
 use base::mark::Read;
 use record::state::VersionRow;
 
 /// One act of the record: its place, its block's head and the wall's root the block holds, its transaction (or the repeat it is),
-/// its command, the versions it made and the tree path stored under its transaction.
+/// its command, the versions it made, the units its refusal names with the block of the wall's log that seals them, and the tree path
+/// stored under its transaction.
 #[derive(Debug, Clone)]
 pub struct Act {
     pub(super) sequence: i64,
@@ -16,6 +18,9 @@ pub struct Act {
     pub(super) root: [u8; 32],
     pub(super) entry: Entry,
     pub(super) versions: Vec<VersionRow<Read>>,
+    pub(super) units: Vec<RefusalUnitRow<Read>>,
+    /// The block of the wall's log that seals those units, none for an act that names none.
+    pub(super) units_seal: Option<RefusalSealRow<Read>>,
     pub(super) path: Vec<(i64, u128, [u8; 32])>,
 }
 
@@ -31,7 +36,7 @@ impl Act {
     pub const fn id(&self) -> Uuid {
         match &self.entry {
             Entry::Act(header, _kept) => header.id(),
-            Entry::Repeat(row, _cause) => row.trigger(),
+            Entry::Repeat(row, _cause, _history) => row.trigger(),
         }
     }
 
@@ -49,7 +54,7 @@ impl Act {
         match &self.entry {
             Entry::Act(_header, Kept::Row(row)) => Ok(row.stored()),
             Entry::Act(_header, Kept::Missing) => Err(Unkept::Missing),
-            Entry::Repeat(row, _cause) => Ok(row.stored()),
+            Entry::Repeat(row, _cause, _history) => Ok(row.stored()),
         }
     }
 
@@ -61,7 +66,7 @@ impl Act {
         match &self.entry {
             Entry::Act(_header, Kept::Row(row)) => row.sent().map_err(Unkept::Unreadable),
             Entry::Act(_header, Kept::Missing) => Err(Unkept::Missing),
-            Entry::Repeat(row, _cause) => row.sent().map_err(Unkept::Unreadable),
+            Entry::Repeat(row, _cause, _history) => row.sent().map_err(Unkept::Unreadable),
         }
     }
 }

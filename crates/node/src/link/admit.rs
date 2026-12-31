@@ -6,11 +6,13 @@ use super::found::Found;
 use super::linked::Linked;
 use crate::change::Draft;
 use crate::fact::{Ask, Checked};
+use crate::header::Header;
 use crate::member::Member;
 use crate::node_unit::Node;
 use crate::refusal::Refusal;
 use crate::roster::Roster;
 use base::id::Uuid;
+use std::marker::PhantomData;
 
 impl Asked {
     /// Decides the request against what stands, in this order: each fact a node begun is asked to state, turned by `check`
@@ -94,7 +96,7 @@ impl Asked {
         let numbered = roster.admit(&drafts)?;
         let mut nodes = Vec::with_capacity(self.begun.len());
         for (node, facts) in self.begun.into_iter().zip(stated) {
-            nodes.push(Node::start(node.id, wall, tx, time, node.under, facts)?);
+            nodes.push(Node::start(Header { wall, id: node.id, under: node.under, mark: PhantomData }, tx, time, facts)?);
         }
         Ok(Linked { numbered, nodes, changed: Vec::new() })
     }

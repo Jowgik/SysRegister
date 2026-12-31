@@ -9,12 +9,12 @@ use crate::attempts::Attempts;
 use crate::keys::KeyService;
 use crate::memory::Memory;
 use crate::refusal::Refusal;
+use crate::sealing::Tips;
 use crate::sealing::held::HeldUnit;
 use crate::timed::Timed;
 use crate::walls::Anchor;
 use base::id::Uuid;
 use base::time::Last;
-use seal::tip::Tip;
 use sqlx::postgres::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -32,7 +32,7 @@ pub enum Reading {
 }
 
 /// What a wall's writer task holds: the connections, the key service, the anchor it audits against, its clock, the time of the last
-/// transaction, the tip of the wall's chain of blocks (founder-rulings.md#hash-and-seal) and the units held out after a row failed its tag or its
+/// transaction, the tips of the wall's chain of blocks (founder-rulings.md#hash-and-seal) and of its log of refusal units, and the units held out after a row failed its tag or its
 /// seal (design.md section 11).
 #[derive(Debug)]
 pub struct Applying {
@@ -43,7 +43,7 @@ pub struct Applying {
     pub(super) keys: Arc<dyn KeyService>,
     pub(super) ticker: Ticker,
     pub(super) last: Last,
-    pub(super) tip: Tip,
+    pub(super) tip: Tips,
     pub(super) anchor: Anchor,
     pub(super) held: BTreeMap<Uuid, HeldUnit>,
     /// The acts that have a row failing its tag or the seal, as the audit found them: with `held`, the hold the trigger kinds are read under.
@@ -75,7 +75,14 @@ pub struct Applying {
     /// The erasures of the applied acts decided and not yet committed, by transaction: their keys are destroyed once the act's batch
     /// commits (ADR 0012, Atomicity), and they are dropped with a batch that does not (`rewind`).
     pub(super) erasing: BTreeMap<Uuid, crate::keys::ErasureAct>,
-    /// The erasures of committed acts whose keys are not yet all destroyed: destroyed before the act is answered, and kept to be
-    /// destroyed again after the next batch when the key service refused (`destroy_committed`).
+    /// The erasures of committed acts whose keys may still stand, derived from the record (`read_acts`) and joined by those of each batch
+    /// that commits: destroyed before the act is answered, and kept to be destroyed again at the next turn when the key service refused
+    /// (`destroy_committed`).
     pub(super) unerased: Vec<crate::keys::ErasureAct>,
+    /// The wall's effects and outbox rows, rebuilt from the append-only tables at the writer's start and kept by its own appends.
+    pub(super) effects: crate::effect::Effects,
+    /// The kept effect events table of the wall's database, made at the writer's start.
+    pub(super) effect_events: crate::kept::Table<crate::effect::EffectEventRow>,
+    /// The kept outbox events table of the wall's database, made at the writer's start.
+    pub(super) outbox_events: crate::kept::Table<crate::effect::OutboxEventRow>,
 }

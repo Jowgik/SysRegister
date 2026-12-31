@@ -26,7 +26,7 @@ impl ActPlan {
     ///
     /// # Errors
     /// `NodeStateUnreadable` for a state never stated, taken back, or stated in a value that is no text.
-    pub(super) fn state_now(standing: &impl Standing, id: Uuid, attribute: Uuid) -> Result<String, Rule> {
+    pub(crate) fn state_now(standing: &impl Standing, id: Uuid, attribute: Uuid) -> Result<String, Rule> {
         match standing.fact(id, attribute) {
             Stated::Holds(value) => value.text_or(Rule::NodeStateUnreadable).map(str::to_owned),
             Stated::NeverStated | Stated::TakenBack | Stated::Sealed(..) => Err(Rule::NodeStateUnreadable),

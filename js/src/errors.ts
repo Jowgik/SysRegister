@@ -1,7 +1,8 @@
 // Every refusal is a typed error carrying its JG code (ADR 0005 section 5: "Refusals are the engine's codes, unchanged, with HTTP
-// status by class"). The front answers a refusal as `{"code": ...}`, and an act the engine decided as `{"outcome", "code",
-// "transaction", "time"}`; nothing is thrown as a string, nothing is swallowed and no field an answer lacks is filled in.
+// status by class"). The front answers a refusal as `{"code": ...}`, and an act the engine decided as answers.ts `ActAnswer`; nothing is
+// thrown as a string, nothing is swallowed and no field an answer lacks is filled in.
 
+import type { Suggestion } from "./answers.js";
 import { everyCharacter, isDigit } from "./ascii.js";
 import { Id } from "./id.js";
 import { Fields, WireError } from "./json.js";
@@ -13,7 +14,7 @@ export type RefusalCase =
   | { readonly case: "refused"; readonly transaction: Id; readonly time: bigint }
   | { readonly case: "repeated"; readonly first: Id; readonly time: bigint };
 
-/** What the front says of a refusal it made itself, and what to do next: the words a developer reads (ADR 0005 section 5). */
+/** What a refusal says and what to do next, as the unit that owns its code writes them: the words a developer reads (ADR 0005 section 5). */
 export interface RefusalWords {
   readonly says: string;
   readonly next: string;
@@ -32,6 +33,16 @@ export type RefusalCause =
 
 /** Where in the definitions file the front found a refusal: the line of the text and the field it names, or that the refusal is not of the file. */
 export type DefinitionsPlace = { readonly case: "none" } | { readonly case: "at"; readonly line: number; readonly field: string };
+
+/** The typed attempt history of a repeated refusal, as the front answers it: how many attempts the history holds (the first
+ * refusal counted), the writer's time of the first refusal and of the latest attempt, and the agent that made the attempts. Each
+ * field is null when a front of an older contract does not name it. */
+export interface RefusalHistory {
+  readonly count: number | null;
+  readonly firstTime: bigint | null;
+  readonly lastTime: bigint | null;
+  readonly actor: Id | null;
+}
 
 /** The cause the reply's `cause` object shows. */
 export function causeOf(fields: Fields): RefusalCause {
@@ -59,6 +70,14 @@ export class SregRefusal extends Error {
     readonly words: RefusalWords | null = null,
     override readonly cause: RefusalCause = { case: "none" },
     readonly place: DefinitionsPlace = { case: "none" },
+    /** The units and nodes a refused act names, those that break the version a refused move goes to; null when the answer names none of them. */
+    readonly units: readonly Id[] | null = null,
+    /** What breaks each unit or node a refused act names, and the change that mends it; null when the answer names none of them. */
+    readonly suggestions: readonly Suggestion[] | null = null,
+    /** True when this is the first answer to the act's ask, false for a replay or a repeated outcome; null when the answer names no marker. */
+    readonly first: boolean | null = null,
+    /** The attempt history of a repeated refusal; null when the answer is not repeated or names none of its fields. */
+    readonly history: RefusalHistory | null = null,
   ) {
     super(SregRefusal.words(code, status, came));
     this.name = "SregRefusal";
@@ -78,10 +97,10 @@ export class SregRefusal extends Error {
   }
 }
 
-/** The request never reached an answer: the connection failed. */
+/** The request reached no contract answer: the connection failed, or a gateway or non-JSON HTTP answer arrived instead. The HTTP status is null when no answer arrived at all. */
 export class SregTransportError extends Error {
-  constructor(readonly method: string, readonly target: string, readonly failure: Error) {
-    super(`${method} ${target} reached no answer: ${failure.message}`);
+  constructor(readonly method: string, readonly target: string, readonly failure: Error, readonly status: number | null = null) {
+    super(`${method} ${target} reached no answer${status === null ? "" : " (HTTP " + status + ")"}: ${failure.message}`);
     this.name = "SregTransportError";
   }
 }

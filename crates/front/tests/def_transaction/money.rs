@@ -4,7 +4,7 @@
 //! measure, the kind or the sides, never for a balance.
 
 use crate::definitions::bank as bank_file;
-use crate::harness::{Deployer, Reply, Server, Wall, shown};
+use crate::harness::{Deployer, Reply, Server, KeyedWall};
 use action::operation::Operation;
 use base::id::Uuid;
 use engine::command::Command;
@@ -13,6 +13,7 @@ use contract::names::Names;
 use contract::wire::{Asked, Environment};
 use record::path::Move;
 use serde_json::{Value, json};
+use support::failure::Failure;
 
 /// The engine's code of a holding that would go below zero where the unit may not owe.
 const BELOW_ZERO: &str = "JG312";
@@ -28,18 +29,18 @@ const VALUE_WITHOUT_KEY: &str = "JG414";
 /// A project wall (live) and a developer's sandbox wall under it, the bank's kinds deployed to the sandbox.
 struct Bank {
     server: Server,
-    project: Wall,
-    sandbox: Wall,
+    project: KeyedWall,
+    sandbox: KeyedWall,
 }
 
 impl Bank {
-    fn made() -> Result<Self, String> {
+    fn made() -> Result<Self, Failure> {
         let server = Server::start()?;
-        let project = Wall::found(&server, Environment::Live)?;
-        let sandbox = Wall::found_under(&server, Environment::Sandbox, &project)?;
+        let project = KeyedWall::found(&server, &Environment::Live)?;
+        let sandbox = KeyedWall::found_under(&server, &Environment::Sandbox, &project)?;
         let bank = Self { server, project, sandbox };
         let answers = bank.deployer().run(&bank_file())?;
-        if answers.last().is_some_and(serve::deploy::DeployAnswer::done) { Ok(bank) } else { Err(format!("the deploy did not finish: {answers:?}")) }
+        if answers.last().is_some_and(serve::deploy::DeployAnswer::done) { Ok(bank) } else { Err(Failure::missing("end of the deploy", &answers)) }
     }
 
     fn deployer(&self) -> Deployer<'_> {
@@ -76,9 +77,9 @@ impl Bank {
 
     /// `body` written with names, turned into the engine's body by the front, signed for `operation` and posted: the act's reply, or the
     /// translation's own reply when the front refused to translate.
-    fn written(&self, body: &Value, operation: Operation) -> Result<Reply, String> {
+    fn written(&self, body: &Value, operation: &Operation) -> Result<Reply, Failure> {
         let text = body.to_string();
-        let proof = self.sandbox.proof_json(Asked::Written.named(self.sandbox.wall, &text).map_err(shown)?)?;
+        let proof = self.sandbox.proof_json(Asked::Written.named(self.sandbox.wall, &text)?)?;
         let asked = json!({"project": self.project.wall.to_string(), "body": text, "proof": proof});
         let turned = self.server.send("POST", &format!("/v1/walls/{}/acts/named", self.sandbox.wall), None, Some(&asked))?;
         if turned.status != 200 {
@@ -88,61 +89,61 @@ impl Bank {
     }
 
     /// A unit of the kind `kind` started in the state `open`.
-    fn start(&self, kind: &str) -> Result<Uuid, String> {
+    fn start(&self, kind: &str) -> Result<Uuid, Failure> {
         let fact = json!({"name": "status", "value": {"type": "text", "value": "open"}, "stance": "assert"});
         let body = Self::body(&format!("starts a {kind}"), "starts", json!([{"kind": kind, "facts": [fact]}]));
-        let started = self.written(&body, Operation::Start)?;
+        let started = self.written(&body, &Operation::Start)?;
         let _transaction = started.applied(&format!("a {kind} started"))?;
-        started.units()?.first().copied().ok_or_else(|| format!("want one unit, got {started:?}"))
+        started.units()?.first().copied().ok_or_else(|| Failure::missing("unit", &started))
     }
 
     /// An act of the moves `(currency, amount, from, to)` as a signed command, each currency turned to its measure by the project's naming.
-    fn moving(&self, moves: &[(&str, i64, Uuid, Uuid)]) -> Result<Reply, String> {
+    fn moving(&self, moves: &[(&str, i64, Uuid, Uuid)]) -> Result<Reply, Failure> {
         let names = Names::of(self.project.wall);
         let mut each = Vec::with_capacity(moves.len());
         for (currency, amount, from, to) in moves {
-            each.push(Move::declared(names.measure(currency).map_err(shown)?, *amount, *from, *to).map_err(shown)?);
+            each.push(Move::declared(names.measure(currency)?, *amount, *from, *to)?);
         }
-        let command = Command::new(self.sandbox.signer()?, String::from("moves value"), each).map_err(shown)?;
+        let command = Command::new(self.sandbox.signer()?, String::from("moves value"), each)?;
         self.sandbox.act_command(&self.server, &command)
     }
 
     /// The unit read by the wall's key: its holdings are in the answer.
-    fn read(&self, unit: Uuid) -> Result<Reply, String> {
-        let proof = self.sandbox.proof_json(Asked::Looked.listing(unit, &[]).map_err(shown)?)?;
+    fn read(&self, unit: Uuid) -> Result<Reply, Failure> {
+        let proof = self.sandbox.proof_json(Asked::Looked.listing(unit, &[])?)?;
         let body = json!({"project": self.project.wall.to_string(), "names": [], "proof": proof});
         self.server.send("POST", &format!("/v1/walls/{}/units/{unit}/named", self.sandbox.wall), None, Some(&body))
     }
 
     /// What `unit` holds in `currency`: its balance and the transaction that made it, or none when it never held value in it.
-    fn holding(&self, unit: Uuid, currency: &str) -> Result<Option<(i64, String)>, String> {
+    fn holding(&self, unit: Uuid, currency: &str) -> Result<Option<(i64, String)>, Failure> {
         let read = self.read(unit)?;
-        let measure = Names::of(self.project.wall).measure(currency).map_err(shown)?.to_string();
-        let holdings = read.body.get("holdings").and_then(Value::as_array).ok_or_else(|| format!("no holdings in {read:?}"))?;
+        let measure = Names::of(self.project.wall).measure(currency)?.to_string();
+        let holdings = read.body.get("holdings").and_then(Value::as_array).ok_or_else(|| Failure::missing("holdings", &read))?;
         let found = holdings.iter().find(|each| each.get("measure").and_then(Value::as_str) == Some(measure.as_str()));
         match found {
             None => Ok(None),
             Some(each) => {
-                let balance = each.get("balance").and_then(Value::as_i64).ok_or_else(|| format!("no balance in {each:?}"))?;
-                let transaction = each.get("transaction").and_then(Value::as_str).ok_or_else(|| format!("no transaction in {each:?}"))?;
+                let balance = each.get("balance").and_then(Value::as_i64).ok_or_else(|| Failure::missing("balance", each))?;
+                let transaction = each.get("transaction").and_then(Value::as_str).ok_or_else(|| Failure::missing("transaction", each))?;
                 Ok(Some((balance, String::from(transaction))))
             }
         }
     }
 
     /// The unit must hold exactly `balance` in `currency`.
-    fn holds(&self, unit: Uuid, currency: &str, balance: i64) -> Result<(), String> {
+    fn holds(&self, unit: Uuid, currency: &str, balance: i64) -> Result<(), Failure> {
         match self.holding(unit, currency)? {
             Some((held, _transaction)) if held == balance => Ok(()),
-            other => Err(format!("want {balance} {currency}, got {other:?}")),
+            other => Err(Failure::unequal("the balance", &(balance, currency), &other)),
         }
     }
 
     /// The unit must never have held value in `currency`.
-    fn holds_none(&self, unit: Uuid, currency: &str) -> Result<(), String> {
+    fn holds_none(&self, unit: Uuid, currency: &str) -> Result<(), Failure> {
         match self.holding(unit, currency)? {
             None => Ok(()),
-            Some(held) => Err(format!("want no holding in {currency}, got {held:?}")),
+            Some(held) => Err(Failure::standing("a holding in a currency held by none", &[held]).within(currency)),
         }
     }
 }
@@ -150,19 +151,19 @@ impl Bank {
 /// The deploy declares each currency the kinds name in the wall once, by its own act, and a second deploy of the same file finds nothing to
 /// sign: the plan is read from the wall's records.
 #[test]
-fn correct_a_deploy_declares_the_currencies_in_the_wall_once() -> Result<(), String> {
+fn correct_a_deploy_declares_the_currencies_in_the_wall_once() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let again = bank.deployer().run(&bank_file())?;
     match again.as_slice() {
         [answer] if answer.done() && answer.applied().is_empty() && answer.next().is_empty() => Ok(()),
-        other => Err(format!("want one answer, done, nothing applied, got {other:?}")),
+        other => Err(Failure::unequal("the answers", "one, done, nothing applied", &other)),
     }
 }
 
 /// A transfer written by the currency's name is applied, and the unit's read shows what each unit holds: the amount raised on the one it
 /// reaches and lowered on the one it leaves, each holding with the transaction that made it.
 #[test]
-fn correct_a_transfer_is_applied_and_the_holdings_read_back() -> Result<(), String> {
+fn correct_a_transfer_is_applied_and_the_holdings_read_back() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let (source, alice) = (bank.start("Source")?, bank.start("Account")?);
     bank.holds_none(alice, "KRW")?;
@@ -172,14 +173,14 @@ fn correct_a_transfer_is_applied_and_the_holdings_read_back() -> Result<(), Stri
     bank.holds(source, "KRW", -1000)?;
     match bank.holding(alice, "KRW")? {
         Some((_balance, made)) if made == transaction => Ok(()),
-        other => Err(format!("want the holding made by {transaction}, got {other:?}")),
+        other => Err(Failure::unequal("the act that made the holding", &transaction, &other)),
     }
 }
 
 /// Several moves in one act, in two currencies, are applied whole: every unit holds the sum of the moves that reach it less those that
 /// leave it, in each currency, and the currencies never combine.
 #[test]
-fn atomic_several_moves_in_one_act_are_applied_whole() -> Result<(), String> {
+fn atomic_several_moves_in_one_act_are_applied_whole() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let (source, alice, bob) = (bank.start("Source")?, bank.start("Account")?, bank.start("Account")?);
     let _funded = bank.moving(&[("KRW", 1000, source, alice)])?.applied("alice funded")?;
@@ -195,7 +196,7 @@ fn atomic_several_moves_in_one_act_are_applied_whole() -> Result<(), String> {
 /// Several moves in one act, one of which takes a holding below zero where the unit may not owe, are refused whole with the engine's code:
 /// the move that was good on its own is not applied, and the holdings are what they were.
 #[test]
-fn atomic_several_moves_in_one_act_are_refused_whole() -> Result<(), String> {
+fn atomic_several_moves_in_one_act_are_refused_whole() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let (source, alice, bob) = (bank.start("Source")?, bank.start("Account")?, bank.start("Account")?);
     let _funded = bank.moving(&[("KRW", 1000, source, alice)])?.applied("alice funded")?;
@@ -207,7 +208,7 @@ fn atomic_several_moves_in_one_act_are_refused_whole() -> Result<(), String> {
 /// A transfer that takes a holding below zero where the kind's sides do not let the unit owe is refused JG312, and one that lifts it above
 /// zero where they do not let it hold is refused JG313.
 #[test]
-fn correct_a_move_past_the_sides_of_a_kind_is_refused() -> Result<(), String> {
+fn correct_a_move_past_the_sides_of_a_kind_is_refused() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let (source, alice, bob) = (bank.start("Source")?, bank.start("Account")?, bank.start("Account")?);
     bank.moving(&[("KRW", 5, alice, bob)])?.refused(409, BELOW_ZERO, "an account that may not owe pays with nothing")?;
@@ -221,7 +222,7 @@ fn correct_a_move_past_the_sides_of_a_kind_is_refused() -> Result<(), String> {
 /// A measure the unit's kind does not declare is refused JG1212, a unit whose kind declares no value JG313, and a measure the wall does
 /// not declare JG068.
 #[test]
-fn correct_a_measure_the_kind_or_the_wall_does_not_declare_is_refused() -> Result<(), String> {
+fn correct_a_measure_the_kind_or_the_wall_does_not_declare_is_refused() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let (source, won_only, plain) = (bank.start("Source")?, bank.start("WonOnly")?, bank.start("Plain")?);
     bank.moving(&[("USD", 10, source, won_only)])?.refused(409, MEASURE_NOT_IN_KIND, "dollars to an account that holds won only")?;
@@ -234,21 +235,21 @@ fn correct_a_measure_the_kind_or_the_wall_does_not_declare_is_refused() -> Resul
 /// An ask that moves value carries a custom key (founder-rulings.md#transaction, 2026-11-11, answer 4), which the body form of an act cannot
 /// carry: a body that moves value is refused JG414, so value moves as a signed command.
 #[test]
-fn correct_a_body_that_moves_value_carries_no_custom_key_and_is_refused() -> Result<(), String> {
+fn correct_a_body_that_moves_value_carries_no_custom_key_and_is_refused() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let (source, alice) = (bank.start("Source")?, bank.start("Account")?);
-    let measure = Names::of(bank.project.wall).measure("KRW").map_err(shown)?;
-    let body = Bank::body("moves value", "transfers", json!([{"measure": measure.to_string(), "amount": 10, "from": source.to_string(), "to": alice.to_string()}]));
-    bank.sandbox.act_text(&bank.server, &body.to_string(), Operation::Move)?.refused(409, VALUE_WITHOUT_KEY, "a body that moves value")?;
+    let measure = Names::of(bank.project.wall).measure("KRW")?;
+    let body = Bank::body("moves value", "transfers", json!([{"measure": measure.to_string(), "amount": 10_i64, "from": source.to_string(), "to": alice.to_string()}]));
+    bank.sandbox.act_text(&bank.server, &body.to_string(), &Operation::Move)?.refused(409, VALUE_WITHOUT_KEY, "a body that moves value")?;
     bank.holds_none(alice, "KRW")
 }
 
 /// The holdings are a read of the wall's own record: a read whose names are not the ones its proof signed is refused JG411, as every read is.
 #[test]
-fn enforced_the_holdings_read_needs_the_wall_keys_proof() -> Result<(), String> {
+fn enforced_the_holdings_read_needs_the_wall_keys_proof() -> Result<(), Failure> {
     let bank = Bank::made()?;
     let unit = bank.start("Account")?;
-    let proof = bank.sandbox.proof_json(Asked::Looked.listing(unit, &[]).map_err(shown)?)?;
+    let proof = bank.sandbox.proof_json(Asked::Looked.listing(unit, &[])?)?;
     let altered = json!({"project": bank.project.wall.to_string(), "names": ["status"], "proof": proof});
     bank.server.send("POST", &format!("/v1/walls/{}/units/{unit}/named", bank.sandbox.wall), None, Some(&altered))?.refused(403, "JG411", "a read whose names are not the ones signed")
 }

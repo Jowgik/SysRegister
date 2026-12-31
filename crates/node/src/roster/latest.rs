@@ -16,7 +16,7 @@ impl Roster {
     /// read from any earlier row.
     ///
     /// # Errors
-    /// `MembershipOfAnotherWall` for a row of another wall.
+    /// `MembershipOfAnotherWall` for a row of another wall; `WalkTooDeep` as `Roster::loops` gives it.
     pub fn from_latest<M>(wall: Uuid, rows: &[Change<M>]) -> Result<Self, Refusal> {
         let mut roster = Self::empty(wall);
         for row in rows {
@@ -64,8 +64,7 @@ impl Roster {
                 Member::Record(_) | Member::Trigger(_) | Member::Action(_) | Member::Transaction(_) => {}
             }
         }
-        let looped = roster.loops(&candidates);
-        roster.looped = looped;
+        roster.looped = roster.loops(&candidates)?;
         Ok(roster)
     }
 }

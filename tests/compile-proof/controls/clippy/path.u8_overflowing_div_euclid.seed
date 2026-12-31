@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u8::overflowing_div_euclid
+pub fn f(x: u8, y: u8) {
+    let _value = x.overflowing_div_euclid(y);
+}

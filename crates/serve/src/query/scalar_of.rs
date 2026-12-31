@@ -2,32 +2,26 @@
 
 use super::scalar::Scalar;
 use base::fact::{FactType, FactValue};
+use base::refusal::Refusal;
 
-/// The scalar a stored value compares as, none for a value of a type a filter cannot name.
-pub(super) fn scalar_of(value: &FactValue) -> Option<Scalar> {
+/// The scalar a stored value compares as.
+///
+/// # Errors
+/// `StoredKindMismatch` for bytes and a decimal, which no order takes (`Sort::of`), and for a value whose content is not of its type.
+pub(super) fn scalar_of(value: &FactValue) -> Result<Scalar, Refusal> {
     // A value's content is read by its own accessors (`text_or`, `number_or`, `time_or`) and, for an amount and a flag, by its one encoding
     // (`encode`: an amount's 8 big-endian, a flag's 1).
     match value.fact_type() {
-        FactType::Time => match value.time_or(()) {
-            Ok(whole) => Some(Scalar::Whole(whole)),
-            Err(()) => None,
-        },
-        FactType::Number => match value.number_or(()) {
-            Ok(whole) => Some(Scalar::Whole(whole)),
-            Err(()) => None,
-        },
-        FactType::Text => match value.text_or(()) {
-            Ok(text) => Some(Scalar::Words(String::from(text))),
-            Err(()) => None,
-        },
-        FactType::Amount => match <[u8; 8]>::try_from(value.encode().as_slice()) {
-            Ok(bytes) => Some(Scalar::Whole(i64::from_be_bytes(bytes))),
-            Err(_wrong_length) => None,
-        },
+        FactType::Time => value.time_or(Refusal::StoredKindMismatch).map(Scalar::Whole),
+        FactType::Number => value.number_or(Refusal::StoredKindMismatch).map(Scalar::Whole),
+        FactType::Text => value.text_or(Refusal::StoredKindMismatch).map(|text| Scalar::Words(String::from(text))),
+        FactType::Amount => <[u8; 8]>::try_from(value.encode().as_slice())
+            .map(|bytes| Scalar::Whole(i64::from_be_bytes(bytes)))
+            .map_err(|_wrong_length| Refusal::StoredKindMismatch),
         FactType::YesNo => match value.encode().as_slice() {
-            [flag] => Some(Scalar::Flag(*flag == 1)),
-            [] | [_, _, ..] => None,
+            [flag] => Ok(Scalar::Flag(*flag == 1)),
+            [] | [_, _, ..] => Err(Refusal::StoredKindMismatch),
         },
-        FactType::Bytes | FactType::Decimal => None,
+        FactType::Bytes | FactType::Decimal => Err(Refusal::StoredKindMismatch),
     }
 }

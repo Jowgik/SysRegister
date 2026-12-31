@@ -16,7 +16,7 @@ pub enum Stood {
 
 impl Stood {
     /// The sequence a row after this one has: `Numbered::checked` is its one writer.
-    pub(crate) fn next(&self) -> Result<i64, Refusal> {
+    pub(crate) fn next(self) -> Result<i64, Refusal> {
         match self {
             Self::Last(held) => held.sequence.checked_add(1).ok_or(Refusal::CountOverflow),
             Self::Never => Ok(line::FIRST),

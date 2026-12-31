@@ -131,7 +131,7 @@ impl<M> Stored for BlockRow<M> {
             ));
             let _positive = table.check((BlockConstraint::CountPositive(sealed.clone()), from_first(BlockColumn::Count(sealed), seal::count::LEAST)));
         }
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<BlockColumn> {
@@ -162,15 +162,12 @@ impl<M> Stored for BlockRow<M> {
             Cell::Bytes(self.wall_root.to_vec()),
         ];
         for sealed in SealTable::each() {
-            match self.entries.get(&sealed) {
-                Some(entry) => {
-                    cells.push(Cell::Int(entry.count()));
-                    cells.push(Cell::Bytes(entry.root().to_vec()));
-                }
-                None => {
-                    cells.push(Cell::Absent(Kind::Int));
-                    cells.push(Cell::Absent(Kind::Leaf));
-                }
+            if let Some(entry) = self.entries.get(&sealed) {
+                cells.push(Cell::Int(entry.count()));
+                cells.push(Cell::Bytes(entry.root().to_vec()));
+            } else {
+                cells.push(Cell::Absent(Kind::Int));
+                cells.push(Cell::Absent(Kind::Leaf));
             }
         }
         Ok(cells)

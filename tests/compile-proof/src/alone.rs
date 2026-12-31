@@ -4,8 +4,18 @@
 // workspace's tests calls; no test carries a rustc driver of its own.
 use crate::diag::{self, CompileError};
 use crate::refusal::Refusal;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use support::failure::Failure;
+
+/// A refusal of compile proof, as the failure of the test that asked: it has no code, so it is no `support::row::Coded`.
+impl From<Refusal> for Failure {
+    #[track_caller]
+    fn from(refusal: Refusal) -> Self {
+        Self::standing("refusal of compile proof", &[refusal])
+    }
+}
 
 /// The workspace crates a program of the engine's tests may name, each linked by its newest rlib in the deps folder.
 pub const ENGINE: [&str; 11] = ["action", "base", "engine", "node", "operators", "record", "seal", "store", "transaction", "trigger", "unit"];
@@ -55,28 +65,28 @@ pub fn programs() -> PathBuf {
 ///
 /// # Errors
 /// When the binary's own path or its folder cannot be read.
-pub fn deps() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("the test binary's path: {e}"))?;
-    exe.parent().map(Path::to_path_buf).ok_or_else(|| String::from("the test binary has no folder"))
+pub fn deps() -> Result<PathBuf, Failure> {
+    let exe = std::env::current_exe()?;
+    exe.parent().map(Path::to_path_buf).ok_or_else(|| Failure::missing("folder of the test binary", &exe))
 }
 
 /// The newest rlib of `name` in `deps`: a rebuilt crate leaves its older rlibs beside it.
 ///
 /// # Errors
 /// When the folder cannot be read or holds no rlib of `name`.
-pub fn newest_rlib(deps: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn newest_rlib(deps: &Path, name: &str) -> Result<PathBuf, Failure> {
     let prefix = format!("lib{name}-");
     let mut found: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    for entry in std::fs::read_dir(deps).map_err(|e| format!("{}: {e}", deps.display()))? {
-        let path = entry.map_err(|e| format!("{}: {e}", deps.display()))?.path();
+    for entry in std::fs::read_dir(deps).map_err(|why| Failure::file(deps, why))? {
+        let path = entry.map_err(|why| Failure::file(deps, why))?.path();
         let file = path.file_name().and_then(|file| file.to_str()).map(str::to_owned);
-        if file.as_deref().is_some_and(|file| file.starts_with(&prefix) && file.ends_with(".rlib")) {
-            let modified = std::fs::metadata(&path).and_then(|meta| meta.modified()).map_err(|e| format!("{}: {e}", path.display()))?;
+        if path.extension().is_some_and(|extension| extension == "rlib") && file.as_deref().is_some_and(|file| file.starts_with(&prefix)) {
+            let modified = std::fs::metadata(&path).and_then(|meta| meta.modified()).map_err(|why| Failure::file(&path, why))?;
             found.push((modified, path));
         }
     }
     found.sort();
-    found.pop().map(|(_time, path)| path).ok_or_else(|| format!("no rlib of {name} in {}", deps.display()))
+    found.pop().map(|(_time, path)| path).ok_or_else(|| Failure::missing("rlib of this crate in the folder", &(name, deps)))
 }
 
 /// The program at `path` compiled alone against `crates`, its output under `out`: `Ok` naming what it did when it did what its
@@ -84,28 +94,27 @@ pub fn newest_rlib(deps: &Path, name: &str) -> Result<PathBuf, String> {
 ///
 /// # Errors
 /// When the program does not do what its first line says, or when it cannot be read or compiled at all.
-pub fn check(path: &Path, crates: &[&str], out: &Path) -> Result<String, String> {
+pub fn check(path: &Path, crates: &[&str], out: &Path) -> Result<String, Failure> {
     let file = path.display().to_string();
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?;
-    let expect = expectation(&file, &text).map_err(|refusal| refusal.to_string())?;
+    let text = std::fs::read_to_string(path).map_err(|why| Failure::file(path, why))?;
+    let expect = expectation(&file, &text)?;
     let deps = deps()?;
-    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let stem = path.file_stem().map(|stem| stem.to_string_lossy().replace('-', "_")).ok_or_else(|| format!("{file}: no file name"))?;
+    std::fs::create_dir_all(out).map_err(|why| Failure::file(out, why))?;
+    let stem = path.file_stem().map(|stem| stem.to_string_lossy().replace('-', "_")).ok_or_else(|| Failure::missing("file name", path))?;
     let mut externs = Vec::with_capacity(crates.len());
     for krate in crates {
         externs.push(((*krate).to_owned(), newest_rlib(&deps, krate)?));
     }
-    let (compiled, errors) = rustc(path, &out.join(format!("{stem}.rmeta")), EDITION, &stem, &deps, &externs).map_err(|refusal| refusal.to_string())?;
-    let shown = diag::shown(&errors).join(" | ");
+    let (compiled, errors) = rustc(path, &out.join(format!("{stem}.rmeta")), EDITION, &stem, &deps, &externs)?;
     match (&expect, compiled) {
         (Expect::Compiles, true) => Ok(format!("{file}: compiles, as it says")),
-        (Expect::Compiles, false) => Err(format!("{file}: says it compiles, refused: {shown}")),
-        (Expect::Refused { code, fragment }, true) => Err(format!("{file}: expects {code} {fragment}, compiled")),
+        (Expect::Compiles, false) => Err(Failure::standing("compile error of a program that says it compiles", &diag::shown(&errors)).within(path)),
+        (Expect::Refused { .. }, true) => Err(Failure::unequal("what rustc did with the program", &expect, "compiled").within(path)),
         (Expect::Refused { code, fragment }, false) => {
             if errors.iter().any(|error| error.is(code, fragment)) {
                 Ok(format!("{file}: refused with {code}, as it says"))
             } else {
-                Err(format!("{file}: expects {code} {fragment}, got: {shown}"))
+                Err(Failure::unequal("what rustc did with the program", &expect, &diag::shown(&errors)).within(path))
             }
         }
     }
@@ -135,19 +144,19 @@ pub fn rustc(file: &Path, out: &Path, edition: &str, name: &str, deps: &Path, ex
 /// programs of that crate's folder. Each result printed under `item`; every failure listed.
 ///
 /// # Errors
-/// The failures, joined, when any program did not do what its first line says.
-pub fn all(item: &str, own: &Path, out: &Path, named: &[(&str, &str)], crates: &[&str]) -> Result<(), String> {
+/// Every failure, when any program did not do what its first line says.
+pub fn all(item: &str, own: &Path, out: &Path, named: &[(&str, &str)], crates: &[&str]) -> Result<(), Failure> {
     let mut failed = Vec::new();
     for (folder, file) in named {
         let path = if *folder == "own" { own.join(file) } else { programs().join(folder).join(file) };
         match check(&path, crates, out) {
-            Ok(said) => println!("[compile_proof_{item}] {said}"),
+            Ok(said) => writeln!(std::io::stdout().lock(), "[compile_proof_{item}] {said}")?,
             Err(said) => {
-                println!("[compile_proof_{item}] FAIL {said}");
+                writeln!(std::io::stdout().lock(), "[compile_proof_{item}] FAIL {said}")?;
                 failed.push(said);
             }
         }
     }
-    println!("[compile_proof_{item}] {} programs, {} failed", named.len(), failed.len());
-    if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
+    writeln!(std::io::stdout().lock(), "[compile_proof_{item}] {} programs, {} failed", named.len(), failed.len())?;
+    if failed.is_empty() { Ok(()) } else { Err(Failure::standing("program that did not do what its first line says", &failed)) }
 }

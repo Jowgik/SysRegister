@@ -48,7 +48,7 @@ impl Transaction {
 
     /// Whether the kind allows `effect`.
     #[must_use]
-    pub fn allows(&self, effect: Effect) -> bool {
-        self.effects.contains(&effect)
+    pub fn allows(&self, effect: &Effect) -> bool {
+        self.effects.contains(effect)
     }
 }

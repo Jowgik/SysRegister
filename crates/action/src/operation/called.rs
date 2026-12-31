@@ -74,9 +74,8 @@ impl<C> Called<C> {
     pub fn holds(&self, proven: trigger::Proven) -> Result<trigger::Proven, trigger::refusal::Refusal> {
         match self {
             Self::One(operation) if proven.action() != operation.action()? => Err(trigger::refusal::Refusal::ActionNotOperation),
-            Self::One(_) => Ok(proven),
             Self::Many(operations) if proven.action() != many_action(operations)? => Err(trigger::refusal::Refusal::ActionNotOperation),
-            Self::Many(_) | Self::NoSingleOne | Self::Unheld(_) => Ok(proven),
+            Self::One(_) | Self::Many(_) | Self::NoSingleOne | Self::Unheld(_) => Ok(proven),
         }
     }
 }

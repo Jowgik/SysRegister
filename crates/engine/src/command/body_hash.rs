@@ -9,11 +9,15 @@ use base::refusal::Refusal as UnitRefusal;
 const BODY_TAG: &str = "jowgik.body.hash.1";
 
 impl Written {
-    /// The hash the claim signs: the leaf of the body's exact bytes under its own tag.
+    /// The hash the claim signs: the leaf of the body's exact bytes under its own tag, or the stored envelope's original hash when
+    /// this written command was decoded from one.
     ///
     /// # Errors
     /// `FieldTooLong` when the body is longer than a leaf holds.
     pub fn hash(&self) -> Result<[u8; 32], UnitRefusal> {
+        if let Some(stored) = self.stored() {
+            return Ok(stored.hash());
+        }
         Self::hash_of(&self.body)
     }
 
@@ -27,11 +31,15 @@ impl Written {
 }
 
 impl Unparsed {
-    /// The hash the claim signs: the leaf of the body's exact bytes under its own tag (`Written::hash_of`).
+    /// The hash the claim signs: the leaf of the body's exact bytes under its own tag (`Written::hash_of`), or the stored
+    /// envelope's original hash when this written command was decoded from one.
     ///
     /// # Errors
     /// `FieldTooLong` when the body is longer than a leaf holds.
     pub fn hash(&self) -> Result<[u8; 32], UnitRefusal> {
+        if let Some(stored) = self.stored() {
+            return Ok(stored.hash());
+        }
         Written::hash_of(&self.body)
     }
 }

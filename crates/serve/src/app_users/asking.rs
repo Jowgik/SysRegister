@@ -3,7 +3,7 @@
 use super::sign_in_ask::SignInAsk;
 use crate::Parsed;
 use contract::refusal::Refusal;
-use contract::token::SignIn;
+use contract::token::{SignIn, SignInBody};
 use hyper::header::HeaderValue;
 
 impl SignInAsk {
@@ -11,8 +11,8 @@ impl SignInAsk {
     ///
     /// # Errors
     /// As `SignIn::parse`.
-    pub(crate) fn read(body: &[u8]) -> Result<Self, Refusal> {
-        Ok(Self { sign_in: SignIn::parse(body)?, origin: None })
+    pub(crate) fn of(body: SignInBody) -> Result<Self, Refusal> {
+        Ok(Self { sign_in: SignIn::of(body)?, origin: None })
     }
 }
 

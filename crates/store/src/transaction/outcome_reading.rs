@@ -16,11 +16,11 @@ impl Column {
         let (number, path) = (cells.int_or_absent(&Self::Refusal)?, cells.bytes_or_absent(&Self::RefusalPath)?);
         // Whether the row holds exactly the columns `case` holds (`held`), each other absent: read in the order of `OUTCOME`.
         let present = [number.is_some(), path.is_some()];
-        let holds = |case: Tag| Self::outcome().iter().zip(present).all(|((column, _kind), stored)| Self::held(case.clone()).contains(column) == stored);
-        if holds(Tag::Applied) {
+        let holds = |case: &Tag| Self::outcome().iter().zip(present).all(|((column, _kind), stored)| Self::held(case).contains(column) == stored);
+        if holds(&Tag::Applied) {
             return Ok(Outcome::Applied);
         }
-        if holds(Tag::Refused) {
+        if holds(&Tag::Refused) {
             return Ok(Outcome::Refused((path.ok_or(Refusal::Unit(UnitRefusal::StoredNull))?, number.ok_or(Refusal::Unit(UnitRefusal::StoredNull))?)));
         }
         Err(Refusal::Unit(UnitRefusal::StoredNull))

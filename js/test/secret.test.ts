@@ -80,8 +80,9 @@ test("the key's name the SDK makes from its id is the name the engine wrote, and
     const answer = each.object("place");
     const place = keyPlaceOf(answer, key);
     assert.equal(place.key, id(answer, "key"));
-    assert.equal(place.name, answer.text("name"));
-    assert.equal(keyNameOf(place.environment, key.id), answer.text("name"));
+    assert.equal(place.name, answer.isNull("name") ? null : answer.text("name"));
+    assert.equal(keyNameOf(place.environment, key.id), answer.text("key_name"));
+    assert.equal(place.keyName, answer.text("key_name"));
     assert.equal(place.environment, answer.text("environment"));
     assert.equal(place.origin, id(answer, "origin"));
     assert.deepEqual(place.project, { wall: id(answer.object("project"), "wall"), agent: id(answer.object("project"), "agent") });
@@ -105,8 +106,8 @@ test("a key made before 2026-12-14, whose stored name carries the older jk_key_ 
     if (json === null || typeof json !== "object" || Array.isArray(json)) {
       throw new Error("the place is an object");
     }
-    const place = keyPlaceOf(new Fields("place", { ...json, name: older }), key);
-    assert.equal(place.name, older);
+    const place = keyPlaceOf(new Fields("place", { ...json, key_name: older }), key);
+    assert.equal(place.keyName, older);
   }
 });
 
@@ -125,7 +126,7 @@ test("an answer that is not for the secret's key, origin, project wall or name i
   const changes: ReadonlyArray<readonly [string, string]> = [
     ["key", "key"],
     ["origin", "origin"],
-    ["name", "name"],
+    ["key_name", "name"],
   ];
   for (const [field, named] of changes) {
     const wrong = new Fields("place", { ...json, [field]: field === "name" ? "jk_key_test_aaaaaaaaaaaaaaaaaaaaaaaa" : other.text(field) });

@@ -41,27 +41,23 @@ impl Nets {
         for path in paths {
             let gained = i128::from(path.amount());
             let lost = gained.checked_neg().ok_or(Refusal::AmountOverflow)?;
-            Self::add(&mut by_unit, path.to(), path.measure(), gained)?;
-            Self::add(&mut by_unit, path.from(), path.measure(), lost)?;
+            for (unit, by) in [(path.to(), gained), (path.from(), lost)] {
+                let nets = match by_unit.entry(unit) {
+                    Entry::Vacant(vacant) => vacant.insert(BTreeMap::new()),
+                    Entry::Occupied(occupied) => occupied.into_mut(),
+                };
+                match nets.entry(path.measure()) {
+                    Entry::Vacant(vacant) => {
+                        let _first = vacant.insert(by);
+                    }
+                    Entry::Occupied(mut occupied) => {
+                        let next = occupied.get().checked_add(by).ok_or(Refusal::AmountOverflow)?;
+                        let _before = occupied.insert(next);
+                    }
+                }
+            }
         }
         Ok(by_unit)
-    }
-
-    fn add(by_unit: &mut BTreeMap<Uuid, BTreeMap<Uuid, i128>>, unit: Uuid, measure: Uuid, by: i128) -> Result<(), Refusal> {
-        let nets = match by_unit.entry(unit) {
-            Entry::Vacant(vacant) => vacant.insert(BTreeMap::new()),
-            Entry::Occupied(occupied) => occupied.into_mut(),
-        };
-        match nets.entry(measure) {
-            Entry::Vacant(vacant) => {
-                let _first = vacant.insert(by);
-            }
-            Entry::Occupied(mut occupied) => {
-                let next = occupied.get().checked_add(by).ok_or(Refusal::AmountOverflow)?;
-                let _before = occupied.insert(next);
-            }
-        }
-        Ok(())
     }
 
     /// The units some net of which takes value out: a unit with a measure in which the paths leave it more than they reach it.

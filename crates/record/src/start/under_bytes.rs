@@ -24,7 +24,7 @@ impl Part for Under {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let pinned = Pinned::take(take)?;
         let modding = match ModdingCase::from_number(take.number()?)? {
             ModdingCase::Unmodded => Modding::Unmodded,

@@ -47,6 +47,7 @@ impl Standing {
     }
 
     /// The units that have a start.
+    #[must_use]
     pub fn units(&self) -> Vec<Uuid> {
         self.starts.keys().copied().collect()
     }

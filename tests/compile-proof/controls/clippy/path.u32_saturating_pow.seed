@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u32::saturating_pow
+pub fn f(x: u32) {
+    let _value = x.saturating_pow(1u32);
+}

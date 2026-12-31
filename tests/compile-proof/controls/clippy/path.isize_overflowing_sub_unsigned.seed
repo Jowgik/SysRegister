@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: isize::overflowing_sub_unsigned
+pub fn f(x: isize, y: usize) {
+    let _value = x.overflowing_sub_unsigned(y);
+}

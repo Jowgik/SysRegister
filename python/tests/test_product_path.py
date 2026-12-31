@@ -33,6 +33,10 @@ def read_through(named: dict[str, Id]) -> httpx.Request:
                 "origin": ORIGIN,
                 "project": {"wall": WALL, "agent": issue_id()},
                 "environment_wall": {"wall": ENV_WALL, "agent": issue_id()},
+                "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx",
+                "reason": None,
+                "tag": None,
+                "role": None,
                 **named,
             }
             return httpx.Response(200, json=place)

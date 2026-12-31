@@ -1,6 +1,7 @@
 //! Finds the bounds of the UTC calendar month a time stands in.
 
-use crate::answer::utc_parts::{MICROS_PER_SECOND, SECONDS_PER_DAY, utc_parts};
+use crate::answer::utc_parts::utc_parts;
+use base::time::{MICROS_PER_SECOND, SECONDS_PER_DAY};
 use crate::refusal::Refusal;
 
 /// The start and the end of the UTC calendar month that holds `now_micros` (microseconds since 1970-01-01T00:00:00Z):

@@ -15,9 +15,9 @@ impl Part for FactValue {
         put.bytes(&self.encode());
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let fact_type = FactType::from_number(take.number()?)?;
-        Self::decode(fact_type, take.bytes()?)
+        Self::decode_by::<T>(&fact_type, take.bytes()?)
     }
 }
 
@@ -30,7 +30,7 @@ impl Part for Fact {
         self.value().put(put);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         Ok(Self::of(take.id()?, FactValue::take(take)?))
     }
 }

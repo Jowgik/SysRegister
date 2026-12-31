@@ -1,11 +1,12 @@
 //! Yardik's kinds, written as a developer writes them in the definitions file (founder, 2026-11-28: the codebase must model the whole
 //! of Yardik and Parts Hisaab with the kinds and atoms): a vehicle, a place, a sale, the deal that joins a sale to its vehicle, and
 //! the operation that makes a sale. No block: every relation is a membership node and every action an operation kind. Tests use no
-//! assert macro (clippy.toml): each returns `Result<(), String>`.
+//! assert macro (clippy.toml): each returns `Result<(), Failure>`.
 
 use contract::definitions::{Declared, Definitions};
 use contract::names::Names;
 use base::id;
+use support::failure::Failure;
 
 /// Yardik's model of 2026-11-28, five kinds: what a yard holds, what a sale joins, and the one operation that opens a sale.
 const YARDIK: &str = r#"{
@@ -98,31 +99,31 @@ const YARDIK: &str = r#"{
   ]
 }"#;
 
-fn compiled() -> Result<contract::definitions::Compiled, String> {
+fn compiled() -> Result<contract::definitions::Compiled, Failure> {
     let names = Names::of(id::issue());
-    Definitions::parse(YARDIK).map_err(|refused| format!("parse: {refused:?}"))?.compile(&names, YARDIK).map_err(|refused| format!("compile: {refused:?}"))
+    Definitions::parse(YARDIK).map_err(|refused| Failure::from(refused).within("parse"))?.compile(&names, YARDIK).map_err(|refused| Failure::from(refused).within("compile"))
 }
 
 /// Yardik's five kinds are all built from one file: three entities, the deal node and the operation that opens a sale.
 #[test]
-fn correct_yardiks_kinds_are_built_from_one_file() -> Result<(), String> {
+fn correct_yardiks_kinds_are_built_from_one_file() -> Result<(), Failure> {
     let compiled = compiled()?;
     let names: Vec<&str> = compiled.kinds().iter().map(Declared::name).collect();
     if names == ["Vehicle", "Place", "Sale", "Deal", "OpenSale"] {
         Ok(())
     } else {
-        Err(format!("kinds: {names:?}"))
+        Err(Failure::unequal("the kinds", &["Vehicle", "Place", "Sale", "Deal", "OpenSale"], &names))
     }
 }
 
 /// Every kind the file declares has a body and a class, and the deal is the one membership and the sale's maker the one operation.
 #[test]
-fn correct_each_kind_carries_its_body_and_class() -> Result<(), String> {
+fn correct_each_kind_carries_its_body_and_class() -> Result<(), Failure> {
     let compiled = compiled()?;
     let mut classes: Vec<String> = Vec::new();
-    for kind in compiled.kinds().iter() {
+    for kind in compiled.kinds() {
         if kind.body().is_empty() {
-            return Err(format!("{} has no body", kind.name()));
+            return Err(Failure::missing("body of the kind", kind.name()));
         }
         classes.push(format!("{:?}", kind.class()));
     }
@@ -130,6 +131,6 @@ fn correct_each_kind_carries_its_body_and_class() -> Result<(), String> {
     if classes == want {
         Ok(())
     } else {
-        Err(format!("classes: {classes:?}"))
+        Err(Failure::unequal("the classes", &want, &classes))
     }
 }

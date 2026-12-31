@@ -31,7 +31,7 @@ impl Record {
             }
             stored.sort_unstable();
             let (mut made, named): (Vec<_>, Option<&Act>) = match staged {
-                Some((batch, act)) => (crate::wall_path::PathRow::made(self.wall, act.id(), &tree.apply(&batch)?)?.iter().map(|row| row.node()).collect(), Some(act)),
+                Some((batch, act)) => (crate::wall_path::PathRow::made(self.wall, act.id(), &tree.apply(&batch)?)?.iter().map(crate::wall_path::PathRow::node).collect(), Some(act)),
                 None => (Vec::new(), run.last()),
             };
             made.sort_unstable();

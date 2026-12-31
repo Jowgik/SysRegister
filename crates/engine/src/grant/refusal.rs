@@ -20,9 +20,9 @@ pub enum ScopeRefusal {
 
 base::coded! {
     ScopeRefusal passes [HoldsNot = 1]
-    KindOutside = "JG1380",
-    FieldOutside = "JG1381",
-    MovesOver = "JG1383",
+    KindOutside = base::Code::KindOutside,
+    FieldOutside = base::Code::FieldOutside,
+    MovesOver = base::Code::MovesOver,
 }
 
 impl ScopeRefusal {
@@ -32,7 +32,7 @@ impl ScopeRefusal {
         match self {
             Self::KindOutside => Said::Own(Words::new("The act touches a unit of no kind, or of another kind than the grant's kind clause names.", "Touch only units of the kind the grant allows.")),
             Self::FieldOutside => Said::Own(Words::new("The act states a fact whose attribute is not named by the grant's fields clause.", "State only attributes the grant allows, or ask for a wider grant.")),
-            Self::HoldsNot(_) => Said::Passed,
+            Self::HoldsNot(passed) => passed.words(),
             Self::MovesOver => Said::Own(Words::new("The act moves more of a measure than the grant's moves clause allows.", "Move at most the amount the grant allows in one act.")),
         }
     }

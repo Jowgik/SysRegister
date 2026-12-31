@@ -42,7 +42,7 @@ pub enum Operation {
     Erase,
 }
 
-base::numbered!(Operation, number, Refusal::OperationUnknown, Start = 1, State = 2, Retract = 3, Join = 4, Leave = 5, Move = 6, Declare = 7, End = 8, Found = 9, BeginKey = 10, EndKey = 11, Grant = 12, Read = 13, Erase = 14);
+base::numbered!(Operation, number, Refusal::OperationUnknown | SentOperationUnknown, Start = 1, State = 2, Retract = 3, Join = 4, Leave = 5, Move = 6, Declare = 7, End = 8, Found = 9, BeginKey = 10, EndKey = 11, Grant = 12, Read = 13, Erase = 14);
 
 impl Operation {
     /// The id of the action that calls the operation: the one id the operation has, derived from its number alone, so a claim names an

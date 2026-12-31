@@ -13,3 +13,7 @@ crate::step!(Blocks = 9, Record, Compatible, "seal blocks", || Statement::Create
 // The founded walls table is no `Table` either: no commit writes a leaf in it, and a `Table` adds its count and its root to the blocks
 // table's own statement, a step already released.
 crate::step!(FoundedWalls = 56, Listed, Compatible, "founded walls", || Statement::Create(Box::new(tagged(<FoundedRow>::table()))));
+// The refusal units and refusal seals tables are no `Table` for the same released statement: the units are sealed in a log of their own,
+// whose blocks are the seals. Each is compatible: no block, count, root or head of the wall changes, and an earlier build reads neither.
+crate::step!(RefusalUnits = 58, Record, Compatible, "refusal units", || Statement::Create(Box::new(tagged(<RefusalUnitRow>::table()))));
+crate::step!(RefusalSeals = 59, Record, Compatible, "refusal seals", || Statement::Create(Box::new(tagged(<RefusalSealRow>::table()))));

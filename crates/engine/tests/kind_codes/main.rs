@@ -3,15 +3,16 @@
 //! ban 19: no list of refusals is stored), and no code given to two of them. The tables: the unit kinds' (crates/unit), the
 //! operators' the kinds' rules judge with, the engine's kind rules, trigger kinds, declarations, grant scope, reads and held
 //! causes. A refusal passed up whole shows its own table's code, so it is counted once, in its own table. No assert macro
-//! (clippy.toml): the test returns `Result<(), String>`.
+//! (clippy.toml): the test returns `Result<(), Failure>` (`support::failure`).
 
 use std::fmt::Debug;
 use std::path::Path;
+use support::failure::Failure;
 
 /// Every refusal of the table `table` in `file` (from this crate's root), each as `Table::Variant` and its code.
-fn codes<R: Debug>(file: &str, table: &str, read: impl Fn(i64) -> Result<R, base::refusal::Refusal>, code: impl Fn(&R) -> &'static str) -> Result<Vec<(String, &'static str)>, String> {
+fn codes<R: Debug>(file: &str, table: &str, read: impl Fn(i64) -> Result<R, base::refusal::Refusal>, code: impl Fn(&R) -> &'static str) -> Result<Vec<(String, &'static str)>, Failure> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
-    let read_back = ban::table(&source, table, |text| base::code_number(text).map_err(|malformed| format!("{malformed:?}")).and_then(|number| read(number).map_err(|refused| format!("{refused:?}"))), &code)?;
+    let read_back = ban::table(&source, table, |text| Ok(read(base::code_number(text)?)?), &code)?;
     Ok(read_back.iter().map(|refusal| (format!("{file} {table}::{refusal:?}"), code(refusal))).collect())
 }
 
@@ -24,7 +25,7 @@ fn shared(group: &[(String, &'static str)]) -> Option<String> {
 }
 
 #[test]
-fn correct_every_kind_refusal_has_one_code_unique_across_the_engine() -> Result<(), String> {
+fn correct_every_kind_refusal_has_one_code_unique_across_the_engine() -> Result<(), Failure> {
     let mut all = codes("../unit/src/refusal.rs", "Refusal", unit::refusal::Refusal::from_number, unit::refusal::Refusal::code)?;
     // Unbound's three codes (JG1281 to JG1283) moved into the unit refusal table above, read with it.
     all.extend(codes("../unit/src/mods.rs", "ModRefusal", unit::mods::ModRefusal::from_number, unit::mods::ModRefusal::code)?);
@@ -40,9 +41,9 @@ fn correct_every_kind_refusal_has_one_code_unique_across_the_engine() -> Result<
     let groups: Vec<&[(String, &'static str)]> = all.chunk_by(|one, next| one.1 == next.1).collect();
     let sharing: Vec<String> = groups.iter().copied().filter_map(shared).collect();
     if sharing.is_empty() {
-        println!("{} kind refusals in 11 tables, {} codes, none shared", all.len(), groups.len());
+        support::say!("{} kind refusals in 11 tables, {} codes, none shared", all.len(), groups.len());
         Ok(())
     } else {
-        Err(format!("{} code(s) shared by two refusals or more:\n{}", sharing.len(), sharing.join("\n")))
+        Err(Failure::standing("code shared by two refusals or more", &sharing))
     }
 }

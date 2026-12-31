@@ -1,6 +1,6 @@
 //! The reader a proof proved on one wall.
 
-use engine::grant::ReadBy;
+use base::id::Uuid;
 use engine::writer::Writer;
 
 /// The reader a proof proved on one wall. Made only by `Front::proven`, and the only way to a read's scope, so no route decides a scope
@@ -9,6 +9,7 @@ use engine::writer::Writer;
 pub struct Reader {
     /// The writer of the wall read.
     pub(super) writer: Writer,
-    /// Who reads.
-    pub(super) by: ReadBy,
+    /// The agent of the wall that reads: the one a key of the wall proved, the wall's platform administration agent for a superuser's
+    /// read through the portal (ADR 0017).
+    pub(super) agent: Uuid,
 }

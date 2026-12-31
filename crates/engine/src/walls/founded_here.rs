@@ -3,7 +3,7 @@
 use crate::founded::{FoundedColumn, FoundedRow};
 use crate::refusal::Refusal;
 use crate::sheet::Sheet;
-use crate::store::{database_time, wall_ids};
+use crate::store::{Walled, database_time, wall_ids};
 use crate::walls::door::Walls;
 use base::id::Uuid;
 use std::collections::BTreeSet;
@@ -26,12 +26,12 @@ impl Walls {
     /// library's refusal, typed.
     pub(super) async fn list_founded(&self, wall: Uuid) -> Result<(), Refusal> {
         let foundings = self.select_open::<action::node::Row<crate::cause::Cause, base::mark::Read>>(wall, Self::founding_acts(wall)?).await?;
-        let mut link = self.pool.acquire().await?;
-        let at = database_time(&mut link).await?;
+        let mut transaction = Walled::append(&self.pool, wall).await?;
+        let at = database_time(transaction.connection()).await?;
         let mut sheet = Sheet::begin(wall, &self.keys, at).await?;
         for founding in foundings {
             sheet.put(&FoundedRow::of(wall, founding.transaction()))?;
         }
-        sheet.send(&mut link).await
+        sheet.send(transaction).await
     }
 }

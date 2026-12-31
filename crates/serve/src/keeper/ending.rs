@@ -12,7 +12,7 @@ impl Front {
         let Some(seat) = self.seat(opened, keeper).await? else { return Ok(()) };
         let held = self.wall_keys(opened).await?;
         if held.holds(key) && stands(held.named(key)?) {
-            let _ended = Refusal::applied(&opened.writer.apply(keeper.ends(seat, "ends the developer's key", &[key])?).await?)?;
+            let _ended = Refusal::applied(&opened.writer.apply(keeper.ends(&seat,"ends the developer's key", &[key])?).await?)?;
         }
         Ok(())
     }

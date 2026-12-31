@@ -25,6 +25,6 @@ impl Front {
             Target::Sandbox => {}
         }
         let halves = self.standing_halves(&keeper, target).await?;
-        self.raised(wall, ground, Under::Project(keeper.project()), &keeper, &halves).await
+        Box::pin(self.raised(wall, ground, Under::Project(keeper.project()), &keeper, &halves)).await
     }
 }

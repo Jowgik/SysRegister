@@ -64,6 +64,8 @@ impl Judging for Held {
                 | unit::refusal::Refusal::AttributeNotInKind
                 | unit::refusal::Refusal::FactValueRepeated
                 | unit::refusal::Refusal::StateMissing
+                | unit::refusal::Refusal::FactFixed
+                | unit::refusal::Refusal::FinalStateReopened
                 | unit::refusal::Refusal::StepRepeated
                 | unit::refusal::Refusal::StateUnknown
                 | unit::refusal::Refusal::StartStateWrong
@@ -75,6 +77,7 @@ impl Judging for Held {
                 | unit::refusal::Refusal::MemberDegreeWrong
                 | unit::refusal::Refusal::MemberCountWrong
                 | unit::refusal::Refusal::NestingBroken
+                | unit::refusal::Refusal::InnerKindNotDeclared
                 | unit::refusal::Refusal::PairRepeated
                 | unit::refusal::Refusal::CountImpossible
                 | unit::refusal::Refusal::RuleMissing
@@ -90,6 +93,7 @@ impl Judging for Held {
                 | unit::refusal::Refusal::Unsatisfiable
                 | unit::refusal::Refusal::ValueNotDeclared
                 | unit::refusal::Refusal::MarkUnknown
+                | unit::refusal::Refusal::SentMarkUnknown
                 | unit::refusal::Refusal::ComparisonUnknown
                 | unit::refusal::Refusal::ParameterRepeated
                 | unit::refusal::Refusal::ParameterUnknown
@@ -111,7 +115,15 @@ impl Judging for Held {
                 | unit::refusal::Refusal::StepStatesNothing
                 | unit::refusal::Refusal::JoinHoldsNoState
                 | unit::refusal::Refusal::MemberKindNotDeclared
-                | unit::refusal::Refusal::LinkRepeated),
+                | unit::refusal::Refusal::LinkRepeated
+                | unit::refusal::Refusal::CalledNotHeld
+                | unit::refusal::Refusal::CallCycle
+                | unit::refusal::Refusal::CallDepthOver
+                | unit::refusal::Refusal::OptionalOutsideGuard
+                | unit::refusal::Refusal::ItemTypeWrong
+                | unit::refusal::Refusal::GuardNotOptional
+                | unit::refusal::Refusal::EachNotOverList
+                | unit::refusal::Refusal::ListWithoutField),
             )) => Ok(ids.into_iter().map(|node| (node, refusal.clone())).collect()),
             Err(other) => Err(other),
         }

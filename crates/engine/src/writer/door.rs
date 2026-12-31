@@ -4,6 +4,7 @@ use super::message::Envelope;
 use super::time::{Ticket, Time};
 use crate::refusal::Refusal;
 use base::id::Uuid;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
@@ -52,15 +53,18 @@ pub struct Running {
     pub(super) handle: Mutex<Option<JoinHandle<Result<u64, Refusal>>>>,
     /// The refusal the writer's task stopped on, set once by the task before its inbox closes (`Applying::run`).
     pub(super) stopped: Arc<OnceLock<Refusal>>,
+    /// Set by the one `close` that takes the task's end, before the task is told to stop.
+    pub(super) closed: AtomicBool,
 }
 
 impl Running {
     /// Why the writer takes no more: the refusal it stopped on, whole, when it stopped on its own; `WriterClosed` when its owner
-    /// closed it.
+    /// closed it; `WriterCrashed` when neither did, so its task was lost: it ends on its own only once every caller is gone.
     pub(super) fn gone(&self) -> Refusal {
         match self.stopped.get() {
             Some(cause) => Refusal::WriterStopped(Box::new(cause.clone())),
-            None => Refusal::WriterClosed,
+            None if self.closed.load(Ordering::SeqCst) => Refusal::WriterClosed,
+            None => Refusal::WriterCrashed,
         }
     }
 }

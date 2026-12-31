@@ -18,7 +18,7 @@ impl Platform {
     pub(super) async fn opened_seed(keys: &dyn KeyService, wall: Uuid, sealed: &FactRow<Marked>) -> Result<Zeroizing<[u8; secret::BYTES]>, Refusal> {
         let blob = sealed.value().bytes_or(Refusal::PlatformSecretMalformed)?.to_vec();
         let plain = keys.open_value(wall, ValueId::fact(wall, sealed.tx(), sealed.unit(), sealed.attribute()), blob).await.map_err(Refusal::PlatformSecretUnopened)?;
-        let value = plain.fact(FactType::Bytes).map_err(Refusal::PlatformSecretUnopened)?;
+        let value = plain.fact(&FactType::Bytes).map_err(Refusal::PlatformSecretUnopened)?;
         Ok(Zeroizing::new(<[u8; secret::BYTES]>::try_from(value.bytes_or(Refusal::PlatformSecretMalformed)?).map_err(|_not_a_seed| Refusal::PlatformSecretMalformed)?))
     }
 }

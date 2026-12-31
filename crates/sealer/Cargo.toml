@@ -17,6 +17,7 @@ ed25519-dalek.workspace = true
 zeroize.workspace = true
 aws-sdk-s3.workspace = true
 aws-config.workspace = true
+aws-credential-types.workspace = true
 aws-smithy-http-client.workspace = true
 rustls.workspace = true
 rustls-graviola.workspace = true

@@ -2,7 +2,7 @@
 //! against the crates this test was built with, by the one driver (`compile_proof::alone`), and its first line says what must come
 //! of it: `// expect: compiles`, or `// expect: <error code> <text>`.
 
-use crate::common::shown;
+use crate::common::Failure;
 use compile_proof::alone;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ fn own() -> PathBuf {
 }
 
 #[test]
-fn compile_proof_a_decimal_is_made_only_by_its_parser_and_a_scale_past_eighteen_has_no_case() -> Result<(), String> {
+fn compile_proof_a_decimal_is_made_only_by_its_parser_and_a_scale_past_eighteen_has_no_case() -> Result<(), Failure> {
     alone::all(
         "decimal",
         &own(),
@@ -29,7 +29,7 @@ fn compile_proof_a_decimal_is_made_only_by_its_parser_and_a_scale_past_eighteen_
 }
 
 #[test]
-fn compile_proof_order_a_decimal_takes_equal_the_order_operators_and_between_and_no_span_operator_implies_or_second_order() -> Result<(), String> {
+fn compile_proof_order_a_decimal_takes_equal_the_order_operators_and_between_and_no_span_operator_implies_or_second_order() -> Result<(), Failure> {
     let mut named: Vec<(&str, String)> = [
         "decimal-ordered-by-the-operators-compiles.rs",
         "decimal-has-no-span-operator.rs",
@@ -41,16 +41,16 @@ fn compile_proof_order_a_decimal_takes_equal_the_order_operators_and_between_and
     .collect();
     let operators = alone::programs().join("operators");
     let mut theirs = Vec::new();
-    for entry in fs::read_dir(&operators).map_err(|failure| format!("{}: {failure}", operators.display()))? {
-        let path = entry.map_err(shown)?.path();
-        let source = fs::read_to_string(&path).map_err(|failure| format!("{}: {failure}", path.display()))?;
+    for entry in fs::read_dir(&operators).map_err(|failed| Failure::file(&operators, failed))? {
+        let path = entry.map_err(|failed| Failure::file(&operators, failed))?.path();
+        let source = fs::read_to_string(&path).map_err(|failed| Failure::file(&path, failed))?;
         if source.starts_with("// expect: E0277") {
-            let file = path.file_name().and_then(|file| file.to_str()).ok_or_else(|| format!("{}: no name", path.display()))?;
+            let file = path.file_name().and_then(|file| file.to_str()).ok_or_else(|| Failure::missing("name of the program's file", &path))?;
             theirs.push(("operators", file.to_owned()));
         }
     }
     theirs.sort();
-    println!("compile_proof: decimal order: {} programs of tests/compile-proof/programs/operators expect E0277", theirs.len());
+    support::say!("compile_proof: decimal order: {} programs of tests/compile-proof/programs/operators expect E0277", theirs.len());
     named.extend(theirs);
     let pairs: Vec<(&str, &str)> = named.iter().map(|(folder, file)| (*folder, file.as_str())).collect();
     alone::all("decimal order", &own(), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("decimal-order-proof"), &pairs, &alone::ENGINE)

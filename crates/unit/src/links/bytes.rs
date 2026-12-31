@@ -30,32 +30,38 @@ impl Links {
     }
 
     /// The links read back from the end of a body: none when the body ends, else the trailer `put` wrote, each link through `with`,
-    /// the door a declared link goes through.
+    /// the door a declared link goes through. The bool says the extension trailer follows: a count of zero where the links would
+    /// stand marks it when the kind declares no links, or follows the links when it declares some.
     ///
     /// # Errors
-    /// The codec's `BodyMalformed`, passed up whole in `Unit`, for a trailer that states no link: `put` writes none for a kind with
-    /// no links, so those bytes are more than the body should hold, and the codec owns that case. `LinkRepeated`; `NeedUnknown` as
-    /// the abstract unit's refusal of a need's number.
-    pub(crate) fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    /// The codec's refusal of a malformed body, passed up whole in `Unit`, for a trailer that states no link and no extension: `put`
+    /// writes none for a kind with neither, so those bytes are more than the body should hold, and the codec owns that case.
+    /// `LinkRepeated`; the abstract unit's refusal of a need's number, the source's own.
+    pub(crate) fn get<'a, T: Take<'a>>(input: &mut T) -> Result<(Self, bool), Refusal> {
         let mut links = Self::none();
         if input.ended() {
-            return Ok(links);
+            return Ok((links, false));
         }
         let count = input.count()?;
         if count == 0 {
-            // A trailer that states no link is bytes the body should not hold: the codec's BodyMalformed, passed up whole in
-            // Unit, is the one refusal for it. The unit's own BodyMalformed is a count that disagrees with what follows.
-            return Err(Refusal::from(base::refusal::Refusal::BodyMalformed));
+            return Ok((links, true));
         }
         for _each in 0..count {
             let (field, target, through) = (input.text()?, input.text()?, input.text()?);
             let state = if input.yes_no()? { Some(input.text()?) } else { None };
-            let need = Need::from_number(input.number()?)?;
+            let need = Need::taken::<T>(input.number()?)?;
             links = match state {
                 Some(named) => links.with_state(field, target, through, named, need)?,
                 None => links.with(field, target, through, need)?,
             };
         }
-        Ok(links)
+        if input.ended() {
+            return Ok((links, false));
+        }
+        let extension = input.count()?;
+        if extension != 0 {
+            return Err(Refusal::from(T::malformed()));
+        }
+        Ok((links, true))
     }
 }

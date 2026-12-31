@@ -14,6 +14,7 @@ impl Body for Agent {
         out.number(self.access.number());
         self.facets.put(out);
         self.facets.rules().put(out);
+        self.facets.put_marks(out);
     }
 
     /// The kind's start and each step are one act each, which the `shelf` proofs show fit at compile time; an agent moves no value
@@ -22,10 +23,17 @@ impl Body for Agent {
         Ok(())
     }
 
-    fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let access = Access::from_number(input.number()?)?;
         let mut agent = Self { facets: Facets::get(input)?, access };
         agent.facets.get_rules(input)?;
+        if !input.ended() {
+            let extension = input.count()?;
+            if extension != 0 {
+                return Err(Refusal::from(T::malformed()));
+            }
+            agent.facets.get_marks(input)?;
+        }
         Ok(agent)
     }
 }

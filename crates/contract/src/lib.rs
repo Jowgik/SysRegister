@@ -7,23 +7,33 @@
 pub mod acts;
 pub mod answer;
 pub mod anchored;
+pub mod app_refusal;
 pub mod attributes;
 pub mod customer;
 pub mod definitions;
+pub mod effect;
 pub mod export;
 pub mod founding;
+pub mod graph;
+pub mod grouped;
 pub mod key_file;
+pub mod key_words;
 pub mod membership_def;
 pub mod names;
+pub mod operation;
 pub mod operation_def;
 pub mod place;
 pub mod refusal;
+pub mod sdk_codes;
+pub mod sdk_scope;
+pub mod sdk_words;
 pub mod secret;
 pub mod service;
 pub mod state;
 pub mod token;
 pub mod trigger_def;
 pub mod units;
+pub mod updates;
 pub mod usage;
 pub mod webhook;
 pub mod whole;
@@ -119,4 +129,38 @@ pub mod wire;
 /// `GET /v1/walls/{wall}/units/{unit}/dated` under 29.
 /// Version 24 adds `operations` and `grants` to an act's outcome and `operations` to a row of the acts list, each an addition
 /// that leaves the earlier fields in place.
-pub const CONTRACT_VERSION: i64 = 24;
+/// Version 25 adds a refusal answer's `class` field (row 135), each refusal code in one class of one exhaustive table.
+/// Version 26 adds the platform's administration's orders on a product (ADR 0017, points 1 and 3; all additions):
+/// `POST /v1/platform/products/{product}/admin/stop` and `/admin/restore`, proven by the portal's proof, their body the order's `reason`;
+/// and the kinds answer's node field `inner`, the inner kind a nested kind names (row 14); and the telemetry answers' `at` and `since`
+/// read from the request log the database keeps (row 142).
+/// Version 27 adds `POST /v1/walls/{wall}/graph`, one signed graph read over a wall's units, nodes, members, versions and facts
+/// under `Asked` 36 (ADR 0019; all additions).
+/// Version 28 names a wall under its product (gap 1): every path of a wall but its founding is
+/// `/v1/products/{product}/walls/{wall}/...`, and carries the same product in the header `x-sreg-product`; a request without the header is
+/// refused JG1637, one whose header names another product JG1638, and one for a wall that is not the product's JG1639, once its proof
+/// held. The paths of version 27, `/v1/walls/{wall}/...`, are deprecated and served as they were; the contract's `deprecated` lists them.
+/// A key's place answers its `product`. The usage answer folds the wall's own rows and its product's, from its environment's database.
+/// A wall holds one token key: a second `POST` of `token-keys` is refused JG1821 (defects.md row 128). Its settings change by
+/// `POST /v1/products/{product}/walls/{wall}/token-keys/{publishable}/settings`, signed under `Asked` 35, whose body is the settings whole.
+/// Version 28 also adds `POST /v1/products/{product}/walls/{wall}/webhooks/{endpoint}/enable`, signed under `Asked` 17 with the empty
+/// object as its body, which enables an endpoint again after 20 failed attempts in a row disabled it (ADR 0014; founder, 2026-12-15:
+/// "B, user may enable webhook after fixing"); an endpoint the wall does not hold is refused JG1640 (an addition).
+/// Version 33 lets a key's `limit` in the telemetry answers be null, which it is when the front's settings state no limit of requests a
+/// second for the key's environment (founder, 2026-12-30: "no number. a dev can setup if needed. but we don't give."); a front that states
+/// one answers its number as before. A client of version 32 reads a number there and refuses the null.
+/// Version 32 adds the report root changes (all additions): kind readback `required`, `unique`, kind ordered unique keys, rule `form`, step names and
+/// structured `fields`; an act answer's `started` unit ids, `first` delivery marker and repeated refusal `count`, `firstTime`, `lastTime`, `actor`;
+/// key metadata name, reason, developer, tag and role in key answers; and the `json` wire field kind.
+/// Version 31 states the answer of an act and of a founding, and shows a refused one with the words of the unit that owns its code (`says`
+/// and `next`, null for a code whose unit writes none), the `units` it names and what to change of each (`suggestions`); a deploy's
+/// `refused` holds the same words and suggestions, and an act's outcome and a row of the deploys list the words (ADR 0005 section 5; all
+/// additions). It also shows the end of a kind (design.md 4.7; all additions): a deploy's body may say `ends_kinds`, that its caller signs the
+/// steps `deprecate` and `keep`, which are asked of no other caller; a deploy's answer names in `kind_ends` the kinds its file leaves out and
+/// those that end; a kind of the kinds answers its `end`; and an act's body may take a step of a kind's end, `kind_end`, an object of `kind`
+/// and `step`, which is `deprecated`, `kept` or `ends_at` with a time in microseconds. A body without it is stored, hashed and replayed as
+/// it was. And it shows every update of a wall's kinds with its tag and its reason (design.md 4.7; all additions): `updates` on a row of the
+/// deploys list and of the acts list and `update` on a version of a kind; the deploys list names the kinds that `retired`, and lists the acts
+/// that only take a step of a kind's end, with no `carried`; and a deploy's body states its `reason`, which every step is signed with. A body
+/// that states none is served, and its acts say that none was stated.
+pub const CONTRACT_VERSION: i64 = 33;

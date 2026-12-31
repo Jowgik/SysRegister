@@ -119,14 +119,14 @@ class Front:
             self.proof_holds(json.loads(request.headers["jowgik-proof"]), WALL, read_hash(Asked.PLACE, KEY))
             return httpx.Response(
                 200,
-                json={"key": KEY, "name": "jk_key_test_abcdefghijklmnopqrstuvwx", "environment": "sandbox", "origin": ORIGIN, "project": {"wall": WALL, "agent": PROJECT_AGENT}, "environment_wall": {"wall": ENV_WALL, "agent": ENV_AGENT}},
+                json={"key": KEY, "name": "jk_key_test_abcdefghijklmnopqrstuvwx", "environment": "sandbox", "origin": ORIGIN, "project": {"wall": WALL, "agent": PROJECT_AGENT}, "environment_wall": {"wall": ENV_WALL, "agent": ENV_AGENT}, "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx", "reason": None, "tag": None, "role": None},
             )
         sent = json.loads(request.content)
         if request.method == "POST" and path == f"/v1/walls/{ENV_WALL}/acts":
             self.acted.append(from_base64(str(sent["command"])))
             if self.refuse is not None:
                 return httpx.Response(409, json={"outcome": "refused", "code": self.refuse, "transaction": issue_id(), "time": 5})
-            return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1_700_000_000_000_000, "units": []})
+            return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1_700_000_000_000_000, "units": [], "started": []})
         if request.method == "POST" and path.startswith(f"/v1/walls/{ENV_WALL}/units/") and path.endswith("/named"):
             unit = parse_id(path.split("/")[5])
             self.proof_holds(sent["proof"], ENV_WALL, looked_hash(unit, []))

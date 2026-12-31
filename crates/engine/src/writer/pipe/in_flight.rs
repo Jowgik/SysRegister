@@ -8,11 +8,14 @@ use crate::schema::References;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
 
 /// The connections of a wall's writer and the batches in flight on them.
 #[derive(Debug)]
 pub struct Pipe {
     pub(super) asks: Vec<mpsc::Sender<Job>>,
+    /// The writer tasks, one for each connection, whose end the decider hears while it waits (`wake`).
+    pub(super) tasks: Vec<JoinHandle<()>>,
     /// The places of the connections that hold no batch.
     pub(super) free: BTreeSet<usize>,
     pub(super) done: mpsc::Receiver<Done>,

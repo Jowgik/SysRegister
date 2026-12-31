@@ -1,15 +1,19 @@
 """Every refusal is one exception type carrying its JG code (ADR 0005 section 5).
 
-The front answers a refusal as `{"code": ...}`, and an act the engine decided as `{"outcome", "code", "transaction", "time"}`; nothing
-is raised as a string, nothing is swallowed and no field an answer lacks is filled in.
+The front answers a refusal as `{"code": ...}`, and an act the engine decided as `answers.ActAnswer`; nothing is raised as a string,
+nothing is swallowed and no field an answer lacks is filled in.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .base import SregError
 from .ids import Id
+
+if TYPE_CHECKING:
+    from .answers import Suggestion
 
 
 class WireError(SregError):
@@ -51,8 +55,20 @@ RefusalCase = FrontRefused | Unproven | EngineRefused | Repeated
 
 
 @dataclass(frozen=True)
+class RefusalHistory:
+    """The typed attempt history of a repeated refusal, as the front answers it: how many attempts the history holds (the first
+    refusal counted), the writer's time of the first refusal and of the latest attempt, and the agent that made the attempts.
+    Each field is None when a front of an older contract does not name it."""
+
+    count: int | None
+    first_time: int | None
+    last_time: int | None
+    actor: Id | None
+
+
+@dataclass(frozen=True)
 class RefusalWords:
-    """What the front says of a refusal it made itself, and what to do next: the words a developer reads."""
+    """What a refusal says and what to do next, as the unit that owns its code writes them: the words a developer reads."""
 
     says: str
     next: str
@@ -134,6 +150,10 @@ class SregRefusal(SregError):
         words: RefusalWords | None = None,
         cause: RefusalCause = NoCause(),
         place: DefinitionsPlace = NoPlace(),
+        units: tuple[Id, ...] | None = None,
+        suggestions: tuple[Suggestion, ...] | None = None,
+        first: bool | None = None,
+        history: RefusalHistory | None = None,
     ) -> None:
         super().__init__(_words(code, status, came))
         self.code = code
@@ -142,13 +162,24 @@ class SregRefusal(SregError):
         self.words = words
         self.cause = cause
         self.place = place
+        self.units = units
+        """The units and nodes a refused act names, those that break the version a refused move goes to; None when the answer names none of them."""
+        self.suggestions = suggestions
+        """What breaks each unit or node a refused act names, and the change that mends it; None when the answer names none of them."""
+        self.first = first
+        """True when this is the first answer to the act's ask, false for a replay or a repeated outcome; None when the answer names no marker."""
+        self.history = history
+        """The attempt history of a repeated refusal; None when the answer is not repeated or names none of its fields."""
 
 
 class SregTransportError(SregError):
-    """The request never reached an answer: the connection failed."""
+    """The request reached no contract answer: the connection failed, or a gateway or non-JSON HTTP answer arrived instead."""
 
-    def __init__(self, method: str, target: str, failure: Exception) -> None:
-        super().__init__(f"{method} {target} reached no answer: {failure}")
+    def __init__(self, method: str, target: str, failure: Exception, status: int | None = None) -> None:
+        said = " (HTTP " + str(status) + ")" if status is not None else ""
+        super().__init__(f"{method} {target} reached no answer{said}: {failure}")
         self.method = method
         self.target = target
         self.failure = failure
+        self.status = status
+        """The HTTP status of the gateway or non-JSON answer; None when no answer arrived at all."""

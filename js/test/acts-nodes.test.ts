@@ -22,27 +22,22 @@ class FakeHost implements ActHost, NodeHost {
   readonly left: Id[] = [];
   #next = 0;
 
-  constructor(readonly defined: Defined | null) {}
+  constructor(readonly defined: Defined | null, readonly startedShortfall = 0) {}
 
   definitions(): Defined | null {
     return this.defined;
   }
 
-  #applied(): Applied {
+  #applied(started: readonly Id[] = []): Applied {
     this.#next += 1;
-    return { transaction: issueId(), time: BigInt(1_700_000_000_000_000 + this.#next) };
+    return { transaction: issueId(), time: BigInt(1_700_000_000_000_000 + this.#next), units: started, started, first: true };
   }
 
   write(written: WrittenBody): Promise<Applied> {
     this.written.push(written);
-    return Promise.resolve(this.#applied());
-  }
-
-  startedIn(kind: string): Promise<readonly Id[]> {
-    if (kind === "Note") {
-      return Promise.resolve([issueId(), issueId()]);
-    }
-    return Promise.resolve([issueId()]);
+    const parts = (JSON.parse(written.text) as { readonly starts: readonly unknown[] }).starts;
+    const count = Math.max(0, parts.length - this.startedShortfall);
+    return Promise.resolve(this.#applied(Array.from({ length: count }, () => issueId())));
   }
 
   sendMoves(reason: string, moves: readonly Move[]): Promise<Applied> {
@@ -120,8 +115,8 @@ test("acts of several parts write one body of one operation, with reads for expe
   await assert.rejects(async () => acts.transferring().send(), ActEmpty);
 });
 
-test("a start builder reads back one unit per part and refuses a transaction that started another count", async () => {
-  const fake = new FakeHost(null);
+test("a start builder reads back one unit per part and refuses an act answer that named another count", async () => {
+  const fake = new FakeHost(null, 1);
   const acts = new Acts(fake);
   await assert.rejects(async () => acts.starting().add("Note", { status: "draft" }).add("Note", { status: "draft" }).add("Note", { status: "draft" }).send(), StartedUnitsMissing);
   const units = await new Acts(new FakeHost(null)).starting().add("Deal", {}).send();

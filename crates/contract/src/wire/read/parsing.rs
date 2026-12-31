@@ -12,17 +12,16 @@ impl Read {
     /// The read of `POST /v1/walls/{wall}/reads`.
     ///
     /// # Errors
-    /// `BodyNotJson`, `NotBase64`; the abstract unit's refusal of an id; `ProofNotSixtyFourBytes`.
-    pub fn facts(body: &[u8], wall: Uuid) -> Result<Self, Refusal> {
-        let parsed: ReadBody = json(body)?;
-        let target = id::parse(&parsed.unit)?;
-        Ok(Self { target, received: parsed.proof.received(wall, Asked::Facts.hash(target)?)? })
+    /// `NotBase64`; the abstract unit's refusal of an id; `ProofNotSixtyFourBytes`.
+    pub fn facts(body: &ReadBody, wall: Uuid) -> Result<Self, Refusal> {
+        let target = id::parse(&body.unit)?;
+        Ok(Self { target, received: body.proof.received(wall, Asked::Facts.hash(target)?)? })
     }
 
     /// The read of `GET /v1/walls/{wall}/outcomes/{transaction}`: the proof travels in the `jowgik-proof` header, as JSON.
     ///
     /// # Errors
-    /// As `facts`.
+    /// `BodyNotJson` for a header that is not the proof's JSON; as `facts`.
     pub fn outcome(header: &[u8], wall: Uuid, transaction: &str) -> Result<Self, Refusal> {
         let parsed: ProofBody = json(header)?;
         let target = id::parse(transaction)?;

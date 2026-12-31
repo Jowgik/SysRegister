@@ -14,7 +14,7 @@ impl Constraint {
     /// its member column of that atom to the table of the atom, its wall and its id, each the atom's own column. A member of
     /// another atom leaves the column absent, which the reference does not hold.
     #[must_use]
-    pub fn member(atom: Atom) -> TableForeignKey {
+    pub fn member(atom: &Atom) -> TableForeignKey {
         let mut held = TableForeignKey::new();
         let _named = held.name(Iden::to_string(&Self::Member(atom.clone()))).from_tbl(MembershipColumn::Table).from_col(MembershipColumn::Wall).from_col(MembershipColumn::Reference(atom.clone()));
         let _to = match atom {

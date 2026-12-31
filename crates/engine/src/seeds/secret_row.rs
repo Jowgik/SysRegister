@@ -15,7 +15,8 @@ use zeroize::Zeroizing;
 /// Keep `bytes` in `secrets` as the `secret` of `product`, once.
 ///
 /// # Errors
-/// `UniqueViolation` for a product that has one already; the database library's refusal, typed.
+/// `UniqueViolation` for a product that has one already; `RowNotFound` when the database answers that it wrote no row; the database
+/// library's refusal, typed.
 pub(crate) async fn insert(secrets: &PgPool, secret: Secret, product: Uuid, bytes: &Zeroizing<[u8; 32]>) -> Result<(), Refusal> {
     let mut insert = Query::insert();
     let _row = insert
@@ -23,8 +24,7 @@ pub(crate) async fn insert(secrets: &PgPool, secret: Secret, product: Uuid, byte
         .columns([SecretColumn::Product, SecretColumn::Bytes(secret)])
         .values([Expr::val(Cell::Id(product).value()), Expr::val(Cell::Leaf(**bytes).value())])
         .map_err(|_mismatch| UnitRefusal::StatementMismatch)?;
-    let _sent = Prepared::insert(&insert)?.bound().execute(secrets).await?;
-    Ok(())
+    Prepared::insert(&insert)?.one_written(secrets).await
 }
 
 /// The `secret` that `secrets` keeps for `product`, or none.

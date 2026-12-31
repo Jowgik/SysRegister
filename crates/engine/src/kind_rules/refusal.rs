@@ -1,5 +1,5 @@
 //! The rules a kind holds an act to, one variant and one code each (JG1250 to JG1299), as the cause an act is refused with.
-//! JG1252 (NodeCountsNotExact) is retired and never reused: a node count is refused by the membership kind's own refusal.
+//! JG1252 (`NodeCountsNotExact`) is retired and never reused: a node count is refused by the membership kind's own refusal.
 
 use crate::words::{Said, Words};
 
@@ -94,29 +94,29 @@ pub enum Rule {
 
 base::coded! {
     Rule passes [Unit = 1, Node = 2, Firing = 3, Seal = 4, Action = 5]
-    StateStepNotAllowed = "JG1250",
-    LegsNotBalanced = "JG1251",
-    UnitOfNoKindInForce = "JG1253",
-    VersionRepeated = "JG1254",
-    VersionNotNext = "JG1255",
-    ClassChanged = "JG1256",
-    BodyMalformed = "JG1257",
-    UnitWithoutKind = "JG1258",
-    MoveBreaksUnit = "JG1259",
-    NodeStateUnreadable = "JG1263",
-    NodeRuleNotHeld = "JG1264",
-    OperationNotHeld = "JG1260",
-    OperationArgumentsWrong = "JG1261",
-    UnitArgumentUnknown = "JG1279",
-    UnitArgumentWrongKind = "JG1280",
-    LinkTargetUnknown = "JG1352",
-    LinkTargetWrongKind = "JG1353",
-    OperationVersionNotInForce = "JG1262",
-    ClosedKindCalledDirect = "JG1267",
-    DeclaringActAbsent = "JG1291",
-    DeclaringActNotTheVersion = "JG1294",
-    DeclaringBlockHeadNotItsFields = "JG1295",
-    TriggerKindCarried = "JG1296",
+    StateStepNotAllowed = base::Code::StateStepNotAllowed,
+    LegsNotBalanced = base::Code::LegsNotBalanced,
+    UnitOfNoKindInForce = base::Code::UnitOfNoKindInForce,
+    VersionRepeated = base::Code::VersionRepeated,
+    VersionNotNext = base::Code::VersionNotNext,
+    ClassChanged = base::Code::ClassChanged,
+    BodyMalformed = base::Code::KindBodyMalformed,
+    UnitWithoutKind = base::Code::UnitWithoutKind,
+    MoveBreaksUnit = base::Code::MoveBreaksUnit,
+    NodeStateUnreadable = base::Code::NodeStateUnreadable,
+    NodeRuleNotHeld = base::Code::NodeRuleNotHeld,
+    OperationNotHeld = base::Code::OperationNotHeld,
+    OperationArgumentsWrong = base::Code::OperationArgumentsWrong,
+    UnitArgumentUnknown = base::Code::UnitArgumentUnknown,
+    UnitArgumentWrongKind = base::Code::UnitArgumentWrongKind,
+    LinkTargetUnknown = base::Code::KindLinkTargetUnknown,
+    LinkTargetWrongKind = base::Code::LinkTargetWrongKind,
+    OperationVersionNotInForce = base::Code::OperationVersionNotInForce,
+    ClosedKindCalledDirect = base::Code::ClosedKindCalledDirect,
+    DeclaringActAbsent = base::Code::DeclaringActAbsent,
+    DeclaringActNotTheVersion = base::Code::DeclaringActNotTheVersion,
+    DeclaringBlockHeadNotItsFields = base::Code::DeclaringBlockHeadNotItsFields,
+    TriggerKindCarried = base::Code::TriggerKindCarried,
 }
 
 impl Rule {
@@ -124,7 +124,11 @@ impl Rule {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Node(_) | Self::Firing(_) | Self::Seal(_) | Self::Action(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Node(passed) => passed.words(),
+            Self::Firing(passed) => passed.words(),
+            Self::Seal(passed) => passed.words(),
+            Self::Action(passed) => passed.words(),
             Self::StateStepNotAllowed => Said::Own(Words::new("A unit moves between two states by a step its kind does not name.", "Use a step the kind declares between those states.")),
             Self::LegsNotBalanced => Said::Own(Words::new("The value changes of an act are in a measure the kind does not declare, or do not sum to zero in a measure.", "Use only declared measures and make each measure sum to zero.")),
             Self::UnitOfNoKindInForce => Said::Own(Words::new("A unit or node is pinned to a kind the organization has not declared, a version above the one in force, or a kind of another class.", "Use the kind version in force for the unit or node.")),
@@ -155,6 +159,13 @@ impl Rule {
 impl From<base::refusal::Refusal> for Rule {
     fn from(refusal: base::refusal::Refusal) -> Self {
         Self::Unit(unit::refusal::Refusal::Unit(refusal))
+    }
+}
+
+/// The operators' refusal as the kind unit passes it up: a count of a node's members past the range of its integer, or below zero.
+impl From<operators::refusal::Refusal> for Rule {
+    fn from(refusal: operators::refusal::Refusal) -> Self {
+        Self::Unit(unit::refusal::Refusal::Operator(refusal))
     }
 }
 

@@ -7,6 +7,7 @@ use crate::transactions::atomicity::Atomicity;
 use crate::transactions::effect::Effect;
 use crate::transactions::kind::Transaction;
 use base::codec::{Put, Take};
+use base::id::Uuid;
 
 impl Body for Transaction {
     const CLASS: Class = Class::Transaction;
@@ -28,19 +29,11 @@ impl Body for Transaction {
         if self.effects.is_empty() { Err(Refusal::EffectsNone) } else { Ok(()) }
     }
 
-    fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let atomicity = Atomicity::from_number(input.number()?)?;
-        let count = input.count()?;
-        let mut effects = Vec::with_capacity(count);
-        for _each in 0..count {
-            effects.push(Effect::from_number(input.number()?)?);
-        }
-        let named = input.count()?;
-        let mut marked = Vec::with_capacity(named);
-        for _each in 0..named {
-            marked.push((input.id()?, Sensitivity::from_number(input.number()?)?));
-        }
+        let effects = input.each(|input| Effect::from_number(input.number()?))?;
+        let marked = input.each(|input| -> Result<(Uuid, Sensitivity), Refusal> { Ok((input.id()?, Sensitivity::taken::<T>(input.number()?)?)) })?;
         let kind = Self::allowing(&effects, &marked)?;
-        if kind.effects.len() == count && kind.attributes.len() == named && kind.atomicity == atomicity { Ok(kind) } else { Err(Refusal::BodyMalformed) }
+        if kind.effects.len() == effects.len() && kind.attributes.len() == marked.len() && kind.atomicity == atomicity { Ok(kind) } else { Err(Refusal::BodyMalformed) }
     }
 }

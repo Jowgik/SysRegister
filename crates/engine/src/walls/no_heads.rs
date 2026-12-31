@@ -13,11 +13,11 @@ pub enum NoHeads {
 }
 
 impl HeadSource for NoHeads {
-    fn latest(&self, _wall: Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Anchored, seal::refusal::Refusal>> + Send + '_>> {
+    fn latest(&self, _wall: Uuid) -> std::pin::Pin<Box<dyn Future<Output = Result<Anchored, seal::refusal::Refusal>> + Send + '_>> {
         Box::pin(std::future::ready(Ok(Anchored::Nothing)))
     }
 
-    fn at(&self, _wall: Uuid, _number: i64) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Anchored, seal::refusal::Refusal>> + Send + '_>> {
+    fn at(&self, _wall: Uuid, _number: i64) -> std::pin::Pin<Box<dyn Future<Output = Result<Anchored, seal::refusal::Refusal>> + Send + '_>> {
         Box::pin(std::future::ready(Ok(Anchored::Nothing)))
     }
 }

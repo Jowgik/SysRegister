@@ -31,7 +31,7 @@ use engine::walls::Walls;
 use engine::writer::{Clock, Writer};
 use fixture::lane::{connect, count, recorded, rows, Lane};
 use fixture::mounted::{one, Mounting as _};
-use fixture::outcome::{run, shown};
+use fixture::outcome::run;
 use fixture::shared::STOCK;
 use fixture::world::World;
 use seal::publish::Publication;
@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use store::record::start::StartColumn;
 use store::record::state::VersionColumn;
+use support::failure::Failure;
 use tokio::sync::Barrier;
 use tokio::task::JoinHandle;
 use transaction::Header;
@@ -62,25 +63,26 @@ const FLOOR_WRITES_A_SECOND: u128 = 500;
 const FLOOR_P99_MICROS: u128 = 50_000;
 
 /// A count that must not wrap.
-fn plus(held: usize, more: usize) -> Result<usize, String> {
-    held.checked_add(more).ok_or_else(|| String::from("a count past usize"))
+fn plus(held: usize, more: usize) -> Result<usize, Failure> {
+    held.checked_add(more).ok_or_else(|| Failure::overflow("a count"))
 }
 
 /// Print a reading as passed or failed, and count its failure.
-fn report(name: &str, reading: Result<String, String>, failed: &mut usize) {
+fn report(name: &str, reading: Result<String, Failure>, failed: &mut usize) -> Result<(), Failure> {
     match reading {
-        Ok(line) => println!("reading {name}: PASS {line}"),
+        Ok(line) => support::say!("reading {name}: PASS {line}"),
         Err(why) => {
-            *failed = failed.saturating_add(1);
-            println!("reading {name}: FAILED {why}");
+            support::say!("reading {name}: FAILED {why}");
+            *failed = plus(*failed, 1)?;
         }
     }
+    Ok(())
 }
 
 /// A hash as its 64 hex characters.
 fn hex32(bytes: [u8; 32]) -> String {
     bytes.iter().fold(String::with_capacity(64), |mut text, byte| {
-        text.push_str(&format!("{byte:02x}"));
+        text.extend([format!("{byte:02x}")]);
         text
     })
 }
@@ -96,7 +98,7 @@ struct Counts {
 }
 
 /// How many rows each table holds, read through the wall's own writer.
-async fn counts(lane: &Lane, writer: &Writer) -> Result<Counts, String> {
+async fn counts(lane: &Lane, writer: &Writer) -> Result<Counts, Failure> {
     Ok(Counts {
         starts: count(&lane.walls, writer, StartColumn::Table).await?,
         versions: count(&lane.walls, writer, VersionColumn::Table).await?,
@@ -107,9 +109,9 @@ async fn counts(lane: &Lane, writer: &Writer) -> Result<Counts, String> {
 }
 
 /// `label` grew from `was` to `now`, by exactly `want`; or why not.
-fn grew(label: &str, was: i64, now: i64, want: i64) -> Result<(), String> {
-    let grown = now.checked_sub(was).ok_or_else(|| format!("{label} went down from {was} to {now}"))?;
-    if grown == want { Ok(()) } else { Err(format!("{label} grew by {grown}, not the {want} acts applied")) }
+fn grew(label: &str, was: i64, now: i64, want: i64) -> Result<(), Failure> {
+    let grown = now.checked_sub(was).ok_or_else(|| Failure::overflow("the rows after less the rows before").within(&(label, was, now)))?;
+    if grown == want { Ok(()) } else { Err(Failure::unequal("the rows a table grew by, one an act applied", &want, &grown).within(label)) }
 }
 
 /// What a reader saw while the writers ran.
@@ -127,7 +129,8 @@ struct Raced {
     rounds: usize,
     applied: usize,
     conflicts: usize,
-    others: Vec<String>,
+    /// Each other answer, with its round.
+    others: Vec<(usize, Result<Outcome, Refusal>)>,
     before: Counts,
     after: Counts,
     seen: Seen,
@@ -135,22 +138,22 @@ struct Raced {
 
 /// One engine over the wall's database, holding the same wall keys as the first engine: a second writer cannot be refused by
 /// the first process, which is what lets several writers hold one wall at once (attack/race.rs).
-async fn second_engine(lane: &Lane) -> Result<Walls, String> {
+async fn second_engine(lane: &Lane) -> Result<Walls, Failure> {
     connect(&lane.url, 16, Arc::clone(&lane.keys)).await
 }
 
 /// Bar 8: a second writer for the open wall on the same engine is refused `WallAlreadyOpen`.
-async fn same_engine_refused(walls: &Walls, header: &Header<Cause, base::mark::Read>) -> Result<String, String> {
+async fn same_engine_refused(walls: &Walls, header: &Header<Cause, base::mark::Read>) -> Result<String, Failure> {
     match walls.open(header, Clock::System).await {
         Err(Refusal::WallAlreadyOpen) => Ok(String::from("the second writer on the same engine is refused WallAlreadyOpen; the one writer is ordered")),
-        Ok(_started) => Err(String::from("a second writer was started for a wall already open")),
-        Err(other) => Err(format!("the second writer was refused {other:?}, not WallAlreadyOpen")),
+        Ok(started) => Err(Failure::unrefused(&Refusal::WallAlreadyOpen, &started).within("a second writer started for a wall already open")),
+        Err(other) => Err(Failure::unrefused(&Refusal::WallAlreadyOpen, &other).within("the second writer, refused as another")),
     }
 }
 
 /// A reader's turns: the blocks first, then the versions and their transactions, so a version whose transaction is missing is a
 /// row seen before its commit; the blocks' numbers must always be a prefix of the chain.
-async fn poll(walls: Arc<Walls>, writer: Writer, done: Arc<AtomicBool>) -> Result<Seen, String> {
+async fn poll(walls: Arc<Walls>, writer: Writer, done: Arc<AtomicBool>) -> Result<Seen, Failure> {
     let mut seen = Seen { worst_unpaired: 0, gaps: 0, reads: 0 };
     while !done.load(Ordering::SeqCst) {
         let blocks: Vec<BlockRow<base::mark::Read>> = rows(&walls, &writer, BlockColumn::Table).await?;
@@ -158,12 +161,12 @@ async fn poll(walls: Arc<Walls>, writer: Writer, done: Arc<AtomicBool>) -> Resul
         let headers: Vec<Header<Cause, base::mark::Read>> = rows(&walls, &writer, store::transaction::Column::Table).await?;
         let sequences: BTreeSet<i64> = blocks.iter().map(BlockRow::sequence).collect();
         if let Some(most) = sequences.iter().next_back().copied() {
-            let held = i64::try_from(sequences.len()).map_err(shown)?;
+            let held = i64::try_from(sequences.len())?;
             if held != most {
                 seen.gaps = plus(seen.gaps, 1)?;
             }
         }
-        let known: BTreeSet<Uuid> = headers.iter().map(|header| header.id()).collect();
+        let known: BTreeSet<Uuid> = headers.iter().map(Header::id).collect();
         let unpaired = versions.iter().filter(|version| !known.contains(&version.tx())).count();
         seen.worst_unpaired = seen.worst_unpaired.max(unpaired);
         seen.reads = plus(seen.reads, 1)?;
@@ -173,25 +176,25 @@ async fn poll(walls: Arc<Walls>, writer: Writer, done: Arc<AtomicBool>) -> Resul
 
 /// The race: several engines' writers on the one wall, `ROUNDS` times, each writer's ask behind a barrier; readers poll all the
 /// while. Returns what each ask got and how the record grew.
-async fn exercise(world: &World, lane: &Lane, first: Writer, header: &Header<Cause, base::mark::Read>) -> Result<Raced, String> {
+async fn exercise(world: &World, lane: &Lane, first: Writer, header: &Header<Cause, base::mark::Read>) -> Result<Raced, Failure> {
     // One engine cannot hold two writers of a wall, so every other writer comes from an engine of its own over the same
     // database and keys. The engines stay alive for the whole race.
     let mut engines: Vec<Walls> = Vec::new();
     let mut writers: Vec<Writer> = vec![first.clone()];
     for _extra in 1..WRITERS {
         let engine = second_engine(lane).await?;
-        let writer = engine.open(header, Clock::System).await.map_err(shown)?;
+        let writer = engine.open(header, Clock::System).await?;
         engines.push(engine);
         writers.push(writer);
     }
     let before = counts(lane, &first).await?;
     let done = Arc::new(AtomicBool::new(false));
-    let readers: Vec<JoinHandle<Result<Seen, String>>> = (0..READERS)
+    let readers: Vec<JoinHandle<Result<Seen, Failure>>> = (0..READERS)
         .map(|_reader| tokio::spawn(poll(Arc::clone(&lane.walls), first.clone(), Arc::clone(&done))))
         .collect();
     let mut applied = 0_usize;
     let mut conflicts = 0_usize;
-    let mut others: Vec<String> = Vec::new();
+    let mut others: Vec<(usize, Result<Outcome, Refusal>)> = Vec::new();
     for round in 0..ROUNDS {
         let gate = Arc::new(Barrier::new(writers.len()));
         let mut handles: Vec<JoinHandle<Result<Outcome, Refusal>>> = Vec::new();
@@ -204,18 +207,18 @@ async fn exercise(world: &World, lane: &Lane, first: Writer, header: &Header<Cau
             }));
         }
         for handle in handles {
-            let answer = handle.await.map_err(shown)?;
+            let answer = handle.await?;
             match answer {
                 Ok(Outcome::Applied(_)) => applied = plus(applied, 1)?,
                 Err(Refusal::UniqueViolation(_)) => conflicts = plus(conflicts, 1)?,
-                other => others.push(format!("round {round}: {other:?}")),
+                other => others.push((round, other)),
             }
         }
     }
     done.store(true, Ordering::SeqCst);
     let mut seen = Seen { worst_unpaired: 0, gaps: 0, reads: 0 };
     for reader in readers {
-        let held = reader.await.map_err(shown)??;
+        let held = reader.await??;
         seen.worst_unpaired = seen.worst_unpaired.max(held.worst_unpaired);
         seen.gaps = seen.gaps.max(held.gaps);
         seen.reads = plus(seen.reads, held.reads)?;
@@ -228,19 +231,19 @@ async fn exercise(world: &World, lane: &Lane, first: Writer, header: &Header<Cau
 impl Raced {
     /// Bar 9: every ask got one answer, Applied or the key's refusal; the units grew by the applied acts; and no other refusal
     /// came back, so no deadlock, lock timeout or serialization failure.
-    fn concurrency(&self) -> Result<String, String> {
-        let asks = self.writers.checked_mul(self.rounds).ok_or_else(|| String::from("a count past usize"))?;
-        let answered = self.applied.checked_add(self.conflicts).and_then(|some| some.checked_add(self.others.len())).ok_or_else(|| String::from("a count past usize"))?;
+    fn concurrency(&self) -> Result<String, Failure> {
+        let asks = self.writers.checked_mul(self.rounds).ok_or_else(|| Failure::overflow("the count of asks"))?;
+        let answered = self.applied.checked_add(self.conflicts).and_then(|some| some.checked_add(self.others.len())).ok_or_else(|| Failure::overflow("the count of answers"))?;
         if answered != asks {
-            return Err(format!("{answered} answers for {asks} asks"));
+            return Err(Failure::unequal("the answers, one an ask", &asks, &answered));
         }
         if !self.others.is_empty() {
-            return Err(format!("{} asks got neither an applied act nor the key's refusal: {}", self.others.len(), self.others.join("; ")));
+            return Err(Failure::standing("answer that is neither an applied act nor the key's refusal", &self.others));
         }
         if self.conflicts == 0 {
-            return Err(format!("{} writers never met the key on (wall, sequence): the race did not happen", self.writers));
+            return Err(Failure::unequal("the times the writers met the key on (wall, sequence), or the race did not happen", "1 or more", &self.conflicts));
         }
-        let applied = i64::try_from(self.applied).map_err(shown)?;
+        let applied = i64::try_from(self.applied)?;
         for (label, was, now) in [
             ("starts", self.before.starts, self.after.starts),
             ("versions", self.before.versions, self.after.versions),
@@ -258,48 +261,45 @@ impl Raced {
 }
 
 /// Bar 8: no reader saw a version before its transaction, the chain of blocks never had a gap, and the readers ran.
-fn no_uncommitted(raced: &Raced) -> Result<String, String> {
+fn no_uncommitted(raced: &Raced) -> Result<String, Failure> {
     if raced.seen.reads == 0 {
-        return Err(String::from("no reader ran while the writers ran"));
+        return Err(Failure::unequal("the reads made while the writers ran", "1 or more", &raced.seen.reads));
     }
     if raced.seen.worst_unpaired == 0 && raced.seen.gaps == 0 {
         Ok(format!("{} reads during the rounds saw 0 versions before their transaction and 0 chain gaps", raced.seen.reads))
     } else {
-        Err(format!(
-            "a reader saw {} versions before their commit and {} chain gaps in {} reads",
-            raced.seen.worst_unpaired, raced.seen.gaps, raced.seen.reads
-        ))
+        Err(Failure::unequal("the versions seen before their commit and the chain gaps", &(0_usize, 0_usize), &raced.seen))
     }
 }
 
 /// Bar 2: the blocks are a total order with no gap, the record rebuilds the last block's root, the seal verifies, and the
 /// record replayed in commit order on a second database gives 0 findings.
-async fn deterministic(lane: &Lane, writer: &Writer) -> Result<String, String> {
-    let record = Record::read(&lane.walls, writer).await.map_err(shown)?;
-    let (recovery, findings) = record.recover().map_err(shown)?;
+async fn deterministic(lane: &Lane, writer: &Writer) -> Result<String, Failure> {
+    let record = Record::read(&lane.walls, writer).await?;
+    let (recovery, findings) = record.recover()?;
     let mut blocks: Vec<BlockRow<base::mark::Read>> = rows(&lane.walls, writer, BlockColumn::Table).await?;
     blocks.sort_by_key(BlockRow::sequence);
-    let last = blocks.last().ok_or_else(|| String::from("the wall has no block"))?;
+    let last = blocks.last().ok_or_else(|| Failure::missing("block of the wall", &blocks))?;
     let mut sequences: Vec<i64> = blocks.iter().map(BlockRow::sequence).collect();
     sequences.sort_unstable();
-    let want: Vec<i64> = (1..=i64::try_from(sequences.len()).map_err(shown)?).collect();
+    let want: Vec<i64> = (1..=i64::try_from(sequences.len())?).collect();
     if sequences != want {
-        return Err(format!("the blocks are numbered {sequences:?}, not 1 to {} with no gap or fork", sequences.len()));
+        return Err(Failure::unequal("the numbers of the blocks, with no gap or fork", &want, &sequences));
     }
     if last.wall_root() != recovery.root() {
-        return Err(format!("the last block holds root {}, the record rebuilds to {}", hex32(last.wall_root()), hex32(recovery.root())));
+        return Err(Failure::unequal("the root the last block holds, the one the record rebuilds", &hex32(recovery.root()), &hex32(last.wall_root())));
     }
     if !findings.is_empty() {
-        return Err(format!("the record's own rebuild found {:?}", findings));
+        return Err(Failure::standing("finding of the record's own rebuild", &findings));
     }
-    let sealed = lane.walls.verify(writer, &Publication::Nothing).await.map_err(shown)?;
+    let sealed = lane.walls.verify(writer, &Publication::Nothing).await?;
     if !sealed.findings().is_empty() {
-        return Err(format!("the seal verified {} blocks and found {:?}", sealed.blocks(), sealed.findings()));
+        return Err(Failure::standing("finding of the seal over the wall's blocks", sealed.findings()).within(&("blocks", sealed.blocks())));
     }
     let rerun = lane.sharing().await?;
-    let replay = record.check(&rerun.walls).await.map_err(shown)?;
+    let replay = record.check(&rerun.walls).await?;
     if !replay.is_empty() {
-        return Err(format!("the replay on a second database gave {} findings: {:?}", replay.len(), replay));
+        return Err(Failure::standing("finding of the replay on a second database", &replay));
     }
     Ok(format!(
         "{} acts in {} blocks, root {} rebuilt, seal {} findings, replay on a second database 0 findings",
@@ -319,16 +319,16 @@ struct Measured {
 }
 
 impl Measured {
-    fn percentile(&self, per_hundred: usize) -> Result<u128, String> {
+    fn percentile(&self, per_hundred: usize) -> Result<u128, Failure> {
         let mut sorted: Vec<Duration> = self.latencies.clone();
         sorted.sort_unstable();
-        let place = sorted.len().checked_mul(per_hundred).and_then(|scaled| scaled.checked_div(100)).ok_or_else(|| String::from("a place past usize"))?;
-        let place = place.min(sorted.len().saturating_sub(1));
-        sorted.get(place).map(Duration::as_micros).ok_or_else(|| String::from("no latency measured"))
+        let place = sorted.len().checked_mul(per_hundred).and_then(|scaled| scaled.checked_div(100)).ok_or_else(|| Failure::overflow("the place of a percentile"))?;
+        let place = place.min(sorted.len().checked_sub(1).ok_or_else(|| Failure::missing("latency measured", &sorted))?);
+        sorted.get(place).map(Duration::as_micros).ok_or_else(|| Failure::missing("latency measured at this place, of this many", &(place, sorted.len())))
     }
 
-    fn line(&self, side: &str) -> Result<String, String> {
-        let per_second = u128::try_from(self.sales).map_err(shown)?.checked_mul(1_000_000).and_then(|scaled| scaled.checked_div(self.elapsed.as_micros().max(1))).ok_or_else(|| String::from("a rate past u128"))?;
+    fn line(&self, side: &str) -> Result<String, Failure> {
+        let per_second = u128::try_from(self.sales)?.checked_mul(1_000_000).and_then(|scaled| scaled.checked_div(self.elapsed.as_micros().max(1))).ok_or_else(|| Failure::overflow("the sales a second"))?;
         Ok(format!(
             "{side}: {} sales in {} ms, {per_second} sales a second, p50 {} us, p99 {} us",
             self.sales,
@@ -350,7 +350,7 @@ struct Sales {
 /// retried on the (wall, sequence) key it loses, so the reading is the acts the shape actually applies; sales a second and p50
 /// and p99 printed against R15's floor. The plain side is the same box's `speed_plain` bar; this rate against that one is
 /// design.md section 14's line. The cell's 10 companies and 200,000 units are `bars load_`, a bar 14 run of its own.
-async fn speed(lane: &Lane, header: &Header<Cause, base::mark::Read>, world: World, setup: Writer) -> Result<String, String> {
+async fn speed(lane: &Lane, header: &Header<Cause, base::mark::Read>, world: World, setup: Writer) -> Result<String, Failure> {
     let mut items: Vec<Uuid> = Vec::new();
     for _item in 0..ITEMS {
         items.push(world.began(&setup, World::sides(false, true), STOCK, "an item").await?);
@@ -364,30 +364,30 @@ async fn speed(lane: &Lane, header: &Header<Cause, base::mark::Read>, world: Wor
     let mut writers: Vec<Writer> = Vec::new();
     for _writer in 0..WRITERS {
         let engine = second_engine(lane).await?;
-        let writer = engine.open(header, Clock::System).await.map_err(shown)?;
+        let writer = engine.open(header, Clock::System).await?;
         engines.push(engine);
         writers.push(writer);
     }
     let items = Arc::new(items);
     let gate = Arc::new(Barrier::new(WRITERS));
     let started = Instant::now();
-    let mut handles: Vec<JoinHandle<Result<Sales, String>>> = Vec::new();
+    let mut handles: Vec<JoinHandle<Result<Sales, Failure>>> = Vec::new();
     for (writer_place, writer) in writers.into_iter().enumerate() {
         let (world, gate, items) = (world.clone(), Arc::clone(&gate), Arc::clone(&items));
-        let buyer = buyers.get(writer_place).copied().ok_or_else(|| String::from("no buyer"))?;
+        let buyer = buyers.get(writer_place).copied().ok_or_else(|| Failure::missing("buyer of this writer", &(writer_place, &buyers)))?;
         handles.push(tokio::spawn(async move {
             let _turn = gate.wait().await;
             let mut latencies = Vec::with_capacity(SALES_PER_WRITER);
             let mut conflicts = 0_usize;
             for sale in 0..SALES_PER_WRITER {
-                let place = sale.checked_mul(WRITERS).and_then(|scaled| scaled.checked_add(writer_place)).and_then(|at| at.checked_rem(ITEMS)).ok_or_else(|| String::from("a place past usize"))?;
-                let item = items.get(place).copied().ok_or_else(|| String::from("no item"))?;
+                let place = sale.checked_mul(WRITERS).and_then(|scaled| scaled.checked_add(writer_place)).and_then(|at| at.checked_rem(ITEMS)).ok_or_else(|| Failure::overflow("the place of the item of a sale"))?;
+                let item = items.get(place).copied().ok_or_else(|| Failure::missing("item at this place, of this many", &(place, items.len())))?;
                 let began = Instant::now();
                 let mut tries = 0_usize;
                 loop {
                     tries = plus(tries, 1)?;
                     if tries > TRIES {
-                        return Err(format!("a sale lost the (wall, sequence) key {tries} times"));
+                        return Err(Failure::unequal("the times a sale lost the (wall, sequence) key, at most", &TRIES, &tries));
                     }
                     let command = world.command("a sale", vec![world.path(1, item, buyer)?])?;
                     match writer.apply(command).await {
@@ -396,7 +396,7 @@ async fn speed(lane: &Lane, header: &Header<Cause, base::mark::Read>, world: Wor
                             break;
                         }
                         Err(Refusal::UniqueViolation(_)) => conflicts = plus(conflicts, 1)?,
-                        other => return Err(format!("a sale through the engine was not applied: {other:?}")),
+                        other => return Err(Failure::unequal("the outcome of a sale through the engine", "Applied", &other)),
                     }
                 }
             }
@@ -406,27 +406,27 @@ async fn speed(lane: &Lane, header: &Header<Cause, base::mark::Read>, world: Wor
     let mut measured = Measured { sales: 0, elapsed: Duration::ZERO, latencies: Vec::new() };
     let mut conflicts = 0_usize;
     for handle in handles {
-        let sales = handle.await.map_err(shown)??;
+        let sales = handle.await??;
         measured.latencies.extend(sales.times);
         conflicts = plus(conflicts, sales.retried)?;
     }
     measured.elapsed = started.elapsed();
     measured.sales = measured.latencies.len();
     drop(engines);
-    let line = measured.line("through the multi-writer shape")?;
-    let per_second = u128::try_from(measured.sales).map_err(shown)?.checked_mul(1_000_000).and_then(|scaled| scaled.checked_div(measured.elapsed.as_micros().max(1))).ok_or_else(|| String::from("a rate past u128"))?;
+    let told = measured.line("through the multi-writer shape")?;
+    let per_second = u128::try_from(measured.sales)?.checked_mul(1_000_000).and_then(|scaled| scaled.checked_div(measured.elapsed.as_micros().max(1))).ok_or_else(|| Failure::overflow("the sales a second"))?;
     let p99 = measured.percentile(99)?;
     if per_second < FLOOR_WRITES_A_SECOND {
-        return Err(format!("{line}: {per_second} writes a second is under R15's floor of {FLOOR_WRITES_A_SECOND}"));
+        return Err(Failure::unequal("the writes a second, at or over R15's floor", &FLOOR_WRITES_A_SECOND, &per_second).within(&told));
     }
     if p99 > FLOOR_P99_MICROS {
-        return Err(format!("{line}: p99 {p99} us is over R15's floor of {FLOOR_P99_MICROS} us"));
+        return Err(Failure::unequal("the p99 in microseconds, at or under R15's 50 ms", &FLOOR_P99_MICROS, &p99).within(&told));
     }
-    Ok(format!("{line}, {conflicts} sales retried on the (wall, sequence) key; the plain side is the same box's speed_plain bar, kept beside this log"))
+    Ok(format!("{told}, {conflicts} sales retried on the (wall, sequence) key; the plain side is the same box's speed_plain bar, kept beside this log"))
 }
 
 #[test]
-fn probe_the_multi_writer_shape_on_five_bars() -> Result<(), String> {
+fn probe_the_multi_writer_shape_on_five_bars() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting();
         let (lane, first) = one(&mut world).await?;
@@ -434,23 +434,23 @@ fn probe_the_multi_writer_shape_on_five_bars() -> Result<(), String> {
         let header = recorded(&lane.walls, &first).await?;
         let mut failed = 0_usize;
 
-        report("bar 8 second writer on one engine", same_engine_refused(&lane.walls, &header).await, &mut failed);
+        report("bar 8 second writer on one engine", same_engine_refused(&lane.walls, &header).await, &mut failed)?;
         let raced = exercise(&world, &lane, first.clone(), &header).await?;
-        report("bar 9 concurrency", raced.concurrency(), &mut failed);
-        report("bar 8 isolation", no_uncommitted(&raced), &mut failed);
-        report("bar 2 determinism", deterministic(&lane, &first).await, &mut failed);
-        println!("reading bar 11 compile proof: N/A the multi-writer shape adds no type, so the compiler has no new wrong state to refuse; the shipped one-writer types' proof is tests/compile-proof, run by the build");
+        report("bar 9 concurrency", raced.concurrency(), &mut failed)?;
+        report("bar 8 isolation", no_uncommitted(&raced), &mut failed)?;
+        report("bar 2 determinism", deterministic(&lane, &first).await, &mut failed)?;
+        support::say!("reading bar 11 compile proof: N/A the multi-writer shape adds no type, so the compiler has no new wrong state to refuse; the shipped one-writer types' proof is tests/compile-proof, run by the build");
         if cfg!(debug_assertions) {
-            println!("reading bar 14 load: N/A the load bars are a release measurement (scripts/box/load.env); run `cargo test --release --test multi_writer_probe -- --nocapture`");
+            support::say!("reading bar 14 load: N/A the load bars are a release measurement (scripts/box/load.env); run `cargo test --release --test multi_writer_probe -- --nocapture`");
         } else {
             // The race leaves the first writer's tip behind the record; bar 14 reads from a writer opened after it.
             let speed_engine = second_engine(&lane).await?;
-            let speed_writer = speed_engine.open(&header, Clock::System).await.map_err(shown)?;
-            report("bar 14 load", speed(&lane, &header, world.clone(), speed_writer.clone()).await, &mut failed);
+            let speed_writer = speed_engine.open(&header, Clock::System).await?;
+            report("bar 14 load", speed(&lane, &header, world.clone(), speed_writer.clone()).await, &mut failed)?;
             drop(speed_engine);
         }
 
-        println!("probe: {failed} measured readings failed; a bar printed N/A gives its reason; the log holds each with its numbers");
+        support::say!("probe: {failed} measured readings failed; a bar printed N/A gives its reason; the log holds each with its numbers");
         Ok(())
     })
 }

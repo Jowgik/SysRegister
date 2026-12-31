@@ -3,11 +3,11 @@
 //! in a single-field type (ban 17). A fact's text is stored as bytes; outside text the store holds in a text column (a
 //! custom key, a reason) passes `column`, the one home of what such a column holds.
 
-use crate::fact::VALUE_BYTES;
+use crate::limits::FACT_VALUE_BYTES;
 use crate::refusal::Refusal;
 
 /// The longest text a fact states, in bytes: 1 MiB.
-pub const LIMIT: usize = VALUE_BYTES;
+pub const LIMIT: usize = FACT_VALUE_BYTES;
 
 /// Outside text a fact states.
 ///

@@ -135,7 +135,12 @@ async function developer(environment: Target): Promise<Developer> {
   const text = `${SECRET_PREFIX}${toBase64(bytes).split("+").join("-").split("/").join("_").split("=").join("")}`;
   const place = JSON.stringify({
     key: file.id,
-    name: keyNameOf(environment, file.id),
+    name: "dev service",
+    key_name: keyNameOf(environment, file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write",
     environment,
     origin: file.origin,
     project: { wall: project, agent: issueId() },
@@ -157,6 +162,10 @@ const DECLARING = Uint8Array.of(7, 7, 7);
 const DEFINITIONS = `{"kinds":[{"name":"Note","atom":"entity","access":"open","state":"status","first":"draft","steps":[],"facts":[
   {"name":"status","sensitive":false,"required":true,"limits":{"type":"text","shortest":1,"longest":40,"format":["letter"],"choices":{"only":["draft","published"]}}},
   {"name":"price","sensitive":false,"required":false,"limits":{"type":"amount","least":0,"most":100000}}]}]}`;
+
+const MEASURE_DEFINITIONS = `{"kinds":[{"name":"Wallet","atom":"entity","access":"open","state":"status","first":"open","steps":[],"facts":[
+  {"name":"status","sensitive":false,"required":true,"limits":{"type":"text","shortest":1,"longest":10,"format":["letter"],"choices":"any"}}],
+  "value":{"owe":false,"hold":true,"measures":["CREDIT"]}}]}`;
 
 type StepJson = { readonly [name: string]: string | number | readonly string[] };
 
@@ -202,7 +211,7 @@ test("a deploy posts the file, signs the steps each answer asks for, and posts a
     (_seen, calls) => ({ status: 200, body: answerAt(script, calls.length - 2) }),
     async (url, calls) => {
       const db = sreg({ url, secretKey: dev.text });
-      const done = await db.deploy(DEFINITIONS, "sandbox");
+      const done = await db.deploy(DEFINITIONS, "sandbox", "the first release");
       assert.equal(calls.length, 4);
       assert.equal(`${callAt(calls, 0).method} ${callAt(calls, 0).path}`, `GET /v1/keys/${dev.file.id}/place`, "the first call reads where the key signs");
       const wallsOfActs = [[], [project, project], [wall, wall]];
@@ -224,6 +233,7 @@ test("a deploy posts the file, signs the steps each answer asks for, and posts a
       const [facts, kind] = acts(2);
       assert.ok(facts !== undefined && kind !== undefined);
       assert.ok(facts.includes(Buffer.from(idBytes(attributeOf(project, "price")))), "the facts act declares the attribute the file names");
+      assert.ok(facts.includes(Buffer.from("price")) && facts.includes(Buffer.from("status")), "the facts act states each fact's name beside its declaration");
       assert.ok(!facts.includes(Buffer.from(idBytes(CARRIED.act))));
       assert.ok(kind.includes(Buffer.from(idBytes(CARRIED.act))) && kind.includes(Buffer.from("Note")) && kind.includes(Buffer.from(BODY)), "the kind act carries its version");
       assert.ok(!kind.includes(Buffer.from(DECLARING)));
@@ -245,7 +255,7 @@ test("a move the engine refused is the outcome, with its code, its transaction a
   const outcome = await scripted(
     dev,
     () => ({ status: 409, body: answerOf(dev, "sandbox", { refused, next: [], done: false }) }),
-    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "sandbox"),
+    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "sandbox", "the first release"),
   );
   assert.equal(outcome.case, "refused");
   if (outcome.case === "refused") {
@@ -259,13 +269,13 @@ test("kinds that wait for the sealer are the outcome when nothing is left to sig
   const sealing = await scripted(
     dev,
     () => ({ status: 200, body: answerOf(dev, "production", { sealing: ["Note"], done: false }) }),
-    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "production", { intervalMs: 1, timeoutMs: 5 }),
+    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "production", "the first release", { intervalMs: 1, timeoutMs: 5 }),
   );
-  assert.deepEqual(sealing, { case: "timed_out", kinds: ["Note"], applied: [], calls: 5 });
+  assert.deepEqual(sealing, { case: "timed_out", kinds: ["Note"], applied: [], calls: 5, ending: [] });
   const endless = await scripted(
     dev,
     () => ({ status: 200, body: answerOf(dev, "production", { next: [step("declare_facts", dev.project, dev.project, { attributes: FACTS(dev.project) })], done: false }) }),
-    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "production"),
+    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "production", "the first release"),
   );
   assert.equal(endless.case, "unfinished");
   assert.equal(endless.calls, 8);
@@ -277,7 +287,7 @@ test("a deploy to the environment the key is not of is refused before a call, an
     dev,
     () => ({ status: 200, body: "" }),
     async (url, calls) => {
-      await assert.rejects(sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "production"), (failure: Error) => failure instanceof KeyIsOfAnotherEnvironment && failure.asked === "production" && failure.held === "sandbox");
+      await assert.rejects(sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "production", "the first release"), (failure: Error) => failure instanceof KeyIsOfAnotherEnvironment && failure.asked === "production" && failure.held === "sandbox");
       assert.equal(calls.length, 1);
     },
   );
@@ -286,7 +296,7 @@ test("a deploy to the environment the key is not of is refused before a call, an
     dev,
     () => ({ status: 200, body: answerOf(dev, "sandbox", { next: [step("declare_facts", foreign, dev.project, { attributes: FACTS(dev.project) })], done: false }) }),
     async (url) => {
-      await assert.rejects(sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "sandbox"), (failure: Error) => failure.name === "StepWallForeign");
+      await assert.rejects(sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "sandbox", "the first release"), (failure: Error) => failure.name === "StepWallForeign");
     },
   );
 });
@@ -312,7 +322,7 @@ test("a step is one of three acts, each read by its own fields, and an answer ou
   const refused = deployAnswerOf(text({ ...base, next: [], refused: { wall, code: "JG1259", transaction: issueId(), units: [issueId()] } }));
   assert.equal(refused.refusal.case, "refused");
   const wire: Array<readonly [object, string]> = [
-    [{ ...base, next: [step("sign_here", wall, project, {})] }, "none of declare_facts, declare_kind or move"],
+    [{ ...base, next: [step("sign_here", wall, project, {})] }, "none of declare_facts, declare_kind, move, deprecate or keep"],
     [{ ...base, environment: "staging", next: [] }, "neither sandbox nor production"],
     [{ ...base, next: [step("move", wall, project, { declaring: "not base64!" })] }, "base64"],
     [{ project }, "no field wall"],
@@ -323,6 +333,21 @@ test("a step is one of three acts, each read by its own fields, and an answer ou
   const signer = new Signer(OriginKey.fromSecret(new Uint8Array(32).fill(1)), { organization: wall, origin: issueId(), keyId: issueId(), agent: issueId(), action: issueId() });
   assert.throws(() => stepCommand(facts, signer, compileDefinitions(issueId(), DEFINITIONS)), StepAttributeUnknown);
   assert.doesNotThrow(() => stepCommand(facts, signer, compileDefinitions(project, DEFINITIONS)));
+});
+
+test("a declare_facts step signs a measure the file declares in value beside its facts", () => {
+  const [project, wall] = [issueId(), issueId()];
+  const defined = compileDefinitions(project, MEASURE_DEFINITIONS);
+  const measure = defined.measures[0];
+  if (measure === undefined) {
+    throw new Error("the definitions hold the CREDIT measure");
+  }
+  const signer = new Signer(OriginKey.fromSecret(new Uint8Array(32).fill(1)), { organization: wall, origin: issueId(), keyId: issueId(), agent: issueId(), action: issueId() });
+  const facts = { case: "declare_facts" as const, wall, project, reason: "declare_facts for the test", attributes: [attributeOf(project, "status"), measure.measure] };
+  const signed = stepCommand(facts, signer, defined);
+  assert.ok(Buffer.from(signed.bytes).includes(Buffer.from(idBytes(measure.measure))));
+  assert.ok(Buffer.from(signed.bytes).includes(Buffer.from(idBytes(attributeOf(project, "status")))));
+  assert.ok(Buffer.from(signed.bytes).includes(Buffer.from("status")));
 });
 
 test("the secret key is read by one parser, never shown, and a variable that is not set is its own refusal", async () => {
@@ -377,7 +402,8 @@ function writing(dev: Developer, started: Written, unit: Id, operation: Operatio
       assert.equal(proof.text("action"), actionOf(operation), "the claim names the action of the one operation the body calls");
       assert.ok(proves(dev.file, dev.wall, proof, bodyHash(act.text("body"))));
       started.transaction = issueId();
-      return { status: 200, body: JSON.stringify({ outcome: "applied", transaction: started.transaction, time: 5 }) };
+      const began = operation === Operation.Start ? [unit] : [];
+      return { status: 200, body: JSON.stringify({ outcome: "applied", transaction: started.transaction, time: 5, units: began, started: began }) };
     }
     if (here.endsWith("/units")) {
       assert.equal(seen.path.slice(seen.path.indexOf("?") + 1), "kind=Note");
@@ -396,6 +422,7 @@ function writing(dev: Developer, started: Written, unit: Id, operation: Operatio
           kind_version: 1,
           facts: names.map((name) => (name === "status" ? { name, stated: true, ...stated, transaction: started.transaction } : { name, stated: false, value_type: 0, value: "", transaction: "" })),
           versions: [{ version: 1, transaction: started.transaction, time: 7, facts: names.filter((name) => name === "status").map((name) => ({ name, ...stated, stance: 1, line: 1 })) }],
+          holdings: [], links: [],
         }),
       };
     }
@@ -403,7 +430,7 @@ function writing(dev: Developer, started: Written, unit: Id, operation: Operatio
   };
 }
 
-test("a start by names is translated by the front, signed over the text it answered, applied, and its unit found by the transaction that made it", async () => {
+test("a start by names is translated by the front, signed over the text it answered, applied, and reads its unit from the act answer with no unit list", async () => {
   const dev = await developer("sandbox");
   const unit = issueId();
   const started = { transaction: issueId() };
@@ -414,7 +441,7 @@ test("a start by names is translated by the front, signed over the text it answe
     assert.equal(made.transaction, started.transaction);
     assert.deepEqual(
       calls.map((each) => pathOnly(each.path).replace(dev.wall, "{wall}")),
-      [`/v1/keys/${dev.file.id}/place`, "/v1/walls/{wall}/acts/named", "/v1/walls/{wall}/acts", "/v1/walls/{wall}/units"],
+      [`/v1/keys/${dev.file.id}/place`, "/v1/walls/{wall}/acts/named", "/v1/walls/{wall}/acts"],
     );
     return new Fields("the named act", parseJson(callAt(calls, 1).body)).text("body");
   });
@@ -500,7 +527,7 @@ async function refusedBy(dev: Developer, status: number, body: object): Promise<
   return scripted(
     dev,
     () => ({ status, body: JSON.stringify(body) }),
-    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "sandbox").then(() => failed("the front answered where a refusal was wanted"), (raised: Error) => raised),
+    (url) => sreg({ url, secretKey: dev.text }).deploy(DEFINITIONS, "sandbox", "the first release").then(() => failed("the front answered where a refusal was wanted"), (raised: Error) => raised),
   );
 }
 

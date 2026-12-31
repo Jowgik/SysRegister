@@ -28,7 +28,7 @@ pub enum Ask {
 }
 
 // Each ask's case number, as its command's hash and stored form hold it: given once, read back by `AskCase::from_number`.
-base::numbered!(data Ask, number, AskCase, Refusal::AskUnknown, Ask::Fact { .. } = 1 as Fact, Ask::Approval { .. } = 2 as Approval);
+base::numbered!(data Ask, number, AskCase, Refusal::AskUnknown | SentAskUnknown, Ask::Fact { .. } = 1 as Fact, Ask::Approval { .. } = 2 as Approval);
 
 impl Ask {
     /// The attribute the ask names.

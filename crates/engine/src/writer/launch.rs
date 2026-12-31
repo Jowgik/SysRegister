@@ -1,26 +1,24 @@
 //! Sends the writer's batches.
 
 use super::applying::Applying;
-use super::fault::{Fault, Faulted};
+use super::fault::{Failed, Fault, Faulted};
 use super::message::Pending;
+use super::stage::Staged;
 use crate::refusal::Refusal;
+use base::limits::WALL_BATCH_ACTS;
 use std::collections::VecDeque;
 
-/// The most acts one database transaction holds (docs/design.md, section 8: "The engine commits several acts in one database
-/// transaction, one disk sync").
-pub(super) const BATCH: usize = 64;
-
 impl Applying {
-    /// Take the commands of one batch from `waiting`, all that wait up to `BATCH`, and send them (`start`). A writer that
+    /// Take the commands of one batch from `waiting`, all that wait up to `WALL_BATCH_ACTS`, and send them (`start`). A writer that
     /// is told to decide one command to a batch (`solo`) takes one.
     pub(super) async fn launch(&mut self, waiting: &mut VecDeque<Pending>) -> Result<(), Refusal> {
-        // A writer told to decide one command to a batch counts down to 0; at 0 it takes all that wait, up to `BATCH`.
+        // A writer told to decide one command to a batch counts down to 0; at 0 it takes all that wait, up to `WALL_BATCH_ACTS`.
         let taken = match self.solo.checked_sub(1) {
             Some(rest) => {
                 self.solo = rest;
                 1
             }
-            None => BATCH,
+            None => WALL_BATCH_ACTS,
         };
         // The commands that wait, from the front, up to `taken`: fewer when fewer wait.
         let batch: Vec<Pending> = std::iter::from_fn(|| waiting.pop_front()).take(taken).collect();
@@ -36,10 +34,17 @@ impl Applying {
         if batch.is_empty() {
             return Ok(());
         }
-        let writer = self.pipe.reserve()?;
         let snap = self.snap();
+        let writer = match self.pipe.reserve() {
+            Ok(writer) => writer,
+            // The writer stops: the batch is held as the one not sent, so its callers are told why (`run`).
+            Err(stopping) => {
+                self.fault = Faulted::Fault(Box::new(Fault { failure: Failed::Batch(stopping.clone()), commands: batch, snap }));
+                return Err(stopping);
+            }
+        };
         match self.staged(&batch).await {
-            Ok((done, sheet)) => self.pipe.send(writer, batch, done, snap, sheet).await,
+            Ok(Staged { done, sheet }) => self.pipe.send(writer, batch, done, snap, sheet).await,
             Err(failure) => {
                 self.pipe.give_back(writer);
                 self.fault = Faulted::Fault(Box::new(Fault { failure, commands: batch, snap }));

@@ -15,7 +15,7 @@ impl Subject<'_> {
     }
 
     /// What a rule or a guard reads of one unit: its facts as they stand after the act, at the act's time.
-    pub(super) fn context<'f>(unit: Uuid, stated: &'f [Fact], time: i64) -> Result<Context<'f>, Rule> {
-        Context::of(unit, stated, Member::Absent, time).map_err(KindRefusal::from).map_err(Rule::Unit)
+    pub(super) fn context(unit: Uuid, stated: &[Fact], time: i64) -> Result<Context<'_>, Rule> {
+        Context::of(unit, stated, &Member::Absent, time).map_err(KindRefusal::from).map_err(Rule::Unit)
     }
 }

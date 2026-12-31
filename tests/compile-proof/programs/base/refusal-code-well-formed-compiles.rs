@@ -1,5 +1,5 @@
 // expect: compiles
-// Beside the malformed code: a refusal whose code is `JG` and digits builds, and its number is those digits.
+// Beside the malformed code: a refusal whose code is one of `base::Code` builds, and its number is that code's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Right {
     WellFormed,
@@ -7,7 +7,7 @@ pub enum Right {
 
 base::coded! {
     Right passes []
-    WellFormed = "JG901",
+    WellFormed = base::Code::IdMalformed,
 }
 
 pub const NUMBER: i64 = Right::WellFormed.number();

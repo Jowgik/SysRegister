@@ -1,8 +1,8 @@
 //! Gives the kinds a wall holds once its act carries a kind version.
 
-use crate::kind_rules::act_plan::Standing;
+use crate::kind_rules::act_plan::{DataStep, Standing};
 use crate::kind_rules::carried::{Act, Carried};
-use crate::kind_rules::kinds::WallKinds;
+use crate::kind_rules::kinds::{JudgedUnder, WallKinds};
 use crate::kind_rules::refusal::Rule;
 use base::id::Uuid;
 
@@ -22,24 +22,45 @@ impl WallKinds {
     /// section 8: "Walls share no data").
     ///
     /// # Errors
-    /// The rule of `WallKinds::declared` or `WallKinds::moved`, `MoveBreaksUnit`, `DeclaringActAbsent` for a wall's own move that
+    /// `InnerKindNotDeclared` for a nested kind whose inner kind the wall does not hold (`inner_held`); the refusal of a call an operation
+    /// kind makes that the kinds held once the act applies cannot expand (`chained`); the rule of
+    /// `WallKinds::declared` or `WallKinds::moved`, for a rollback's declaration the refusals of `Carried::redeclares`, `MoveBreaksUnit`, `DeclaringActAbsent` for a wall's own move that
     /// names another wall, or for a move of another wall's version the refusals of `Carried::traced`.
     pub fn carry(&self, carried: &Carried, tx: Uuid, time: i64, standing: &impl Standing, sealer: &ed25519_dalek::VerifyingKey) -> Result<Self, Rule> {
-        let row = carried.row(self.wall(), tx);
+        // Kinds asked with no word that `standing` keeps its counts under them: each count is made by reading the members. The move is
+        // asked with no act, so it carries no data step.
+        JudgedUnder::Other(self).carry(carried, tx, time, &DataStep::Absent, standing, sealer)
+    }
+}
+
+impl JudgedUnder<'_> {
+    /// As `WallKinds::carry`, of these kinds: the writer states those its memory holds in force, and `step`, the data step the act of the
+    /// move carries, whose units alone the rules of the version moved to judge here.
+    ///
+    /// # Errors
+    /// As `WallKinds::carry`.
+    pub(crate) fn carry(&self, carried: &Carried, tx: Uuid, time: i64, step: &DataStep, standing: &impl Standing, sealer: &ed25519_dalek::VerifyingKey) -> Result<WallKinds, Rule> {
+        let kinds = self.kinds();
+        let row = carried.row(kinds.wall(), tx);
+        kinds.inner_held(&row)?;
         match carried.act() {
-            Act::Declared => self.declared(&row),
+            Act::Declared => {
+                // A rollback's declaration is held to the version it says it restores, by the sealed act it carries.
+                carried.redeclares(sealer)?;
+                kinds.declared(&row)?.chained(&row)
+            }
             Act::Moved => {
                 // A wall that is its own project holds the version it moves to, so it needs no other wall's declaring act; any other
                 // move must carry one, sealed by the sealer, and is proved by it alone (design.md 4.7: "each wall verifies alone").
                 if carried.own() {
-                    if carried.project() != self.wall() {
+                    if carried.project() != kinds.wall() {
                         return Err(Rule::DeclaringActAbsent);
                     }
                 } else {
                     carried.traced(sealer)?;
                 }
-                let (after, found) = self.moved_to(&row, standing, time)?;
-                if found.is_empty() { Ok(after) } else { Err(Rule::MoveBreaksUnit) }
+                let moved = self.moved_to(&row, step, standing, time)?;
+                if moved.blockers.is_empty() { moved.after.chained(&row) } else { Err(Rule::MoveBreaksUnit) }
             }
         }
     }

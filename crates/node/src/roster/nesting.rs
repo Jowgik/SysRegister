@@ -46,7 +46,7 @@ impl Roster {
 
     /// The nodes `node` is a member of now, as the roster holds them and the request's earlier changes leave them.
     fn parents_in(&self, nesting: &Nesting, node: Uuid) -> BTreeSet<Uuid> {
-        let mut parents: BTreeSet<Uuid> = match self.nodes_of(Member::Node(node)) {
+        let mut parents: BTreeSet<Uuid> = match self.nodes_of(&Member::Node(node)) {
             Joined::Ever(held) => held.iter().copied().filter(|parent| !nesting.left.contains(&(node, *parent))).collect(),
             Joined::Never => BTreeSet::new(),
         };

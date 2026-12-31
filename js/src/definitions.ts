@@ -359,6 +359,17 @@ export function declarationOf(defined: Defined, attribute: Id): FactDeclaration 
   return found === undefined ? null : found;
 }
 
+/** The fact name the definitions give `attribute`, or null when no kind of the file lists it. */
+export function factNameOf(defined: Defined, attribute: Id): string | null {
+  for (const kind of defined.kinds) {
+    const found = kind.facts.find((each) => each.attribute === attribute);
+    if (found !== undefined) {
+      return found.name;
+    }
+  }
+  return null;
+}
+
 /** The kind named `name` among the definitions, or that the file holds none. */
 export function kindOf(defined: Defined, name: string): DefinedKind | null {
   const found = defined.kinds.find((each) => each.name === name);

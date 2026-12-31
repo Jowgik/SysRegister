@@ -25,7 +25,6 @@ from sysregister.key import OriginKey
 from sysregister.keyfile import KeyFile
 from sysregister.octets import from_base64, to_base64
 from sysregister.platform import MemberJoined, MemberRefusedAfterWaiting, Platform
-from sysregister.publishable import PUBLISHABLE_PREFIX
 from sysregister.secretkey import SECRET_PREFIX, SecretKey
 from sysregister.wire import request_hash
 
@@ -43,17 +42,31 @@ def layout(prefix: str, seed: bytes, key: Id) -> str:
 SANDBOX_KEY, PRODUCTION_KEY = issue_id(), issue_id()
 SANDBOX_SECRET = layout(SECRET_PREFIX, bytes(range(1, 33)), SANDBOX_KEY)
 PRODUCTION_SECRET = layout(SECRET_PREFIX, bytes(range(2, 34)), PRODUCTION_KEY)
-SANDBOX_OPEN = layout(PUBLISHABLE_PREFIX, bytes(range(3, 35)), issue_id())
-PRODUCTION_OPEN = layout(PUBLISHABLE_PREFIX, bytes(range(4, 36)), issue_id())
 
 
 def keys_answer() -> dict[str, object]:
     return {
-        "sandbox": {"key": SANDBOX_KEY, "name": "jk_key_test_a", "environment": "sandbox", "secret": SANDBOX_SECRET},
-        "production": {"key": PRODUCTION_KEY, "name": "jk_key_live_a", "environment": "production", "secret": PRODUCTION_SECRET},
-        "publishable": {
-            "sandbox": {"key": issue_id(), "name": "jk_key_test_b", "environment": "sandbox", "publishable": SANDBOX_OPEN},
-            "production": {"key": issue_id(), "name": "jk_key_live_b", "environment": "production", "publishable": PRODUCTION_OPEN},
+        "sandbox": {
+            "key": SANDBOX_KEY,
+            "name": "sandbox service",
+            "key_name": "sreg_key_test_abcdefghijklmnopqrstuvwx",
+            "reason": "a test key",
+            "developer": DEVELOPER,
+            "tag": "service",
+            "role": "read-write",
+            "environment": "sandbox",
+            "secret": SANDBOX_SECRET,
+        },
+        "production": {
+            "key": PRODUCTION_KEY,
+            "name": "production service",
+            "key_name": "sreg_key_prod_abcdefghijklmnopqrstuvwx",
+            "reason": "a test key",
+            "developer": DEVELOPER,
+            "tag": "service",
+            "role": "read-write",
+            "environment": "production",
+            "secret": PRODUCTION_SECRET,
         },
     }
 
@@ -85,9 +98,10 @@ def checked(request: httpx.Request) -> None:
 
 @dataclass
 class Front:
-    with_keys: bool = True
+    with_keys: bool = False
     refuse_members: int = 0
     seen: list[httpx.Request] = field(default_factory=list)
+    keys_made: list[dict[str, object]] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
@@ -103,6 +117,15 @@ class Front:
             return httpx.Response(200, json={"developer": DEVELOPER, "organization": ORGANIZATION, "membership": issue_id()})
         if request.method == "POST" and path == "/v1/platform/products":
             return httpx.Response(200, json=product_answer(self.with_keys))
+        if request.method == "POST" and path == f"/v1/platform/products/{PRODUCT}/keys":
+            body = json.loads(request.content)
+            self.keys_made.append(body)
+            if body.get("developer") != DEVELOPER:
+                return httpx.Response(409, json={"code": "JG1539", "says": "another developer holds the keys", "next": "ask the holder"})
+            environment = body.get("environment")
+            if environment not in ("sandbox", "production"):
+                return httpx.Response(400, json={"code": "JG0400"})
+            return httpx.Response(200, json=keys_answer()[str(environment)])
         if request.method == "POST" and path == f"/v1/platform/products/{PRODUCT}/live":
             return httpx.Response(200, json={"product": PRODUCT, "live_wall": LIVE, "founding": issue_id()})
         if request.method == "POST" and path == f"/v1/platform/products/{PRODUCT}/members":
@@ -129,30 +152,55 @@ def test_a_wall_is_issued_on_the_portals_proof_over_the_request() -> None:
     assert portal(Front()).issue_wall("sandbox") == PROJECT
 
 
-def test_a_product_made_with_no_key_of_the_developers_returns_both_secret_keys_and_both_publishable_keys() -> None:
+def test_a_product_made_with_no_key_of_the_developers_returns_no_keys() -> None:
     front = Front()
     made = portal(front).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
     assert made.product == PRODUCT and made.project_wall == PROJECT and made.live_wall is None
-    assert made.keys is not None
-    sandbox = made.keys.sandbox
-    assert sandbox.environment == "sandbox" and sandbox.key == SANDBOX_KEY
-    assert sandbox.secret.wall == PROJECT and sandbox.secret.key_id == SANDBOX_KEY
-    assert made.keys.production.environment == "production"
-    assert made.keys.publishable_sandbox.publishable.wall == PROJECT
+    assert made.keys is None
     sent = json.loads(front.seen[-1].content)
     assert sent == {"developer": DEVELOPER, "organization": ORGANIZATION, "name": "Shop", "project": {"wall": PROJECT}}
 
 
-def test_the_secret_is_the_one_the_front_showed_and_it_signs_as_that_key() -> None:
-    made = portal(Front()).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
+def test_a_product_creation_answer_that_names_keys_is_still_read() -> None:
+    made = portal(Front(with_keys=True)).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
     assert made.keys is not None
     assert made.keys.sandbox.secret.key.public_bytes == SecretKey.parse(SANDBOX_SECRET).key.public_bytes
+    assert made.keys.production.environment == "production"
 
 
-def test_no_secret_is_in_any_repr_of_a_product_made() -> None:
-    made = portal(Front()).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
-    shown = repr(made) + str(made)
-    for text in (SANDBOX_SECRET, PRODUCTION_SECRET, SANDBOX_OPEN, PRODUCTION_OPEN):
+def test_new_key_posts_its_environment_developer_and_metadata_and_returns_the_secret_once() -> None:
+    front = Front()
+    issued = portal(front).new_key(PRODUCT, DEVELOPER, "sandbox", "sandbox service", "a test key", "service", "read-write")
+    assert front.keys_made == [
+        {
+            "developer": DEVELOPER,
+            "environment": "sandbox",
+            "name": "sandbox service",
+            "reason": "a test key",
+            "tag": "service",
+            "role": "read-write",
+        }
+    ]
+    assert (issued.key, issued.name, issued.key_name, issued.reason, issued.developer, issued.tag, issued.role) == (
+        SANDBOX_KEY,
+        "sandbox service",
+        "sreg_key_test_abcdefghijklmnopqrstuvwx",
+        "a test key",
+        DEVELOPER,
+        "service",
+        "read-write",
+    )
+    assert issued.environment == "sandbox" and issued.secret.wall == PROJECT and issued.secret.key_id == SANDBOX_KEY
+    assert issued.secret.key.public_bytes == SecretKey.parse(SANDBOX_SECRET).key.public_bytes
+    production = portal(Front()).new_key(PRODUCT, DEVELOPER, "production", "production service", "a test key", "service", "read-write")
+    assert production.environment == "production" and production.key == PRODUCTION_KEY
+
+
+def test_no_secret_is_in_any_repr_of_a_product_made_or_a_key_made() -> None:
+    made = portal(Front(with_keys=True)).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
+    issued = portal(Front()).new_key(PRODUCT, DEVELOPER, "sandbox", "sandbox service", "a test key", "service", "read-write")
+    shown = repr(made) + str(made) + repr(issued) + str(issued)
+    for text in (SANDBOX_SECRET, PRODUCTION_SECRET):
         assert text not in shown
         assert text[len(SECRET_PREFIX) :] not in shown
     assert "redacted" in shown
@@ -163,39 +211,38 @@ def test_an_answer_with_no_keys_gives_none_and_never_a_default() -> None:
     assert made.keys is None
 
 
-def test_an_answer_whose_keys_lack_a_field_is_a_wire_error_naming_it() -> None:
+def test_a_new_key_answered_with_no_secret_is_a_wire_error_naming_it() -> None:
     class Short(Front):
         def __call__(self, request: httpx.Request) -> httpx.Response:
-            answer = super().__call__(request)
-            if request.url.path == "/v1/platform/products" and request.method == "POST":
-                broken = product_answer(True)
-                keys = keys_answer()
-                sandbox = keys["sandbox"]
-                assert isinstance(sandbox, dict)
-                del sandbox["secret"]
-                broken["keys"] = keys
+            if request.url.path == f"/v1/platform/products/{PRODUCT}/keys" and request.method == "POST":
+                broken = keys_answer()["sandbox"]
+                assert isinstance(broken, dict)
+                del broken["secret"]
                 return httpx.Response(200, json=broken)
-            return answer
+            return super().__call__(request)
 
     with pytest.raises(WireError, match="secret"):
-        portal(Short()).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
+        portal(Short()).new_key(PRODUCT, DEVELOPER, "sandbox", "sandbox service", "a test key", "service", "read-write")
+
+
+def test_a_developer_who_does_not_hold_the_keys_is_refused_with_the_fronts_code() -> None:
+    with pytest.raises(SregRefusal) as refused:
+        portal(Front()).new_key(PRODUCT, issue_id(), "sandbox", "sandbox service", "a test key", "service", "read-write")
+    assert refused.value.code == "JG1539"
 
 
 def test_an_environment_the_contract_does_not_name_is_a_wire_error() -> None:
     class Odd(Front):
         def __call__(self, request: httpx.Request) -> httpx.Response:
-            if request.url.path == "/v1/platform/products" and request.method == "POST":
-                answer = product_answer(True)
-                keys = keys_answer()
-                sandbox = keys["sandbox"]
-                assert isinstance(sandbox, dict)
-                sandbox["environment"] = "staging"
-                answer["keys"] = keys
+            if request.url.path == f"/v1/platform/products/{PRODUCT}/keys" and request.method == "POST":
+                answer = keys_answer()["sandbox"]
+                assert isinstance(answer, dict)
+                answer["environment"] = "staging"
                 return httpx.Response(200, json=answer)
             return super().__call__(request)
 
     with pytest.raises(WireError, match="staging"):
-        portal(Odd()).add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT)
+        portal(Odd()).new_key(PRODUCT, DEVELOPER, "sandbox", "sandbox service", "a test key", "service", "read-write")
 
 
 def test_every_platform_call_is_signed_by_the_portal_over_its_own_method_path_and_body() -> None:
@@ -205,12 +252,15 @@ def test_every_platform_call_is_signed_by_the_portal_over_its_own_method_path_an
     platform.add_product(DEVELOPER, ORGANIZATION, "Shop", PROJECT, live=LIVE, sandbox=SANDBOX)
     platform.add_live(PRODUCT, DEVELOPER, LIVE)
     platform.add_member(PRODUCT, DEVELOPER, SANDBOX)
+    platform.new_key(PRODUCT, DEVELOPER, "sandbox", "sandbox service", "a test key", "service", "read-write")
     listed = platform.products_of(ORGANIZATION)
     assert listed.products[0].name == b"Shop" and listed.products[0].live_wall is None
     signed = [each for each in front.seen if "jowgik-proof" in each.headers]
-    assert len(signed) == 5
+    assert len(signed) == 6
     body = json.loads(signed[1].content)
     assert body["live"] == {"wall": LIVE} and body["sandbox"] == {"wall": SANDBOX}
+    key_body = json.loads(signed[4].content)
+    assert key_body == {"developer": DEVELOPER, "environment": "sandbox", "name": "sandbox service", "reason": "a test key", "tag": "service", "role": "read-write"}
 
 
 def test_a_proof_for_another_body_is_not_accepted_by_the_checker() -> None:

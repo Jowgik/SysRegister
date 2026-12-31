@@ -1,12 +1,12 @@
 //! The one home of blank text (founder-rulings.md#transaction, "yes. needs reason"; founder, 2026-11-14: "Invisible is blank"): a text
 //! with no character a reader can see is blank. The custom key and the transaction's reason both refuse blank text by this
 //! module, and nothing else holds a list of its own. What shows nothing is three Unicode sets, each named here character by
-//! character or range by range so no library version changes it: White_Space, the controls (general category Cc), and
-//! Default_Ignorable_Code_Point (the format characters a renderer shows as nothing). Each set is a pattern of one `matches!`,
+//! character or range by range so no library version changes it: `White_Space`, the controls (general category Cc), and
+//! `Default_Ignorable_Code_Point` (the format characters a renderer shows as nothing). Each set is a pattern of one `matches!`,
 //! so no list is stored and no character is searched for. It is a property of text, owned by no atom: it lives at the crate
 //! root, beside the other properties, so the transaction's reason rule reads no other atom's module (audit O9).
 
-/// True when `character` is white space: the Unicode White_Space property.
+/// True when `character` is white space: the Unicode `White_Space` property.
 #[must_use]
 pub const fn is_white_space(character: char) -> bool {
     matches!(
@@ -18,7 +18,7 @@ pub const fn is_white_space(character: char) -> bool {
 }
 
 /// True when `character` shows nothing: white space, a control (Unicode general category Cc, the first two ranges) or a
-/// character a renderer shows as nothing (the Unicode Default_Ignorable_Code_Point property, DerivedCoreProperties.txt, the
+/// character a renderer shows as nothing (the Unicode `Default_Ignorable_Code_Point` property, `DerivedCoreProperties.txt`, the
 /// rest).
 #[must_use]
 pub const fn shows_nothing(character: char) -> bool {

@@ -48,7 +48,7 @@ impl<C: Cause, M> Stored for Header<C, M> {
                 .to(TriggerColumn::Table, (TriggerColumn::Wall, TriggerColumn::Id)),
         );
         let _with_path = table.check(Column::outcome_check());
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<Column> {
@@ -93,7 +93,7 @@ impl<C: Cause> Reads for Header<C, Read> {
             cells.text(&Column::Reason)?,
             cells.time(&Column::Time)?,
             Under::of(cells.text(&Column::Kind)?, cells.int(&Column::KindVersion)?)?,
-            Column::outcome_of(cells)?,
+            &Column::outcome_of(cells)?,
         )?;
         Ok(Self::stored(body, cells.leaf(&Column::Leaf)?))
     }

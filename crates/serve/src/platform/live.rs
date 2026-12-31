@@ -44,7 +44,7 @@ impl Front {
         let founded = match founding.into_signing() {
             wire::Signing::Developer(signed) => {
                 self.issued_in(wall, Environment::Live).await?;
-                Refusal::applied(&self.founded(wall, *signed).await?.0)?
+                Refusal::applied(&self.founded(wall, *signed).await?.outcome)?
             }
             wire::Signing::Front => self.found_environment(product, developer, wall, Target::Production, wire::Act::second(second_factor, wall, self.platform.wall())?).await?,
         };
@@ -53,7 +53,7 @@ impl Front {
             let opened = self.opened(platform.wall()).await?;
             let change = Changing::new(product).stating(FactAsk::new(LIVE_WALL, state::id(wall)?, Stance::Assert));
             let _stated = Refusal::applied(&opened.writer.apply(platform.command("states the product's live wall")?.changing(change)).await?)?;
-            stand(&mut standings, &[wall], Standing::Active);
+            stand(&mut standings, &[wall], &Standing::Active);
         }
         Ok(Reply::ok(json!({"product": product.to_string(), "live_wall": wall.to_string(), "founding": founded.to_string()})))
     }

@@ -22,6 +22,8 @@ pub struct Unparsed {
     pub(super) received: Received,
     pub(super) body: Vec<u8>,
     pub(super) issued: Issued,
+    /// The stored envelope this written command was decoded from, none for a body that arrived fresh.
+    pub(super) stored: Option<crate::command::Stored>,
 }
 
 impl Unparsed {
@@ -29,7 +31,7 @@ impl Unparsed {
     /// turn (`Unparsed::parsed`), under the kinds it holds then, issuing the ids the parse needs and recording them with the command.
     #[must_use]
     pub const fn new(received: Received, body: Vec<u8>) -> Self {
-        Self { received, body, issued: Issued::Never }
+        Self { received, body, issued: Issued::Never, stored: None }
     }
 
     /// The claim and proof the client sent.

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i8::saturating_add_unsigned
+pub fn f(x: i8, y: u8) {
+    let _value = x.saturating_add_unsigned(y);
+}

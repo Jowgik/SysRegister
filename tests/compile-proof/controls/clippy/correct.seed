@@ -1,7 +1,7 @@
 // expect: clean
 //! Correct case: a value checked at the edge, every case named, arithmetic checked. Clippy must pass it.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Side {
     Debit,
     Credit,
@@ -21,7 +21,7 @@ impl Amount {
     }
 }
 
-pub fn sign(side: Side) -> i8 {
+pub fn sign(side: &Side) -> i8 {
     match side {
         Side::Debit => -1,
         Side::Credit => 1,

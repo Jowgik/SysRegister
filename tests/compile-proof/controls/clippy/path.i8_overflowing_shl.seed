@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i8::overflowing_shl
+pub fn f(x: i8) {
+    let _value = x.overflowing_shl(1u32);
+}

@@ -54,13 +54,12 @@ impl<C: Cause, F: Checked> Act<C, F> {
         }
         let wall = trigger.wall();
         let id = header.id();
-        let node_id = node.header().id();
         let action_id = derived(&trigger)?;
-        let action = Action::parse(header, action_id, node_id, action_under, facts)?;
+        let action = Action::parse(header, action_id, &node, action_under, facts)?;
         if matches!(header.outcome(), Outcome::Applied) && used == Used::Nothing {
             return Err(Refusal::AppliedWithoutGrant);
         }
-        let act_node = NodeRow::of(wall, node_id, id, called, level, used);
+        let record = NodeRow::of(&node, id, called, level, used);
         // The act node's members are derived from the act: its trigger, its action, its transaction and each unit its
         // transaction changed. They are written as no membership row.
         let mut members = vec![Member::Trigger(trigger.id()), Member::Action(action_id), Member::Transaction(id)];
@@ -96,6 +95,6 @@ impl<C: Cause, F: Checked> Act<C, F> {
             }
             members.push(Member::Node(version.node()));
         }
-        Ok(Self { trigger, node, act_node, action, transaction, linked, members })
+        Ok(Self { trigger, node, record, action, transaction, linked, members })
     }
 }

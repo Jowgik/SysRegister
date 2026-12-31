@@ -14,7 +14,7 @@ impl Front {
     /// by the sealer.
     pub(crate) async fn head(&self, wall: Uuid, asked: NumberRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _scope = self.proven(&opened, asked.read().received()).await?.scope(Vec::new()).await?;
+        let _scope = self.proven(&opened, asked.read().received(), &action::operation::Operation::Read).await?.scope(Vec::new()).await?;
         match self.walls(&opened.environment).signed_head(&opened.writer, asked.number()).await? {
             Anchored::Latest(head) => Ok(Reply::ok(json!(HeadAnswer::of(&head)))),
             Anchored::Nothing => Err(Refusal::HeadUnknown),

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i16::overflowing_div_euclid
+pub fn f(x: i16, y: i16) {
+    let _value = x.overflowing_div_euclid(y);
+}

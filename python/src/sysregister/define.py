@@ -13,7 +13,7 @@ name, a wrong value type and a missing required fact are refused by the checker.
         price: Annotated[int | None, Amount(least=0, most=100_000_000)] = None
 
     text = definitions(Note)
-    db.deploy(text, "sandbox")
+    db.deploy(text, "sandbox", "the first release")
 
 A text fact that is a state is a `StateText`, so a state is a text by construction; the values a text takes are the `Literal` it is annotated with.
 What mypy does not hold, and the decorator refuses when the class is made: a kind with no state or with two, a field with no limits, and a text

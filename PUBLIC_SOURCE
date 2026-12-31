@@ -1,0 +1,7 @@
+engine 8051f35774a4a1a954af79ef953785855bbe8452
+contract 33
+sdk 0.1.8
+copy sdk/typescript js
+copy sdk/python python
+copy docs/contract.json spec/contract.json
+cosign 3.1.7

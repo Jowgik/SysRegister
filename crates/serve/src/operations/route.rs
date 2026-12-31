@@ -30,9 +30,9 @@ impl Front {
                 Ok(opened) => (self.tallied(&opened, after, before).await?, None),
                 Err(refusal) => (Tally::none(), Some(String::from(refusal.code()))),
             };
-            all = all.with(tally.all)?;
+            all = all.with(&tally.all)?;
             let product = products.entry(each.product).or_insert(Came::none());
-            *product = product.with(tally.all)?;
+            *product = product.with(&tally.all)?;
             for (code, acts) in &tally.codes {
                 add_code(&mut codes, code, *acts)?;
             }

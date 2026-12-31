@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use unit::refusal::Refusal as KindRefusal;
 
 /// The span a fact of `fact_type` starts or ends: a time span or an amount span, and no other type.
-const fn span_of(fact_type: FactType) -> Option<SpanType> {
+const fn span_of(fact_type: &FactType) -> Option<SpanType> {
     match fact_type {
         FactType::Time => Some(SpanType::Time),
         FactType::Amount => Some(SpanType::Amount),
@@ -23,7 +23,8 @@ impl OperandFile {
     ///
     /// # Errors
     /// `RuleFactUnknown` for a fact the kind does not list; `RuleSpanTypes` for a span whose two facts are not both times or both
-    /// amounts; the naming's fault for a measure; a value's parser's refusal; the inner rule's refusal for a check.
+    /// amounts; the naming's fault for a measure; a value's parser's refusal; the inner rule's refusal for a check; the abstract unit's
+    /// refusal of a name a count's filter gives.
     fn operand(&self, facts: &BTreeMap<&str, FactType>, names: &Names) -> Result<Operand, Fault> {
         Ok(match self {
             Self::Fact(name) => {
@@ -36,7 +37,7 @@ impl OperandFile {
             Self::Span { start, end } => {
                 let (first, first_type) = held(facts, names, start)?;
                 let (last, last_type) = held(facts, names, end)?;
-                let span = span_of(first_type).filter(|span| Some(span.clone()) == span_of(last_type)).ok_or(Fault::RuleSpanTypes)?;
+                let span = span_of(&first_type).filter(|span| Some(span.clone()) == span_of(&last_type)).ok_or(Fault::RuleSpanTypes)?;
                 Operand::Span { holder: Holder::Unit, start: first, end: last, span }
             }
             Self::Holding(measure) => Operand::Holding { holder: Holder::Unit, measure: names.measure(measure).map_err(|refused| refused.fault())? },
@@ -46,6 +47,16 @@ impl OperandFile {
             Self::Value(value) => Operand::Constant(value.value()?),
             Self::Bounds { low, high } => Operand::Bounds { low: low.value()?, high: high.value()? },
             Self::Check(rule) => Operand::Check(Box::new(rule.rule(facts, names)?)),
+            Self::NodeFact(name) => {
+                let (attribute, fact_type) = held(facts, names, name)?;
+                Operand::Fact { holder: Holder::Node, attribute, fact_type }
+            }
+            Self::Count(filter) => Operand::Count(filter.filter()?),
+            Self::Fold(fold) => {
+                let fact_type = fold.kind.fact_type().ok_or(Fault::ShapeWrong)?;
+                let attribute = names.attribute(&fold.attribute).map_err(|refused| refused.fault())?;
+                Operand::Fold { function: fold.function.fold(), attribute, fact_type, filter: fold.filter.filter()? }
+            }
         })
     }
 }

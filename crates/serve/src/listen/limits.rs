@@ -1,6 +1,6 @@
 //! The limits a listener's connections are held to.
 
-use std::num::NonZeroUsize;
+use base::limits::{SERVER_ACCEPT_PAUSE, SERVER_CONNECTION_IDLE, SERVER_READ_DEADLINE};
 use std::time::Duration;
 
 /// How long a connection is served and how long a listener waits, the same for every connection of one listener.
@@ -12,12 +12,8 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// The limits of an HTTP server of the engine's own (the front, the control plane, the portal). The idle time is longer than the 125
-    /// seconds Cloudflare waits for an answer (ADR 0005, "The web address of a product").
-    pub const SERVER: Self = Self { read: Duration::from_secs(20), idle: Duration::from_secs(130), pause: Duration::from_millis(100) };
-
-    /// The open connections an HTTP server of the engine's own holds at most.
-    pub const SERVER_MOST: NonZeroUsize = NonZeroUsize::MIN.saturating_add(2_047);
+    /// The limits of an HTTP server of the engine's own (the front, the control plane, the portal), each `base::limits`'.
+    pub const SERVER: Self = Self { read: SERVER_READ_DEADLINE, idle: SERVER_CONNECTION_IDLE, pause: SERVER_ACCEPT_PAUSE };
 
     /// A client has `read` to send a request whole, a connection may carry nothing for `idle`, and a listener waits `pause` after an
     /// `accept` that failed.

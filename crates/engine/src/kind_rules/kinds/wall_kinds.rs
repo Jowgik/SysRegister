@@ -5,6 +5,7 @@ use crate::kind_rules::kinds::kept::Kept;
 use crate::kind_rules::row::Projected;
 use base::id::Uuid;
 use std::collections::BTreeMap;
+use unit::operations::{Chain, Operation};
 
 /// The kinds of one wall: the latest version it holds of each name, and which of them its units may be started under.
 ///
@@ -39,6 +40,22 @@ impl WallKinds {
     #[must_use]
     pub fn in_force(&self, name: &str) -> Option<&Held> {
         self.in_force.get(name).map(|kept| &kept.held)
+    }
+
+    /// The operation kind `operation` with every operation kind its calls reach, each the version in force here.
+    ///
+    /// # Errors
+    /// The refusal of `Chain::of`: a kind not held, a cycle, a depth over the limit, a call that does not fit the kind it calls.
+    pub(crate) fn chain_of<'k>(&'k self, operation: &'k Operation) -> Result<Chain<'k>, unit::refusal::Refusal> {
+        Chain::of(operation, |name| match self.in_force(name) {
+            Some(Held::Operation(held)) => Some(held.body()),
+            Some(Held::Agent(_) | Held::Entity(_) | Held::Membership(_) | Held::Transaction(_) | Held::Trigger(_)) | None => None,
+        })
+    }
+
+    /// The version in force of every kind, in the order of their names.
+    pub(crate) fn each(&self) -> impl Iterator<Item = &Held> {
+        self.in_force.values().map(|kept| &kept.held)
     }
 
     /// How many kinds have a version in force.

@@ -115,7 +115,7 @@ test("the grant and agent builders send signed commands and return the grant nod
     signer: async () => signer,
     act: async (_signer, content) => {
       sent.push(content);
-      return { transaction: content.transaction, time: BigInt(sent.length) };
+      return { transaction: content.transaction, time: BigInt(sent.length), units: [], started: [], first: true };
     },
   };
   const grants = new Grants(host);

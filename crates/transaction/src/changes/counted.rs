@@ -24,7 +24,7 @@ impl Counted {
     /// # Errors
     /// `FactsOverCeiling` when the facts past `usize`; `PathsOverCeiling`, `FactsOverCeiling`, `MembershipsOverCeiling` or
     /// `StartsOverCeiling` (`Within::of`, in that order).
-    pub fn of(moves: Vec<Move>, stated: usize, asked: Asked) -> Result<Self, Refusal> {
+    pub fn of(moves: Vec<Move>, stated: usize, asked: &Asked) -> Result<Self, Refusal> {
         let facts = stated.checked_add(asked.facts).ok_or(Refusal::FactsOverCeiling)?;
         let within = Within::of(moves.len(), facts, asked.memberships, asked.starts)?;
         Ok(Self { moves, within })

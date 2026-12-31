@@ -1,14 +1,14 @@
 //! The steps that make the secrets database.
 
+use super::plan::PlanColumn;
 use super::secret::Secret;
 use super::secret_column::SecretColumn;
 use super::webhook::WebhookColumn;
-use crate::migrate::{Compat, applied};
+use crate::migrate::{Compat, applied, migrator_of};
 use crate::refusal::Refusal;
 use sea_query::{Index, PostgresQueryBuilder, Table};
 use sqlx::migrate::{Migration, Migrator};
 use sqlx::postgres::PgPool;
-use std::borrow::Cow;
 use store::stored::Kind;
 
 impl Secret {
@@ -38,6 +38,8 @@ pub fn migrations() -> Vec<Migration> {
         Secret::Password.step(2, "product logins"),
         Compat::column_step(VERDICT, "migration verdict", [(1, Compat::Compatible), (2, Compat::Compatible)]),
         webhook_step(4, "webhook seeds"),
+        plan_step(5, "product plans"),
+        webhook_drop_step(6, "webhook seeds dropped"),
     ]
 }
 
@@ -53,15 +55,29 @@ fn webhook_step(version: i64, what: &'static str) -> Migration {
     Compat::Compatible.recorded_from(version, what, table.build(PostgresQueryBuilder), VERDICT)
 }
 
+/// The one step that drops the webhook seeds table, as sea-query builds it. It is compatible: no build called the table's read or
+/// write, so it removes nothing an earlier build reads or writes (`Compat`).
+fn webhook_drop_step(version: i64, what: &'static str) -> Migration {
+    let mut table = Table::drop();
+    let _table = table.table(WebhookColumn::Table);
+    Compat::Compatible.recorded_from(version, what, table.build(PostgresQueryBuilder), VERDICT)
+}
+
+/// The one step that makes the product plans table, as sea-query builds it.
+fn plan_step(version: i64, what: &'static str) -> Migration {
+    let mut table = Table::create();
+    let _table = table
+        .table(PlanColumn::Table)
+        .col(Kind::Id.column(PlanColumn::Product))
+        .col(Kind::Text.column(PlanColumn::Plan))
+        .primary_key(Index::create().col(PlanColumn::Product));
+    Compat::Compatible.recorded_from(version, what, table.build(PostgresQueryBuilder), VERDICT)
+}
+
 /// The migrator of the secrets database. Crate-visible: `Walls` is the only run door.
 #[must_use]
 pub(crate) fn migrator() -> Migrator {
-    Migrator {
-        migrations: Cow::Owned(migrations()),
-        ignore_missing: true,
-        locking: true,
-        no_tx: false,
-    }
+    migrator_of(migrations())
 }
 
 /// Apply the steps of the secrets database `secrets` (`migrator`), each once.

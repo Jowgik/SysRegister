@@ -35,7 +35,7 @@ def test_a_body_act_sent_with_an_idempotency_key_signs_it_into_the_proof_body() 
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1})
+        return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1, "units": [], "started": []})
 
     front = Front("http://front.test", httpx.Client(transport=httpx.MockTransport(handler)))
     one = signed()

@@ -1,0 +1,5 @@
+// expect: clippy::undocumented_unsafe_blocks
+pub fn read(x: &u8) -> u8 {
+    let place: *const u8 = x;
+    unsafe { place.read() }
+}

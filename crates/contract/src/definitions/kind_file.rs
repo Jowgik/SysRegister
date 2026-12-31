@@ -3,7 +3,8 @@
 use crate::definitions::access_word::AccessWord;
 use crate::definitions::atom_word::AtomWord;
 use crate::definitions::fact_file::FactFile;
-use crate::definitions::link_def::{self, LinkFile};
+use crate::definitions::link_def::LinkFile;
+use crate::definitions::unique_file::UniqueKeyFile;
 use crate::definitions::{rule_def, transaction_def};
 use crate::{membership_def, trigger_def};
 use serde::Deserialize;
@@ -42,10 +43,17 @@ pub struct KindFile {
     pub(super) trigger: Option<trigger_def::TriggerFile>,
     /// What an entity kind's start joins: each link a field naming its target kind and its node kind. Absent, the kind declares no
     /// link (`link_def`; founder-rulings.md#place, 2026-12-01). Written by an entity kind alone.
-    pub(super) links: Option<Vec<link_def::LinkFile>>,
+    pub(super) links: Option<Vec<LinkFile>>,
     /// The rules an entity or an agent kind's units keep, each over the generic operators (`rule_def`; founder-rulings.md#atoms-and-units,
-    /// 2026-12-01, "do it"). Absent, the kind declares none. Written by an entity or an agent kind alone.
+    /// 2026-12-01, "do it"), or the rules a membership kind keeps over its node (ADR 0020). Absent, the kind declares none. Written by an
+    /// entity, an agent or a membership kind alone.
     pub(super) rules: Option<Vec<rule_def::RuleFile>>,
+    /// The states the kind marks final (settled), in the order written. Written by an entity or an agent kind alone; absent, the
+    /// kind marks none.
+    pub(super) final_states: Option<Vec<String>>,
+    /// The ordered lists of facts the kind marks unique together, in the order declared. Written by an entity or an agent kind
+    /// alone; absent, the kind declares none.
+    pub(super) unique: Option<Vec<UniqueKeyFile>>,
 }
 
 impl KindFile {
@@ -63,5 +71,14 @@ impl KindFile {
     /// The links the kind writes, in the order the file writes them; none when it writes none.
     pub(crate) fn link_files(&self) -> impl Iterator<Item = &LinkFile> {
         self.links.iter().flatten()
+    }
+
+    /// The final (settled) states the kind marks, in the order written; none when it marks none.
+    pub fn final_states(&self) -> impl Iterator<Item = &str> {
+        self.final_states.iter().flatten().map(String::as_str)
+    }
+    /// The unique keys the kind writes, in the order the file writes them; none when it writes none.
+    pub fn unique_keys(&self) -> impl Iterator<Item = &UniqueKeyFile> {
+        self.unique.iter().flatten()
     }
 }

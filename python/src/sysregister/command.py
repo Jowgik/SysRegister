@@ -15,13 +15,13 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Literal
 
-from . import carried
 from ._sizes import ID_RANDOM_BYTES
 from .base import SregError
 from .claim import Received, Signer, put_received
-from .declaration import FactDeclaration, declaration_fields, put_declaration
+from .declaration import FactDeclaration, declaration_case, declaration_fields, put_declaration
 from .fact import ActFactAsk, FactAsk, FactValue, YesNoValue, encode_value, fact_type_number, stance_number
 from .ids import Id, id_at, issue_id
+from .kind_end import changes_kinds
 from .node_id import begun_node_id
 from .leaf import Domain, Field, f_absent, f_bytes, f_count, f_id, f_int, f_text, leaf
 from .octets import i64
@@ -254,7 +254,7 @@ class Content:
     declarations: tuple[Declaration, ...] = ()
     keyings: tuple[Keying, ...] = ()
     action_facts: tuple[ActFactAsk, ...] = field(default=())
-    """The facts the act's action states: the kind version an act that declares one or moves to one carries."""
+    """The facts the act's action states: the kind version an act that declares one or moves to one carries, or the step of a kind's end it takes."""
     call: Call | None = None
     """The operation kind the act calls, or none: a call carries no other part, the writer expands it."""
     links: Links = field(default_factory=Links)
@@ -284,7 +284,7 @@ def used(content: Content) -> list[Operation]:
         found.add(Operation.TRANSFER)
     if content.declarations:
         found.add(Operation.DECLARE)
-    if any(each.attribute == carried.ACT for each in content.action_facts):
+    if changes_kinds(content.action_facts):
         found.add(Operation.DECLARE)
     for step in content.links.steps:
         found.add(Operation.JOIN if step.step == "join" else Operation.LEAVE)
@@ -306,15 +306,14 @@ def used(content: Content) -> list[Operation]:
 def called(content: Content) -> list[Operation]:
     """Every operation the content calls (`Content::called`): one, or a mixed set across units, in ascending order."""
     if content.grants:
-        # A grant command calls Grant when it does nothing else: its grant nodes and, for each read grant, one record unit (`grant_call`).
-        reads = sum(1 for grant in content.grants if grant.operation == Operation.READ)
+        # A grant command calls Grant when it does nothing else: its grant nodes alone, a read grant's reach being its scope (`grant_call`).
         alone = (
             not content.changes
             and not content.transfers
             and not content.declarations
             and not content.keyings
             and not content.links.steps
-            and len(content.starts) == reads
+            and not content.starts
         )
         if not alone:
             raise NoSingleOperation(sorted(set(used(content)) | {Operation.GRANT}))
@@ -524,7 +523,7 @@ def encode(content: Content, received: Received) -> bytes:
     for declaration in content.declarations:
         match declaration:
             case FactDeclared(declared):
-                put.number(1)
+                put.number(declaration_case(declared))
                 put_declaration(put, declared)
             case MeasureDeclared(measure):
                 put.number(2).id(measure)

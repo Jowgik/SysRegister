@@ -5,6 +5,10 @@ use super::halted::Halted;
 
 impl Own {
     pub(super) fn read(&self) -> Result<std::ffi::OsString, Halted> {
-        std::env::var_os(self.name()).ok_or(Halted::Unset(self.clone()))
+        match crate::environment::variable(self.name()) {
+            Some(value) if value.is_empty() => Err(Halted::Empty(self.clone())),
+            Some(value) => Ok(value),
+            None => Err(Halted::Unset(self.clone())),
+        }
     }
 }

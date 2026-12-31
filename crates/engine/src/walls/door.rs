@@ -5,7 +5,7 @@ use crate::refusal::Refusal;
 use crate::walls::anchor::Anchor;
 use crate::writer::Writer;
 use base::id::Uuid;
-use sqlx::postgres::{PgPool, PgPoolOptions};
+use sqlx::postgres::PgPool;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -32,7 +32,7 @@ impl Walls {
     /// # Errors
     /// The database library's refusal, typed.
     pub async fn connect(url: &str, connections: u32, keys: Arc<dyn KeyService>, anchor: Anchor) -> Result<Self, Refusal> {
-        let pool = PgPoolOptions::new().max_connections(connections).connect(url).await?;
+        let pool = crate::pool::options(connections).connect(url).await?;
         Ok(Self { pool, keys, anchor, open: Mutex::const_new(BTreeMap::new()) })
     }
 }

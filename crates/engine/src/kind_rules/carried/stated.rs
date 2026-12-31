@@ -1,17 +1,18 @@
 //! Reads the facts an act states as a kind version.
 
 use crate::kind_rules::carried::act::Act;
-use crate::kind_rules::carried::attributes::{ACT, BODY, CLASS, NAME, PROJECT, VERSION};
+use crate::kind_rules::carried::attributes::{ACT, BODY, CLASS, NAME, PROJECT, RESTORES, VERSION};
+use crate::kind_rules::carried::source::Restores;
 use crate::kind_rules::kinds::{Held, HeldKind};
 use crate::kind_rules::refusal::Rule;
 use base::fact::FactValue;
 use base::id::Uuid;
 use std::collections::BTreeMap;
 
-/// The facts an act states, keyed by attribute: each of the seven is read by its key and never searched for. The second value is
+/// The facts an act states, keyed by attribute: each of the eight is read by its key and never searched for. The second value is
 /// whether an attribute is stated twice, which every caller refuses `BodyMalformed`: `stored` and `traced` at once; `read` after
 /// the class and every body's type, so a body stated as another type is still its declaration's `ValueTypeMismatch`.
-pub(super) fn keyed<'f>(facts: impl Iterator<Item = (Uuid, &'f FactValue)>) -> (BTreeMap<Uuid, &'f FactValue>, bool) {
+pub(in crate::kind_rules) fn keyed<'f>(facts: impl Iterator<Item = (Uuid, &'f FactValue)>) -> (BTreeMap<Uuid, &'f FactValue>, bool) {
     let mut keyed = BTreeMap::new();
     let mut repeated = false;
     for (attribute, value) in facts {
@@ -26,8 +27,19 @@ pub(super) fn keyed<'f>(facts: impl Iterator<Item = (Uuid, &'f FactValue)>) -> (
 ///
 /// # Errors
 /// `BodyMalformed` when none is stated.
-pub(super) fn given<'f>(facts: &BTreeMap<Uuid, &'f FactValue>, attribute: Uuid) -> Result<&'f FactValue, Rule> {
+pub(in crate::kind_rules) fn given<'f>(facts: &BTreeMap<Uuid, &'f FactValue>, attribute: Uuid) -> Result<&'f FactValue, Rule> {
     facts.get(&attribute).copied().ok_or(Rule::BodyMalformed)
+}
+
+/// The earlier version the facts say the carried one restores.
+///
+/// # Errors
+/// `BodyMalformed` for a value that is no number.
+pub(super) fn restores_of(facts: &BTreeMap<Uuid, &FactValue>) -> Result<Restores, Rule> {
+    match facts.get(&RESTORES) {
+        Some(stated) => Ok(Restores::Version(stated.number_or(Rule::BodyMalformed)?)),
+        None => Ok(Restores::Nothing),
+    }
 }
 
 /// The act the facts state, the project and the kind version, read before any declaration is asked.

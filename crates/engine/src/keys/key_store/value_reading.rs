@@ -2,6 +2,7 @@
 
 use crate::keys::columns::ValueKeyColumn;
 use crate::keys::identity::ValueId;
+use crate::keys::identity::owner::Owner;
 use crate::keys::key_store::KeyStore;
 use crate::keys::wrap_key::WrapKey;
 use crate::refusal::Refusal;
@@ -9,6 +10,7 @@ use crate::store::Prepared;
 use base::id::Uuid;
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::Row;
+use std::collections::BTreeSet;
 use store::stored::Cell;
 use store::wall;
 
@@ -52,5 +54,39 @@ impl KeyStore {
         }
         let _new = loaded.insert(wall);
         Ok(())
+    }
+
+    /// Every personal value of `holder` and `attribute` in `wall`, across transactions.
+    ///
+    /// # Errors
+    /// As `values_of`.
+    pub(super) async fn owned_values(&self, wall: Uuid, holder: Uuid, attribute: Uuid) -> Result<Vec<ValueId>, Refusal> {
+        Ok(self.values_of(wall).await?.into_iter().filter(|value| value.owner() == Owner::of(holder, attribute)).collect())
+    }
+
+    /// The owner of every personal value of `wall` the database holds a key of.
+    ///
+    /// # Errors
+    /// As `values_of`.
+    pub(super) async fn owners(&self, wall: Uuid) -> Result<BTreeSet<Owner>, Refusal> {
+        Ok(self.values_of(wall).await?.iter().map(ValueId::owner).collect())
+    }
+
+    /// Every personal value of `wall` the database holds a key of.
+    ///
+    /// # Errors
+    /// The database's refusal; the refusal of a stored value that is no value's name.
+    async fn values_of(&self, wall: Uuid) -> Result<Vec<ValueId>, Refusal> {
+        let select = Query::select()
+            .column(ValueKeyColumn::Value)
+            .from(ValueKeyColumn::Table)
+            .and_where(wall::holds(wall, ValueKeyColumn::Wall))
+            .to_owned();
+        let rows = Prepared::select(&select)?.bound().fetch_all(&self.pool).await?;
+        let mut values = Vec::with_capacity(rows.len());
+        for row in rows {
+            values.push(ValueId::decode(row.try_get::<Vec<u8>, usize>(0)?.as_slice())?);
+        }
+        Ok(values)
     }
 }

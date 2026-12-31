@@ -5,11 +5,16 @@ use crate::kind_rules::act_plan::asserted_by::AssertedBy;
 use crate::kind_rules::act_plan::blocks::Blocks;
 use crate::kind_rules::act_plan::edit::Edit;
 use crate::kind_rules::act_plan::in_measure::InMeasure;
+use crate::kind_rules::act_plan::parts::ActPlan;
 use crate::kind_rules::act_plan::pinning::Pinning;
 use crate::kind_rules::act_plan::standing::Standing;
 use crate::kind_rules::act_plan::stated::Stated;
+use crate::kind_rules::act_plan::unopened::Unopened;
+use crate::kind_rules::kinds::JudgedUnder;
+use crate::kind_rules::refusal::Rule;
 use base::fact::{Fact, FactValue};
 use base::id::Uuid;
+use operators::rule::Headcount;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The wall as the act's own data step leaves it (founder, 2026-11-27: a move may carry acts that bring the breaking units to the new
@@ -39,6 +44,22 @@ impl<'a, S: Standing> Leaving<'a, S> {
         }
         Self { under, edits }
     }
+
+    /// The facts `held`, those `unit` holds, as the act's changes of it leave them.
+    fn laid(&self, unit: Uuid, held: Vec<Fact>) -> Vec<Fact> {
+        let mut held: BTreeMap<Uuid, FactValue> = held.into_iter().map(|fact| (fact.attribute(), fact.value().clone())).collect();
+        for edit in self.edits.get(&unit).into_iter().flatten() {
+            match edit {
+                Edit::Assert(attribute, value) => {
+                    let _before = held.insert(*attribute, value.clone());
+                }
+                Edit::Retract(attribute) => {
+                    let _was = held.remove(attribute);
+                }
+            }
+        }
+        held.into_iter().map(|(attribute, value)| Fact::of(attribute, value)).collect()
+    }
 }
 
 impl<S: Standing> Standing for Leaving<'_, S> {
@@ -51,18 +72,11 @@ impl<S: Standing> Standing for Leaving<'_, S> {
     }
 
     fn facts_of(&self, unit: Uuid) -> Vec<Fact> {
-        let mut held: BTreeMap<Uuid, FactValue> = self.under.facts_of(unit).into_iter().map(|fact| (fact.attribute(), fact.value().clone())).collect();
-        for edit in self.edits.get(&unit).into_iter().flatten() {
-            match edit {
-                Edit::Assert(attribute, value) => {
-                    let _before = held.insert(*attribute, value.clone());
-                }
-                Edit::Retract(attribute) => {
-                    let _was = held.remove(attribute);
-                }
-            }
-        }
-        held.into_iter().map(|(attribute, value)| Fact::of(attribute, value)).collect()
+        self.laid(unit, self.under.facts_of(unit))
+    }
+
+    fn opened_facts_of(&self, unit: Uuid) -> Result<Vec<Fact>, Unopened> {
+        Ok(self.laid(unit, self.under.opened_facts_of(unit)?))
     }
 
     fn pin_of(&self, unit: Uuid) -> Pinning {
@@ -83,6 +97,34 @@ impl<S: Standing> Standing for Leaving<'_, S> {
 
     fn nodes_holding(&self, unit: Uuid) -> BTreeSet<Uuid> {
         self.under.nodes_holding(unit)
+    }
+
+    fn is_member(&self, node: Uuid, member: Uuid) -> bool {
+        self.under.is_member(node, member)
+    }
+
+    /// What `under` counts, with each member the act's changes name counted as they leave it.
+    fn members_counted(&self, judged: &JudgedUnder<'_>,node: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule> {
+        let changed: BTreeSet<Uuid> = self.edits.keys().copied().filter(|id| self.under.is_member(node, *id)).collect();
+        let apart: BTreeSet<Uuid> = without.union(&changed).copied().collect();
+        let mut heads = self.under.members_counted(judged,node, kind, &apart)?;
+        for id in changed.difference(without) {
+            let (named, state) = ActPlan::stands(self, judged.kinds(), *id)?;
+            heads.join(&named, &state)?;
+        }
+        Ok(heads)
+    }
+
+    /// What `under` counts, with each node the act's changes name counted as they leave it.
+    fn nodes_counted(&self, judged: &JudgedUnder<'_>,member: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule> {
+        let changed: BTreeSet<Uuid> = self.edits.keys().copied().filter(|id| self.under.is_member(*id, member) && self.under.pin_of(*id).names(kind)).collect();
+        let apart: BTreeSet<Uuid> = without.union(&changed).copied().collect();
+        let mut heads = self.under.nodes_counted(judged,member, kind, &apart)?;
+        for id in changed.difference(without) {
+            let (named, state) = ActPlan::stands(self, judged.kinds(), *id)?;
+            heads.join(&named, &state)?;
+        }
+        Ok(heads)
     }
 
     fn agent_of(&self, unit: Uuid, attribute: Uuid) -> AssertedBy {

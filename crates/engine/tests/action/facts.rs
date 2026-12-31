@@ -19,27 +19,27 @@ use store::stored::{Cell, Stored};
 use base::time;
 use action::act::Act;
 use transaction::Transaction;
-pub(crate) use fixture::outcome::{shown};
+use support::failure::Failure;
 use support::row::want_coded;
 
 
-fn at(micros: i64) -> Result<i64, String> {
-    time::parse(micros).map_err(shown)
+fn at(micros: i64) -> Result<i64, Failure> {
+    Ok(time::parse(micros)?)
 }
 
-fn checked(stated: &StatedLimits, value: FactValue) -> Result<CheckedFact, String> {
-    FactDeclaration::parse(&id::issue().to_string(), stated).map_err(shown)?.check(&value).map_err(shown)
+fn checked(stated: &StatedLimits, value: &FactValue) -> Result<CheckedFact, Failure> {
+    Ok(FactDeclaration::parse(&id::issue().to_string(), stated)?.check(value)?)
 }
 
 /// One checked fact of each of the six types.
-fn six() -> Result<Vec<CheckedFact>, String> {
+fn six() -> Result<Vec<CheckedFact>, Failure> {
     Ok(vec![
-        checked(&StatedLimits::time(0, 4_000_000_000_000_000), FactValue::time(at(1_700_000_000_000_000)?).map_err(shown)?)?,
-        checked(&StatedLimits::amount(-1_000, 1_000), FactValue::amount(base::amount::parse_minor(-250).map_err(shown)?).map_err(shown)?)?,
-        checked(&StatedLimits::yes_no(0, 1), FactValue::yes_no(true))?,
-        checked(&StatedLimits::text(1, 10, engine::declaration::format::of([engine::declaration::fact::Class::Letter]).map_err(shown)?), FactValue::text("paid").map_err(shown)?)?,
-        checked(&StatedLimits::bytes(0, 8), FactValue::bytes(vec![0, 255, 7]).map_err(shown)?)?,
-        checked(&StatedLimits::number(-10, 10), FactValue::number(-3))?,
+        checked(&StatedLimits::time(0, 4_000_000_000_000_000), &FactValue::time(at(1_700_000_000_000_000)?)?)?,
+        checked(&StatedLimits::amount(-1_000, 1_000), &FactValue::amount(base::amount::parse_minor(-250)?)?)?,
+        checked(&StatedLimits::yes_no(0, 1), &FactValue::yes_no(true))?,
+        checked(&StatedLimits::text(1, 10, engine::declaration::format::of([engine::declaration::fact::Class::Letter])?), &FactValue::text("paid")?)?,
+        checked(&StatedLimits::bytes(0, 8), &FactValue::bytes(vec![0, 255, 7])?)?,
+        checked(&StatedLimits::number(-10, 10), &FactValue::number(-3))?,
     ])
 }
 
@@ -51,86 +51,86 @@ struct Place {
 }
 
 impl Place {
-    fn new() -> Result<Self, String> {
+    fn new() -> Result<Self, Failure> {
         let trigger = common::signed(id::issue(), 500)?;
-        let first = common::applied(&trigger.proven().map_err(shown)?, id::issue(), 1_000, Vec::new())?;
+        let first = common::applied(&trigger.proven()?, id::issue(), 1_000, Vec::new())?;
         Ok(Self { trigger, first })
     }
 
     fn action(&self, facts: Vec<CheckedFact>) -> Result<Action, Refusal> {
-        let act = Act::<engine::cause::Cause, engine::declaration::fact::CheckedFact>::begin(self.trigger.proven()?, Vec::new(), self.first.clone(), &[], facts.into_iter().map(base::fact::Fact::from).fold(base::fact::Facts::None, base::fact::Facts::with), action::act::Entry::new(action::operation::Called::One(action::operation::Operation::Start), action::operation::Level::Unit, action::node::Used::of(base::id::issue()), record::start::Under::of("Trigger", 1).map_err(action::refusal::Refusal::from)?, record::start::Under::of("Operation", 1).map_err(action::refusal::Refusal::from)?))?;
+        let act = Act::<engine::cause::Cause, CheckedFact>::begin(self.trigger.proven()?, Vec::new(), self.first.clone(), &[], facts.into_iter().map(base::fact::Fact::from).fold(base::fact::Facts::None, base::fact::Facts::with), action::act::Entry::new(action::operation::Called::One(action::operation::Operation::Start), action::operation::Level::Unit, action::node::Used::of(id::issue()), record::start::Under::of("Trigger", 1).map_err(Refusal::from)?, record::start::Under::of("Operation", 1).map_err(Refusal::from)?))?;
         Ok(act.action().clone())
     }
 }
 
 #[test]
-fn correct_an_actions_facts_are_in_its_leaf_in_one_order() -> Result<(), String> {
+fn correct_an_actions_facts_are_in_its_leaf_in_one_order() -> Result<(), Failure> {
     let place = Place::new()?;
     let facts = six()?;
-    let bare = place.action(Vec::new()).map_err(shown)?;
-    let full = place.action(facts.clone()).map_err(shown)?;
+    let bare = place.action(Vec::new())?;
+    let full = place.action(facts.clone())?;
     let mut reversed = facts.clone();
     reversed.reverse();
-    let again = place.action(reversed).map_err(shown)?;
+    let again = place.action(reversed)?;
     if full.leaf() != again.leaf() || full.facts().len() != 6 {
-        return Err(String::from("the same facts in another order gave another leaf, or a fact is lost"));
+        return Err(Failure::unequal("the leaf and the count of the same facts in another order", &(full.leaf(), 6), &(again.leaf(), full.facts().len())));
     }
     let mut changed = facts;
     let _dropped = changed.pop();
-    changed.push(checked(&StatedLimits::number(-10, 10), FactValue::number(4))?);
-    let other = place.action(changed).map_err(shown)?;
+    changed.push(checked(&StatedLimits::number(-10, 10), &FactValue::number(4))?);
+    let other = place.action(changed)?;
     if bare.leaf() == full.leaf() || other.leaf() == full.leaf() {
-        return Err(String::from("a fact added or changed left the leaf as it was"));
+        return Err(Failure::unequal("the leaves with no fact and with a fact changed", &"others than the full action's", &(bare.leaf(), other.leaf(), full.leaf())));
     }
     Ok(())
 }
 
 #[test]
-fn correct_an_attribute_stated_twice_is_refused() -> Result<(), String> {
+fn correct_an_attribute_stated_twice_is_refused() -> Result<(), Failure> {
     let place = Place::new()?;
-    let fact = checked(&StatedLimits::number(-10, 10), FactValue::number(1))?;
-    let _one = place.action(vec![fact.clone()]).map_err(shown)?;
-    want_coded("an attribute twice", place.action(vec![fact.clone(), fact]), Refusal::FactAttributeRepeated, "JG1110")
+    let fact = checked(&StatedLimits::number(-10, 10), &FactValue::number(1))?;
+    let _one = place.action(vec![fact.clone()])?;
+    want_coded("an attribute twice", place.action(vec![fact.clone(), fact]), &Refusal::FactAttributeRepeated, "JG1110")
 }
 
 #[test]
-fn correct_a_stored_action_and_its_fact_rows_read_back_as_they_were() -> Result<(), String> {
-    let full = Place::new()?.action(six()?).map_err(shown)?;
+fn correct_a_stored_action_and_its_fact_rows_read_back_as_they_were() -> Result<(), Failure> {
+    let full = Place::new()?.action(six()?)?;
     let mut read = Vec::new();
     for row in full.fact_rows() {
-        let back = FactRow::<base::mark::Read>::read(&Row::<Loose>::of(&row)?).map_err(shown)?;
+        let back = FactRow::<base::mark::Read>::read(&Row::<Loose>::of(&row)?)?;
         if back != row.kept() || back.action() != full.id() {
-            return Err(format!("a fact row read back as another: {row:?}"));
+            return Err(Failure::unequal("a fact row read back", &row, &back));
         }
         read.push(back.into_fact());
     }
     read.reverse();
-    let stored = StoredAction::<base::mark::Read>::read(&Row::<Loose>::of(&full.row())?).map_err(shown)?;
-    if stored.clone().assemble(read.clone()).map_err(shown)? != full.kept() {
-        return Err(String::from("the stored action and its facts did not assemble to the action"));
+    let stored = StoredAction::<base::mark::Read>::read(&Row::<Loose>::of(&full.row())?)?;
+    if stored.clone().assemble(read.clone())? != full.kept() {
+        return Err(Failure::unequal("the action its stored row and facts assemble to", &full.kept(), &(&stored, &read)));
     }
     let _lost = read.pop();
-    want_coded("a fact lost", stored.assemble(read), Refusal::ActionLeafMismatch, "JG1102")?;
-    let yes = full.fact_rows().into_iter().find(|row| matches!(row.clone().into_fact().value(), FactValue::YesNo { .. })).ok_or("no yes/no fact")?;
+    want_coded("a fact lost", stored.assemble(read), &Refusal::ActionLeafMismatch, "JG1102")?;
+    let yes = full.fact_rows().into_iter().find(|row| matches!(row.clone().into_fact().value(), FactValue::YesNo { .. })).ok_or_else(|| Failure::missing("yes/no fact", &full))?;
     let mut flag = Row::<Loose>::of(&yes)?;
     flag.set(&Column::Value, Cell::Bytes(vec![2]))?;
-    want_coded("a yes/no of 2", FactRow::<base::mark::Read>::read(&flag), Refusal::Unit(base::refusal::Refusal::ValueFlagInvalid), "JG319")?;
+    want_coded("a yes/no of 2", FactRow::<base::mark::Read>::read(&flag), &Refusal::Unit(base::refusal::Refusal::ValueFlagInvalid), "JG319")?;
     // Fact types are 1 to 7 (Decimal is 7): the first number above them and the one below them are unknown.
     let mut unknown = Row::<Loose>::of(&yes)?;
     unknown.set(&Column::FactType, Cell::Int(8))?;
-    want_coded("type 8", FactRow::<base::mark::Read>::read(&unknown), Refusal::Unit(base::refusal::Refusal::FactTypeUnknown), "JG317")?;
+    want_coded("type 8", FactRow::<base::mark::Read>::read(&unknown), &Refusal::Unit(base::refusal::Refusal::FactTypeUnknown), "JG317")?;
     let mut below = Row::<Loose>::of(&yes)?;
     below.set(&Column::FactType, Cell::Int(0))?;
-    want_coded("type 0", FactRow::<base::mark::Read>::read(&below), Refusal::Unit(base::refusal::Refusal::FactTypeUnknown), "JG317")
+    want_coded("type 0", FactRow::<base::mark::Read>::read(&below), &Refusal::Unit(base::refusal::Refusal::FactTypeUnknown), "JG317")
 }
 
 #[test]
-fn correct_the_action_facts_table_holds_its_key_reference_and_check() -> Result<(), String> {
-    let table = <FactRow>::table().to_string(PostgresQueryBuilder);
+fn correct_the_action_facts_table_holds_its_key_reference_and_check() -> Result<(), Failure> {
+    let table = <FactRow<'_>>::table().to_string(PostgresQueryBuilder);
     for need in [Constraint::Key, Constraint::Action, Constraint::TypeKnown] {
         let name = need.to_string();
         if !table.contains(&name) {
-            return Err(format!("{name} missing from {table}"));
+            return Err(Failure::missing("constraint of this name in the table", &table).within(&name));
         }
     }
     Ok(())

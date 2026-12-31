@@ -14,7 +14,7 @@ impl LimitsAnswer {
             Parts::Formatted(format, choices) => Self {
                 low,
                 high,
-                format: format.iter().map(|class| String::from(class_name(class.clone()))).collect(),
+                format: format.iter().map(|class| String::from(class_name(class))).collect(),
                 allowed: match choices {
                     Choices::Any => Vec::new(),
                     Choices::Only(allowed) => allowed.iter().cloned().collect(),

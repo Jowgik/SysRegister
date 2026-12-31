@@ -4,9 +4,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 #[test]
-fn compile_proof_a_stored_command_has_one_pair_of_functions_and_no_view_of_its_parts_outside_the_engine() -> Result<(), String> {
+fn compile_proof_a_stored_command_has_one_pair_of_functions_and_no_view_of_its_parts_outside_the_engine() -> Result<(), Failure> {
     alone::all(
         "a",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lane_e/programs"),

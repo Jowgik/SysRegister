@@ -242,7 +242,7 @@ def _put_operand(put: Put, operand: Operand) -> None:
             put.number(9).number(_numbered(_HOLDER, "holder", holder)).id(attribute)
         case CheckOperand(check):
             put.number(10)
-            _put_rule(put, check)
+            put_rule(put, check)
         case StatedOperand(stated):
             put.number(11).id(stated)
         case AgentOfEarlierOperand(holder, attribute):
@@ -251,7 +251,8 @@ def _put_operand(put: Put, operand: Operand) -> None:
             put.number(14).number(_numbered(_HOLDER, "holder", holder)).id(measure)
 
 
-def _put_rule(put: Put, rule: Rule) -> None:
+def put_rule(put: Put, rule: Rule) -> None:
+    """One rule: its left operand, its operator and its right operand, as a kind's body and a scope's holds clause hold it."""
     _put_operand(put, rule.left)
     put.number(_numbered(OPERATOR_NUMBER,"operator", rule.operator))
     _put_operand(put, rule.right)
@@ -261,4 +262,4 @@ def put_rules(put: Put, rules: tuple[Rule, ...]) -> None:
     """The rules as the trailer of a kind's body: their count, none included, then each rule in the order declared (`Rules::put`)."""
     put.count(len(rules))
     for rule in rules:
-        _put_rule(put, rule)
+        put_rule(put, rule)

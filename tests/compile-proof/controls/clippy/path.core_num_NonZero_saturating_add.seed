@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: core::num::NonZero::saturating_add
+pub fn f(x: core::num::NonZero<u8>, y: u8) {
+    let _value = x.saturating_add(y);
+}

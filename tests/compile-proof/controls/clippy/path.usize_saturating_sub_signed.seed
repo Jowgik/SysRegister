@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: usize::saturating_sub_signed
+pub fn f(x: usize, y: isize) {
+    let _value = x.saturating_sub_signed(y);
+}

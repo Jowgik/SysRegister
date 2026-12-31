@@ -29,11 +29,12 @@ impl Words {
     }
 }
 
-/// Whose words a refusal shows: its own, or the lower unit's whose refusal it passes up whole.
+/// What a refusal's unit says of it. A refusal that passes a lower unit's refusal up whole gives that refusal's own `words()`, so what is
+/// read here is always the owning unit's, however many units passed it up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
-    /// The enum's own words, beside its own code.
+    /// The owning unit's words, beside its own code.
     Own(Words),
-    /// A refusal of a lower unit passed up whole: its words are written beside its own code, in that unit.
-    Passed,
+    /// The owning unit writes no words for the code: the refusal is shown by its code alone, never by words another unit made up.
+    Unsaid,
 }

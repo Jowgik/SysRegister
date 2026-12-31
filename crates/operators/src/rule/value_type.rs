@@ -9,8 +9,8 @@ use base::fact::FactType;
 /// The rules of a value type that a rule's operands are held to: written once, as the value type's own methods.
 impl ValueType {
     /// Both operands are of this one type.
-    pub(super) fn same(&self, right: Self) -> Result<(), Refusal> {
-        if *self == right { Ok(()) } else { Err(Refusal::OperandTypesDiffer) }
+    pub(super) fn same(&self, right: &Self) -> Result<(), Refusal> {
+        if self == right { Ok(()) } else { Err(Refusal::OperandTypesDiffer) }
     }
 
     /// The type has an order: a less-than, a greater-than and a between apply.
@@ -34,7 +34,7 @@ impl ValueType {
     pub(super) fn plain(&self, right: &Operand) -> Result<(), Refusal> {
         match right.sides() {
             Sides::Bounds(..) => Err(Refusal::BoundsMisplaced),
-            Sides::One => self.same(right.value_type()),
+            Sides::One => self.same(&right.value_type()),
         }
     }
 }

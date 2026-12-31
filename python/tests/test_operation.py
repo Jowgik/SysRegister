@@ -125,7 +125,7 @@ class Shop:
         if request.method == "GET" and path == f"/v1/keys/{KEY}/place":
             return httpx.Response(
                 200,
-                json={"key": KEY, "name": "jk_key_test_abcdefghijklmnopqrstuvwx", "environment": "sandbox", "origin": ORIGIN, "project": {"wall": WALL, "agent": PROJECT_AGENT}, "environment_wall": {"wall": ENV_WALL, "agent": ENV_AGENT}},
+                json={"key": KEY, "name": "jk_key_test_abcdefghijklmnopqrstuvwx", "environment": "sandbox", "origin": ORIGIN, "project": {"wall": WALL, "agent": PROJECT_AGENT}, "environment_wall": {"wall": ENV_WALL, "agent": ENV_AGENT}, "key_name": "jk_key_test_abcdefghijklmnopqrstuvwx", "reason": None, "tag": None, "role": None},
             )
         if request.method == "GET" and path == f"/v1/walls/{ENV_WALL}/kinds":
             kinds = [{"class": 3, "class_name": each[1], "name": each[0], "version": each[2], "transaction": issue_id(), "carried": "declared", "facts": []} for each in self.held]
@@ -133,7 +133,7 @@ class Shop:
         if request.method == "POST" and path == f"/v1/walls/{ENV_WALL}/acts":
             if self.refuse_with is not None:
                 return httpx.Response(409, json={"outcome": "refused", "code": self.refuse_with, "transaction": issue_id(), "time": 7})
-            return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1})
+            return httpx.Response(200, json={"outcome": "applied", "transaction": issue_id(), "time": 1, "units": [], "started": []})
         return httpx.Response(404, json={"code": "JG0404"})
 
     def posts(self) -> int:

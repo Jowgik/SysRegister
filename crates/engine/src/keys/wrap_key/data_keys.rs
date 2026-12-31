@@ -23,13 +23,13 @@ impl WrapKey {
         Ok(key)
     }
 
-    /// The data key the service holds for `value`, if any.
-    pub(in crate::keys) fn cached(&self, value: &ValueId) -> Option<Zeroizing<[u8; 32]>> {
-        let held = match self.values.lock() {
-            Ok(held) => held,
-            Err(_poisoned) => return None,
-        };
-        held.keys.get(value).map(|key| Zeroizing::new(**key))
+    /// The data key the service holds in memory for `value`, or none.
+    ///
+    /// # Errors
+    /// `WallKeyUnavailable` when the service's memory is poisoned: whether it holds the key is not known.
+    pub(in crate::keys) fn cached(&self, value: &ValueId) -> Result<Option<Zeroizing<[u8; 32]>>, Refusal> {
+        let held = self.values.lock().map_err(|_poisoned| Refusal::WallKeyUnavailable)?;
+        Ok(held.keys.get(value).map(|key| Zeroizing::new(**key)))
     }
 
     /// Keep `data` for `value` in the service's memory, read back from its database: not a new draw, so not pending.
@@ -40,5 +40,41 @@ impl WrapKey {
         let mut held = self.values.lock().map_err(|_poisoned| Refusal::WallKeyUnavailable)?;
         let _kept = held.keys.insert(value.clone(), Zeroizing::new(*data));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Refusal, ValueId, WrapKey};
+    use crate::keys::sealed::Sealed;
+    use crate::keys::value_keys::ValueKeys;
+    use base::fact::FactValue;
+    use base::id::issue;
+    use std::sync::{Arc, Mutex};
+    use support::failure::Failure;
+
+    /// End the thread by a crash while it holds `values`, which poisons them.
+    fn crashes_holding(values: &Mutex<ValueKeys>) {
+        let held = values.lock();
+        std::panic::resume_unwind(Box::new(held.is_ok()))
+    }
+
+    /// A value whose key the service's memory holds, asked for once that memory is poisoned, is refused as a key not available: it was
+    /// not erased, and is never told as erased.
+    #[test]
+    fn correct_a_poisoned_memory_is_never_told_as_an_erased_value() -> Result<(), Failure> {
+        let key = WrapKey::derived(issue(), [7_u8; 32]);
+        let value = ValueId::fact(key.wall(), issue(), issue(), issue());
+        let plain = FactValue::text("a name")?;
+        let sealed = Sealed::of(&key, &value, &plain)?;
+        let values = Arc::clone(&key.values);
+        if std::thread::spawn(move || crashes_holding(&values)).join().is_ok() {
+            return Err(Failure::unequal("the end of the thread that holds the values", &"a crash", &"no crash"));
+        }
+        match key.open(&value, sealed.bytes()) {
+            Err(Refusal::WallKeyUnavailable) => Ok(()),
+            Err(other) => Err(Failure::unrefused(&Refusal::WallKeyUnavailable, &other)),
+            Ok(_plain) => Err(Failure::unrefused(&Refusal::WallKeyUnavailable, &"the value opened from a poisoned memory")),
+        }
     }
 }

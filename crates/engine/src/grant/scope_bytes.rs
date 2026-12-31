@@ -11,26 +11,15 @@ base::numbered!(data Clause, number, ClauseCase, UnitKindRefusal::BodyMalformed,
 
 impl Clauses {
     /// The scope as the bytes its grant row and its stored command hold (`base::codec`): a count, then each clause as a case number
-    /// and its parts.
+    /// and its parts, in the one order `Clause::parts` states.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.count(self.clauses().count());
         for clause in self.clauses() {
             out.number(clause.number());
-            match clause {
-                Clause::Kind(name) => out.text(name),
-                Clause::Fields(attributes) => {
-                    out.count(attributes.len());
-                    for attribute in attributes {
-                        out.id(*attribute);
-                    }
-                }
-                Clause::Holds(rule) => rule.put(&mut out),
-                Clause::Moves { measure, at_most } => {
-                    out.id(*measure);
-                    out.number(*at_most);
-                }
+            for part in clause.parts() {
+                part.put(&mut out);
             }
         }
         out
@@ -40,8 +29,16 @@ impl Clauses {
     ///
     /// # Errors
     /// The kind unit's `BodyMalformed` for bytes cut short, with more than they should hold, or with a case number that names no clause.
-    pub fn decode(bytes: &[u8]) -> Result<Self, unit::refusal::Refusal> {
-        let mut input = bytes;
+    pub fn decode(bytes: &[u8]) -> Result<Self, UnitKindRefusal> {
+        Self::decode_by::<&[u8]>(bytes)
+    }
+
+    /// The scope read back from its bytes, whoever they are from: `T` is their source, which names its own refusal of a malformed body.
+    ///
+    /// # Errors
+    /// As `decode`, each malformed part under the refusal of its source.
+    pub(crate) fn decode_by<'a, T: Take<'a>>(bytes: &'a [u8]) -> Result<Self, UnitKindRefusal> {
+        let mut input = T::over(bytes);
         let mut scope = Self::open();
         for _each in 0..input.count()? {
             scope = scope.within(match ClauseCase::from_number(input.number()?)? {

@@ -1,130 +1,16 @@
-// A deploy's answer and the acts it asks the developer to sign (crates/front/src/deploy.rs; ADR 0005 section 5). The front holds no developer's
+// The acts a deploy's answer asks the developer to sign (crates/front/src/deploy.rs; ADR 0005 section 5). The front holds no developer's
 // secret, so a deploy is a reconciliation the SDK drives: each call carries the file's text and the acts signed so far, which the front applies
-// in order, and its answer says what was applied, what the engine refused, which kinds wait for the sealer and which acts are left to sign.
-// Every alternative of the answer is a case of a type matched in full: a step is one of three acts, and a refusal is none or the engine's.
+// in order, and its answer (answers.ts `DeployAnswer`) says what was applied, what the engine refused, which kinds wait for the sealer and
+// which acts are left to sign. A step is one of five acts, matched in full. The one act a deploy signs that no step asks for moves the end of
+// a deprecated kind, which the developer alone decides.
 
+import { Step } from "./answers.js";
 import { carriedFacts } from "./carried.js";
 import { Signer } from "./claim.js";
 import { emptyContent, signCommand, SignedCommand } from "./command.js";
-import { Defined, declarationOf } from "./definitions.js";
-import { Target } from "./developer.js";
-import { Id, parseId } from "./id.js";
-import { Fields, WireError } from "./json.js";
-import { fromBase64 } from "./octets.js";
-import { targetOf } from "./words.js";
-
-/** An act of the deploy the front applied, with the wall it is of and the transaction that recorded it. */
-export interface AppliedAct {
-  readonly wall: Id;
-  readonly transaction: Id;
-}
-
-/** The act the engine refused: its code, the transaction that recorded it and, for a move, every unit and node of the wall that breaks the version. */
-export interface MoveRefused {
-  readonly case: "refused";
-  readonly wall: Id;
-  readonly code: string;
-  readonly transaction: Id;
-  readonly units: readonly Id[];
-}
-
-/** What the engine refused in a call: nothing, or one act. */
-export type DeployRefusal = { readonly case: "none" } | MoveRefused;
-
-/** What one step asks the developer to sign (`Act`). */
-export type Step =
-  | {
-      /** An act that declares the facts of the file a wall does not hold. */
-      readonly case: "declare_facts";
-      readonly wall: Id;
-      readonly project: Id;
-      readonly reason: string;
-      readonly attributes: readonly Id[];
-    }
-  | {
-      /** The project's act that declares a kind version. */
-      readonly case: "declare_kind";
-      readonly wall: Id;
-      readonly project: Id;
-      readonly reason: string;
-      readonly kind: string;
-      readonly version: bigint;
-      readonly class: bigint;
-      readonly body: Uint8Array;
-    }
-  | {
-      /** The wall's act that moves to a kind version, carrying the project's sealed declaring act of it. */
-      readonly case: "move";
-      readonly wall: Id;
-      readonly project: Id;
-      readonly reason: string;
-      readonly kind: string;
-      readonly version: bigint;
-      readonly class: bigint;
-      readonly body: Uint8Array;
-      readonly declaring: Uint8Array;
-    };
-
-/** `POST /v1/walls/{project}/deploy`: what the call applied, what the engine refused, which kinds wait for the sealer and what is left to sign. */
-export interface DeployAnswer {
-  readonly project: Id;
-  readonly wall: Id;
-  readonly environment: Target;
-  readonly applied: readonly AppliedAct[];
-  readonly refusal: DeployRefusal;
-  /** Kinds whose declaring act the sealer has not signed yet: ask again shortly. */
-  readonly sealing: readonly string[];
-  readonly next: readonly Step[];
-  /** True when the wall holds the file's version of every kind and nothing is left to sign. */
-  readonly done: boolean;
-}
-
-function stepOf(fields: Fields): Step {
-  const act = fields.text("act");
-  const common = { wall: parseId(fields.text("wall")), project: parseId(fields.text("project")), reason: fields.text("reason") };
-  switch (act) {
-    case "declare_facts":
-      return { case: "declare_facts", ...common, attributes: fields.texts("attributes").map((each) => parseId(each)) };
-    case "declare_kind":
-      return { case: "declare_kind", ...common, kind: fields.text("kind"), version: BigInt(fields.number("version")), class: BigInt(fields.number("class")), body: fromBase64(fields.text("body")) };
-    case "move":
-      return {
-        case: "move",
-        ...common,
-        kind: fields.text("kind"),
-        version: BigInt(fields.number("version")),
-        class: BigInt(fields.number("class")),
-        body: fromBase64(fields.text("body")),
-        declaring: fromBase64(fields.text("declaring")),
-      };
-    default:
-      throw new WireError(fields.where, `step ${JSON.stringify(act)} is none of declare_facts, declare_kind or move`);
-  }
-}
-
-/** The deploy's answer read by its fields: a field the contract names that is absent or of another type is a `WireError`. */
-export function deployAnswerOf(fields: Fields): DeployAnswer {
-  return {
-    project: parseId(fields.text("project")),
-    wall: parseId(fields.text("wall")),
-    environment: targetOf(fields.text("environment"), fields.where),
-    applied: fields.list("applied").map((each) => ({ wall: parseId(each.text("wall")), transaction: parseId(each.text("transaction")) })),
-    refusal: fields.has("refused") ? refusalOf(fields.object("refused")) : { case: "none" },
-    sealing: fields.texts("sealing"),
-    next: fields.list("next").map((each) => stepOf(each)),
-    done: fields.boolean("done"),
-  };
-}
-
-function refusalOf(fields: Fields): MoveRefused {
-  return {
-    case: "refused",
-    wall: parseId(fields.text("wall")),
-    code: fields.text("code"),
-    transaction: parseId(fields.text("transaction")),
-    units: fields.texts("units").map((each) => parseId(each)),
-  };
-}
+import { Defined, declarationOf, factNameOf } from "./definitions.js";
+import { Id } from "./id.js";
+import { AskedEnd, endFacts } from "./kind_end.js";
 
 /** A step names an attribute the definitions the deploy was asked of do not declare: send the steps with the file they were asked of. */
 export class StepAttributeUnknown extends Error {
@@ -152,15 +38,29 @@ export function stepCommand(step: Step, signer: Signer, defined: Defined): Signe
         ...content,
         declarations: step.attributes.map((attribute) => {
           const declaration = declarationOf(defined, attribute);
-          if (declaration === null) {
+          if (declaration !== null) {
+            const name = factNameOf(defined, attribute);
+            return { case: "fact" as const, declaration: name === null ? declaration : { ...declaration, name } };
+          }
+          const measure = defined.measures.find((each) => each.measure === attribute);
+          if (measure === undefined) {
             throw new StepAttributeUnknown(attribute);
           }
-          return { case: "fact" as const, declaration };
+          return { case: "measure" as const, measure: measure.measure };
         }),
       }, why);
     case "declare_kind":
       return signCommand(signer, { ...content, actionFacts: carriedFacts({ case: "declared" }, { project: step.project, kind: step.kind, version: step.version, class: step.class, body: step.body }) }, why);
     case "move":
       return signCommand(signer, { ...content, actionFacts: carriedFacts({ case: "moved", declaring: step.declaring }, { project: step.project, kind: step.kind, version: step.version, class: step.class, body: step.body }) }, why);
+    case "deprecate":
+      return signCommand(signer, { ...content, actionFacts: endFacts(step.kind, { case: "deprecated" }) }, why);
+    case "keep":
+      return signCommand(signer, { ...content, actionFacts: endFacts(step.kind, { case: "kept" }) }, why);
   }
+}
+
+/** The act that moves the end of a deprecated kind to `end.at`, signed by `signer`, the wall's, for `reason`, the deploy's. */
+export function endCommand(end: AskedEnd, signer: Signer, reason: string): SignedCommand {
+  return signCommand(signer, { ...emptyContent(reason), actionFacts: endFacts(end.kind, { case: "ends_at", at: end.at }) }, { reason });
 }

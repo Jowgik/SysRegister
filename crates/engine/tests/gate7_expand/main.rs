@@ -2,7 +2,7 @@
 //! Join and no State, and the fact of the node it begins. Each check is named by its bar (docs/design/core-rules.md), `<bar>_e1_...`.
 //! Bar 12 (compatibility) is N/A before a first release (core-rules.md row 12); bars 13 (mutant), 14 (load) and 15 (privacy) wait for
 //! the kinds by the founder's word ("privacy, load and mutant can wait till we have kinds"). No assert macro (clippy.toml): each check
-//! returns `Result<(), String>`.
+//! returns `Result<(), Failure>`.
 
 mod common;
 mod e1;

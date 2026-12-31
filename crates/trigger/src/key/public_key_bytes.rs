@@ -17,10 +17,10 @@ impl Part for PublicKey {
         put.extend_from_slice(&self.bytes());
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (origin, id, agent) = (take.id()?, take.id()?, take.id()?);
         let bytes = take.fixed::<KEY_BYTES>()?;
-        let named = |name: KeyNamed| match name {
+        let named = |name: &KeyNamed| match name {
             KeyNamed::Origin => origin,
             KeyNamed::Id => id,
             KeyNamed::Agent => agent,

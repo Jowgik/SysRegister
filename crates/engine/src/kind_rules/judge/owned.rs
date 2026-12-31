@@ -17,14 +17,17 @@ impl WallKinds {
             let pin = act.pin_of(unit).ok_or(Rule::UnitWithoutKind)?;
             self.resolved(pin)?.checks(&Subject::Unit { unit, facts, began, acting: act.acting() }, act.time())?;
         }
-        if let Entrance::Calling(pin) = act.entrance() {
-            let called = self.resolved(pin)?;
-            let mut touched = act.stated().peekable();
-            if touched.peek().is_none() {
-                called.checks(&Subject::NoUnit, act.time())?;
-            }
-            for (unit, facts, _began) in touched {
-                called.checks(&Subject::Unit { unit, facts, began: Began::Changed, acting: act.acting() }, act.time())?;
+        if let Entrance::Calling(named) = act.entrance() {
+            // The kind the act calls, then each its call reaches: a kind called by another keeps its own time guards.
+            for pin in std::iter::once(named).chain(act.below()) {
+                let called = self.resolved(pin)?;
+                let mut touched = act.stated().peekable();
+                if touched.peek().is_none() {
+                    called.checks(&Subject::NoUnit, act.time())?;
+                }
+                for (unit, facts, _began) in touched {
+                    called.checks(&Subject::Unit { unit, facts, began: Began::Changed, acting: act.acting() }, act.time())?;
+                }
             }
         }
         for block in act.blocks() {

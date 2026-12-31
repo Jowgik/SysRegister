@@ -1,5 +1,6 @@
 //! The trigger kinds a wall holds.
 
+use crate::timed::administration::Administration;
 use crate::timed::automation::Automation;
 use crate::timed::fired::Fired;
 use crate::timed::refusal::Refusal;
@@ -24,13 +25,29 @@ pub struct Timed {
     pub(super) due_by: BTreeMap<Uuid, BTreeSet<String>>,
     /// The wall's automation agent, from its founding act, or that the founding started none.
     pub(super) automation: Automation,
+    /// The wall's platform administration agent, from the act that started it, or that none is started.
+    pub(super) administration: Administration,
 }
 
 impl Timed {
     /// The trigger kinds of `wall`: none yet.
     #[must_use]
-    pub const fn empty(wall: base::id::Uuid) -> Self {
-        Self { triggers: Shelf::of(wall), since: BTreeMap::new(), tracks: BTreeMap::new(), last_on: BTreeMap::new(), due_by: BTreeMap::new(), automation: Automation::Unstarted }
+    pub const fn empty(wall: Uuid) -> Self {
+        Self {
+            triggers: Shelf::of(wall),
+            since: BTreeMap::new(),
+            tracks: BTreeMap::new(),
+            last_on: BTreeMap::new(),
+            due_by: BTreeMap::new(),
+            automation: Automation::Unstarted,
+            administration: Administration::Unstarted,
+        }
+    }
+
+    /// The wall's platform administration agent, or that none is started.
+    #[must_use]
+    pub fn administration(&self) -> Administration {
+        self.administration.clone()
     }
 
     /// The wall's automation agent, or that its founding act started none.

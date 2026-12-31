@@ -11,13 +11,15 @@ use engine::command::{Changing, FactAsk};
 use engine::declaration::fact::StatedLimits;
 use engine::walls::Walls;
 use engine::writer::{Clock, Writer};
-use fixture::{AGENT, Lane, World, lane, ok, rows, run, shown};
+use fixture::{AGENT, Lane, World, lane, ok, rows, run};
 use record::fact::Stance;
 use record::start::Start;
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::ops::Bound;
 use store::keyed::page::{After, Direction, Filter, Page, Place, Reach, Scalar, Sort, Test};
 use store::record::start::StartColumn;
+use support::failure::Failure;
 
 /// The facts a unit of the wall may hold.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,7 +51,7 @@ struct Attributes {
 }
 
 impl Attributes {
-    const fn of(self, on: On) -> Uuid {
+    const fn of(&self, on: &On) -> Uuid {
         match on {
             On::Price => self.price,
             On::Size => self.size,
@@ -202,17 +204,17 @@ fn standing(case: &Case, row: &Row) -> Place {
     }
 }
 
-fn page_of(wall: Uuid, attributes: Attributes, started: &[Uuid], case: &Case, size: u64, after: Option<&Row>) -> Result<Page, String> {
-    let mut page = Page::of(wall, AGENT, size).map_err(shown)?;
+fn page_of(wall: Uuid, attributes: &Attributes, started: &[Uuid], case: &Case, size: u64, after: Option<&Row>) -> Result<Page, Failure> {
+    let mut page = Page::of(wall, AGENT, size).map_err(|unkeyed| Failure::missing("page", &unkeyed))?;
     for (on, asks) in &case.filters {
         let test = match asks {
             Asks::Between(low, high) => Test::Whole { low: *low, high: *high },
             Asks::Words(words) => Test::Words(String::from(*words)),
         };
-        page = page.filtered(Filter::of(attributes.clone().of(on.clone()), test));
+        page = page.filtered(Filter::of(attributes.of(on), test));
     }
     if let Some((on, direction)) = case.order.clone() {
-        page = page.sorted(Sort::of(attributes.of(on.clone()), on.fact_type(), direction).map_err(shown)?);
+        page = page.sorted(Sort::of(attributes.of(&on), &on.fact_type(), direction).map_err(|unkeyed| Failure::missing("order", &unkeyed))?);
     }
     if let Some(units) = reached(started, case) {
         page = page.within(Reach::Units(units));
@@ -224,41 +226,41 @@ fn page_of(wall: Uuid, attributes: Attributes, started: &[Uuid], case: &Case, si
 }
 
 /// The units of a page, the steps run in order, each asking for the rows the page still wants.
-async fn run_page(walls: &Walls, writer: &Writer, page: &Page) -> Result<Vec<Uuid>, String> {
+async fn run_page(walls: &Walls, writer: &Writer, page: &Page) -> Result<Vec<Uuid>, Failure> {
     let mut got: Vec<Uuid> = Vec::new();
-    for step in page.steps().map_err(shown)? {
-        let have = u64::try_from(got.len()).map_err(shown)?;
-        let wanted = page.size().checked_sub(have).ok_or_else(|| String::from("a page holds more rows than its size"))?;
+    for step in page.steps().map_err(|unkeyed| Failure::missing("steps of the page", &unkeyed))? {
+        let have = u64::try_from(got.len())?;
+        let wanted = page.size().checked_sub(have).ok_or_else(|| Failure::unequal("the most rows of the page", &page.size(), &have))?;
         if wanted == 0 {
             break;
         }
-        let read = walls.keyed_step(writer, page, &step, wanted).await.map_err(shown)?;
+        let read = walls.keyed_step(writer, page, &step, wanted).await?;
         got.extend(read.iter().map(Start::unit));
     }
     Ok(got)
 }
 
-fn amount(minor: i64) -> Result<FactValue, String> {
-    FactValue::amount(minor).map_err(shown)
+fn amount(minor: i64) -> Result<FactValue, base::refusal::Refusal> {
+    FactValue::amount(minor)
 }
 
 /// The units the wall holds and the facts each holds now, read back through the engine.
-async fn read_rows(walls: &Walls, writer: &Writer, attributes: Attributes) -> Result<Vec<Row>, String> {
+async fn read_rows(walls: &Walls, writer: &Writer, attributes: &Attributes) -> Result<Vec<Row>, Failure> {
     let starts: Vec<Start<base::mark::Read>> = rows(walls, writer, StartColumn::Table).await?;
     let mut read = Vec::new();
     for start in &starts {
         let mut held = BTreeMap::new();
-        for fact in walls.current_facts(writer, start.unit()).await.map_err(shown)? {
+        for fact in walls.current_facts(writer, start.unit()).await? {
             if fact.stance() != Stance::Assert {
                 continue;
             }
             let Some(on) = attributes.clone().on(fact.attribute()) else { continue };
             let value = match on {
                 On::Price | On::Size => {
-                    let bytes: [u8; 8] = fact.value().encode().as_slice().try_into().map_err(shown)?;
+                    let bytes: [u8; 8] = fact.value().encode().as_slice().try_into()?;
                     Held::Whole(i64::from_be_bytes(bytes))
                 }
-                On::Label => Held::Words(String::from(fact.value().text_or(()).map_err(|()| String::from("a label that is no text"))?)),
+                On::Label => Held::Words(String::from(fact.value().text_or(()).map_err(|()| Failure::missing("text of the label", &fact.value()))?)),
             };
             let _first = held.insert(on, value);
         }
@@ -301,11 +303,11 @@ fn plans() -> Vec<Plan> {
 }
 
 /// The unit started at `place`.
-fn unit_at(started: &[Uuid], place: usize) -> Result<Uuid, String> {
-    started.get(place).copied().ok_or_else(|| format!("no unit at {place}"))
+fn unit_at(started: &[Uuid], place: usize) -> Result<Uuid, Failure> {
+    started.get(place).copied().ok_or_else(|| Failure::missing("unit at this place", &(place, started)))
 }
 
-async fn scene() -> Result<(Lane, Writer, Attributes, Vec<Uuid>), String> {
+async fn scene() -> Result<(Lane, Writer, Attributes, Vec<Uuid>), Failure> {
     let attributes = Attributes { price: id::issue(), size: id::issue(), label: id::issue() };
     let mut world = World::entity_agent().describes(vec![
         (attributes.price, StatedLimits::amount(-i64::MAX, i64::MAX)),
@@ -325,7 +327,7 @@ async fn scene() -> Result<(Lane, Writer, Attributes, Vec<Uuid>), String> {
             start = start.stating(FactAsk::new(attributes.size, FactValue::number(number), Stance::Assert));
         }
         if let Some(words) = each.label {
-            start = start.stating(FactAsk::new(attributes.label, FactValue::text(words).map_err(shown)?, Stance::Assert));
+            start = start.stating(FactAsk::new(attributes.label, FactValue::text(words)?, Stance::Assert));
         }
         started.push(start.unit());
         command = command.starting(start);
@@ -370,63 +372,63 @@ fn cases() -> Vec<Case> {
 }
 
 /// One case against the database: every walk of its pages compared with the oracle. The number of pages read.
-async fn judged(walls: &Walls, writer: &Writer, attributes: Attributes, started: &[Uuid], every: &[Row], case: &Case) -> Result<usize, String> {
+async fn judged(walls: &Walls, writer: &Writer, attributes: &Attributes, started: &[Uuid], every: &[Row], case: &Case) -> Result<usize, Failure> {
     let expected = oracle(every, started, case);
     let by_unit: BTreeMap<Uuid, &Row> = every.iter().map(|row| (row.unit, row)).collect();
-    let row_of = |unit: Uuid| by_unit.get(&unit).copied().ok_or_else(|| format!("{}: no row of unit {unit}", case.what));
+    let row_of = |unit: Uuid| by_unit.get(&unit).copied().ok_or_else(|| Failure::missing("row of this unit", &unit).within(case.what));
     let wall = writer.wall();
     let mut pages = 0_usize;
     // The walk: each page after the last unit of the page before.
     let mut after: Option<&Row> = None;
     for chunk in expected.chunks(4) {
-        let got = run_page(walls, writer, &page_of(wall, attributes.clone(), started, case,4, after)?).await?;
+        let got = run_page(walls, writer, &page_of(wall, attributes, started, case,4, after)?).await?;
         if got != chunk {
-            return Err(format!("{}: the walk after {:?}: want {chunk:?}, got {got:?}", case.what, after.map(|row| row.unit)));
+            return Err(Failure::unequal("the units of the walk after this one", chunk, &got).within(&after.map(|row| row.unit)).within(case.what));
         }
-        pages = pages.checked_add(1).ok_or_else(|| String::from("a count of pages overflowed"))?;
+        pages = pages.checked_add(1).ok_or_else(|| Failure::overflow("the count of pages"))?;
         if let Some(unit) = chunk.last() {
             after = Some(row_of(*unit)?);
         }
     }
-    let last = run_page(walls, writer, &page_of(wall, attributes.clone(), started, case,4, after)?).await?;
+    let last = run_page(walls, writer, &page_of(wall, attributes, started, case,4, after)?).await?;
     if !last.is_empty() {
-        return Err(format!("{}: the page after the last unit: want none, got {last:?}", case.what));
+        return Err(Failure::unequal("the units of the page after the last", &Vec::<Uuid>::new(), &last).within(case.what));
     }
     // A cursor at every unit of the answer.
     for (place, unit) in expected.iter().enumerate() {
-        let from = place.checked_add(1).ok_or_else(|| String::from("a place overflowed"))?;
-        let rest = expected.get(from..).ok_or_else(|| format!("{}: no units from {from}", case.what))?;
+        let from = place.checked_add(1).ok_or_else(|| Failure::overflow("the place of a unit"))?;
+        let rest = expected.get(from..).ok_or_else(|| Failure::missing("units from this place", &(from, &expected)).within(case.what))?;
         let want: Vec<Uuid> = rest.iter().take(3).copied().collect();
-        let got = run_page(walls, writer, &page_of(wall, attributes.clone(), started, case,3, Some(row_of(*unit)?))?).await?;
+        let got = run_page(walls, writer, &page_of(wall, attributes, started, case,3, Some(row_of(*unit)?))?).await?;
         if got != want {
-            return Err(format!("{}: three after the unit at {place} ({unit}): want {want:?}, got {got:?}", case.what));
+            return Err(Failure::unequal("the three units after this one", &want, &got).within(&(place, unit)).within(case.what));
         }
-        pages = pages.checked_add(1).ok_or_else(|| String::from("a count of pages overflowed"))?;
+        pages = pages.checked_add(1).ok_or_else(|| Failure::overflow("the count of pages"))?;
     }
     // A page of one row, the first.
-    let first = run_page(walls, writer, &page_of(wall, attributes.clone(), started, case,1, None)?).await?;
+    let first = run_page(walls, writer, &page_of(wall, attributes, started, case,1, None)?).await?;
     let want: Vec<Uuid> = expected.iter().take(1).copied().collect();
     if first != want {
-        return Err(format!("{}: the first row: want {want:?}, got {first:?}", case.what));
+        return Err(Failure::unequal("the first row", &want, &first).within(case.what));
     }
     Ok(pages)
 }
 
 #[test]
-fn correct_every_page_of_the_engines_rows_is_the_oracles() -> Result<(), String> {
+fn correct_every_page_of_the_engines_rows_is_the_oracles() -> Result<(), Failure> {
     run(async {
         let (lane, writer, attributes, started) = scene().await?;
-        let every = read_rows(&lane.walls, &writer, attributes.clone()).await?;
-        let want = plans().len().checked_add(1).ok_or_else(|| String::from("a count overflowed"))?;
+        let every = read_rows(&lane.walls, &writer, &attributes).await?;
+        let want = plans().len().checked_add(1).ok_or_else(|| Failure::overflow("the count of units"))?;
         if every.len() != want {
-            return Err(format!("the wall holds {} units, want the {} started and the founding agent", every.len(), want));
+            return Err(Failure::unequal("the count of the wall's units, those started and the founding agent", &want, &every.len()));
         }
         let mut pages = 0_usize;
         for each in cases() {
-            let read = judged(&lane.walls, &writer, attributes.clone(), &started, &every, &each).await?;
-            pages = pages.checked_add(read).ok_or_else(|| String::from("a count of pages overflowed"))?;
+            let read = judged(&lane.walls, &writer, &attributes, &started, &every, &each).await?;
+            pages = pages.checked_add(read).ok_or_else(|| Failure::overflow("the count of pages"))?;
         }
-        println!("keyed_rows: {} cases, {pages} pages read, each the oracle's", cases().len());
+        writeln!(std::io::stdout().lock(), "keyed_rows: {} cases, {pages} pages read, each the oracle's", cases().len())?;
         Ok(())
     })
 }
@@ -434,32 +436,32 @@ fn correct_every_page_of_the_engines_rows_is_the_oracles() -> Result<(), String>
 /// A price changed after it was stated is read by its current value, and a price taken back leaves its unit among the lacking:
 /// the rows the oracle reads say so, and the page is the oracle's.
 #[test]
-fn correct_a_changed_price_is_ordered_by_its_current_value_and_a_price_taken_back_lacks() -> Result<(), String> {
+fn correct_a_changed_price_is_ordered_by_its_current_value_and_a_price_taken_back_lacks() -> Result<(), Failure> {
     run(async {
         let (lane, writer, attributes, started) = scene().await?;
-        let every = read_rows(&lane.walls, &writer, attributes.clone()).await?;
+        let every = read_rows(&lane.walls, &writer, &attributes).await?;
         let by_unit: BTreeMap<Uuid, &Row> = every.iter().map(|row| (row.unit, row)).collect();
-        let price_of = |place: usize| -> Result<Option<Held>, String> {
+        let price_of = |place: usize| -> Result<Option<Held>, Failure> {
             let unit = unit_at(&started, place)?;
-            Ok(by_unit.get(&unit).ok_or_else(|| format!("no row of {unit}"))?.held.get(&On::Price).cloned())
+            Ok(by_unit.get(&unit).ok_or_else(|| Failure::missing("row of this unit", &unit))?.held.get(&On::Price).cloned())
         };
         if price_of(12)? != Some(Held::Whole(-40)) {
-            return Err(format!("the changed price: want -40, read {:?}", price_of(12)?));
+            return Err(Failure::unequal("the changed price", &Some(Held::Whole(-40)), &price_of(12)?));
         }
         if price_of(13)?.is_some() {
-            return Err(String::from("the price taken back is still read as held"));
+            return Err(Failure::unequal("the price taken back", &None::<Held>, &price_of(13)?));
         }
         let rising = case("price rising").ordered(On::Price, Direction::Rising);
-        let listed = run_page(&lane.walls, &writer, &page_of(writer.wall(), attributes.clone(), &started, &rising, 100, None)?).await?;
+        let listed = run_page(&lane.walls, &writer, &page_of(writer.wall(), &attributes, &started, &rising, 100, None)?).await?;
         let places: BTreeMap<Uuid, usize> = listed.iter().copied().enumerate().map(|(place, unit)| (unit, place)).collect();
-        let place_of = |at: usize| -> Result<usize, String> {
+        let place_of = |at: usize| -> Result<usize, Failure> {
             let unit = unit_at(&started, at)?;
-            places.get(&unit).copied().ok_or_else(|| format!("{unit} is not listed"))
+            places.get(&unit).copied().ok_or_else(|| Failure::missing("place of this unit", &unit))
         };
         let held = every.iter().filter(|row| row.held.contains_key(&On::Price)).count();
         let (least, changed, taken_back) = (place_of(0)?, place_of(12)?, place_of(13)?);
         if !(least < changed && changed < held && taken_back >= held) {
-            return Err(format!("order: the least {least}, the changed {changed}, the one taken back {taken_back}, {held} units hold a price"));
+            return Err(Failure::unequal("the places", "the least, the changed, then past the units that hold a price the one taken back", &(least, changed, held, taken_back)));
         }
         Ok(())
     })

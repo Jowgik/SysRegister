@@ -31,13 +31,12 @@ impl Comparison {
     /// The comparison a declaration names, or none for a name that is no operator of the closed set.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
-        match name {
-            "exact" => Some(Self::Exact),
-            "ignoring_case" => Some(Self::ignoring_case()),
-            other => {
-                let _not_an_operator = other;
-                None
-            }
+        if name == "exact" {
+            Some(Self::Exact)
+        } else if name == "ignoring_case" {
+            Some(Self::ignoring_case())
+        } else {
+            None
         }
     }
 
@@ -66,23 +65,19 @@ impl Comparison {
     #[must_use]
     pub fn contains(&self, value: &FactValue, part: &FactValue) -> bool {
         let (whole, sought) = (self.compared(value), self.compared(part));
-        let last = whole.len().saturating_sub(sought.len());
-        (0..=last).any(|from| from.checked_add(sought.len()).and_then(|to| whole.get(from..to)) == Some(sought.as_slice()))
+        sought.is_empty() || whole.windows(sought.len()).any(|window| window == sought.as_slice())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Comparison;
+    use support::failure::{Failure, same};
 
     /// The declaration names the operators of the closed set, and no other name.
     #[test]
-    fn correct_a_comparison_is_named_by_its_operator_and_no_other() -> Result<(), String> {
+    fn correct_a_comparison_is_named_by_its_operator_and_no_other() -> Result<(), Failure> {
         let results = (Comparison::named("exact"), Comparison::named("ignoring_case"), Comparison::named("ignore_case"));
-        if results == (Some(Comparison::Exact), Some(Comparison::ignoring_case()), None) {
-            Ok(())
-        } else {
-            Err(format!("the operator names: got {results:?}"))
-        }
+        same("the operator names", &results, &(Some(Comparison::Exact), Some(Comparison::ignoring_case()), None))
     }
 }

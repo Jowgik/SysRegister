@@ -1,5 +1,5 @@
-// expect: E0624 associated function `new` is private
-// `Statement::new` is private: a statement is made by `assert` or `retract` of a checked fact, not from an attribute and a value.
-pub fn wrong(attribute: record::fact::Attribute, value: base::fact::FactValue) -> record::fact::Statement {
-    record::fact::Statement::new(attribute, value, record::fact::Stance::Assert)
+// expect: E0451 fields `fact` and `stance` of struct `Statement` are private
+// A statement is made by `assert` or `retract` of a checked fact, never from its private fields.
+pub fn wrong(fact: base::fact::Fact, stance: record::fact::Stance) -> record::fact::Statement {
+    record::fact::Statement { fact, stance }
 }

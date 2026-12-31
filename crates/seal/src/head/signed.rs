@@ -27,7 +27,7 @@ impl SignedHead {
     /// `SequenceNotPositive` when the number is below 1; the abstract unit's `LeafNotThirtyTwoBytes` when the head is not 32
     /// bytes; `SignatureNotSixtyFourBytes` when the signature is not 64.
     pub fn parse(wall: Uuid, sequence: i64, head: &[u8], signature: &[u8]) -> Result<Self, Refusal> {
-        let head = Head { wall, sequence: sequence::parse(sequence)?, head: leaf::parse(head)? };
+        let head = Head { wall, sequence: sequence::parse(sequence)?, block: leaf::parse(head)? };
         let signature = <[u8; 64]>::try_from(signature).map_err(|_length| Refusal::SignatureNotSixtyFourBytes)?;
         Ok(Self { head, signature })
     }

@@ -12,6 +12,7 @@ use record::fact::Stance;
 use record::refusal::Refusal as RecordRefusal;
 use sea_query::Expr;
 use store::stored::Cell;
+use support::failure::Failure;
 
 pub const BUYER: &str = "buyer";
 
@@ -19,8 +20,11 @@ pub const BUYER: &str = "buyer";
 pub const FAR: i64 = 4_102_444_800_000_000;
 
 /// The format a text declaration takes: letters.
-pub fn letter() -> Result<std::collections::BTreeSet<engine::declaration::fact::Class>, String> {
-    engine::declaration::format::of([engine::declaration::fact::Class::Letter]).map_err(|r| format!("a format refused: {r:?}"))
+///
+/// # Errors
+/// The format's refusal.
+pub fn letter() -> Result<std::collections::BTreeSet<engine::declaration::fact::Class>, Failure> {
+    Ok(engine::declaration::format::of([engine::declaration::fact::Class::Letter])?)
 }
 
 /// The number of the number fact type.
@@ -34,27 +38,39 @@ pub const STOCK: i64 = 1_000;
 /// The numbers of the fact types a declaration names: text and yes/no.
 pub const TEXT: i64 = 4;
 
-pub fn at(micros: i64) -> Result<i64, String> {
-    time::parse(micros).map_err(|r| format!("a time refused: {r:?}"))
+/// `micros` as a time.
+///
+/// # Errors
+/// The time's refusal.
+pub fn at(micros: i64) -> Result<i64, Failure> {
+    Ok(time::parse(micros)?)
 }
 
+#[must_use]
 pub fn id_is(id: Uuid) -> sea_query::SimpleExpr {
     Expr::val(Cell::Id(id).value())
 }
 
 /// The refusal of the individual wall for a unit.
+#[must_use]
 pub fn not_yours() -> Cause {
     Cause::of_record(RecordRefusal::UnitNotYours)
 }
 
+#[must_use]
 pub fn number(attribute: Uuid, held: i64) -> FactAsk {
     FactAsk::new(attribute, FactValue::number(held), Stance::Assert)
 }
 
-pub fn order(orders: &[Starting], at: usize) -> Result<Uuid, String> {
-    orders.get(at).map(Starting::unit).ok_or_else(|| format!("no order {at}"))
+/// The unit the order at the place `at` starts.
+///
+/// # Errors
+/// No order at this place.
+pub fn order(orders: &[Starting], at: usize) -> Result<Uuid, Failure> {
+    orders.get(at).map(Starting::unit).ok_or_else(|| Failure::missing("order at this place", &at))
 }
 
+#[must_use]
 pub fn outcome_name(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Applied(_) => "applied",
@@ -64,8 +80,12 @@ pub fn outcome_name(outcome: &Outcome) -> &'static str {
     }
 }
 
-pub fn plus(a: i64, b: i64) -> Result<i64, String> {
-    a.checked_add(b).ok_or_else(|| format!("{a} and {b} do not add"))
+/// The sum of `a` and `b`.
+///
+/// # Errors
+/// The sum is past 64 bits.
+pub fn plus(a: i64, b: i64) -> Result<i64, Failure> {
+    a.checked_add(b).ok_or_else(|| Failure::overflow("the sum of two numbers").within(&(a, b)))
 }
 
 
@@ -79,21 +99,27 @@ pub const fn fact_of(attribute: Uuid) -> operators::rule::Operand {
 pub const NODE: &str = "node";
 
 /// The kind a node of those tests is begun under: the one name and its first version.
-pub fn node_under() -> Result<record::start::Under, String> {
-    record::start::Under::of(NODE, 1).map_err(crate::outcome::shown)
+///
+/// # Errors
+/// The refusal of the kind's name and version.
+pub fn node_under() -> Result<record::start::Under, Failure> {
+    Ok(record::start::Under::of(NODE, 1)?)
 }
 
 /// The fact that puts a node in its kind's one state, "open", by the agent state attribute.
-pub fn node_open() -> Result<node::fact::Ask, String> {
-    Ok(node::fact::Ask::Fact { attribute: crate::world::AGENT_STATE, value: FactValue::text(base::text::parse("open").map_err(crate::outcome::shown)?).map_err(crate::outcome::shown)? })
+///
+/// # Errors
+/// The text's refusal.
+pub fn node_open() -> Result<node::fact::Ask, Failure> {
+    Ok(node::fact::Ask::Fact { attribute: crate::world::AGENT_STATE, value: FactValue::text(base::text::parse("open")?)? })
 }
 
 /// The facts an act states, `stated` in order, made through the one public door of a stated list: its bytes as the codec writes
 /// them (a count, then each attribute and value), read back by `ActFacts::take`, so each fact is added by `ActFacts::with`.
 ///
 /// # Errors
-/// The codec's refusal of the bytes, shown.
-pub fn act_facts<'v>(stated: impl IntoIterator<Item = (Uuid, &'v FactValue)>) -> Result<engine::command::ActFacts, String> {
+/// The codec's refusal of the bytes.
+pub fn act_facts<'v>(stated: impl IntoIterator<Item = (Uuid, &'v FactValue)>) -> Result<engine::command::ActFacts, Failure> {
     use base::codec::{Part, Put};
     let stated: Vec<(Uuid, &FactValue)> = stated.into_iter().collect();
     let mut bytes = Vec::new();
@@ -102,5 +128,5 @@ pub fn act_facts<'v>(stated: impl IntoIterator<Item = (Uuid, &'v FactValue)>) ->
         bytes.id(attribute);
         value.put(&mut bytes);
     }
-    engine::command::ActFacts::take(&mut bytes.as_slice()).map_err(crate::outcome::shown)
+    Ok(engine::command::ActFacts::take(&mut bytes.as_slice())?)
 }

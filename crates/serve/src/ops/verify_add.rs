@@ -1,11 +1,12 @@
 //! The route that checks a subject against the wall's sealed head.
 
-use super::verify_bodies::{VerifyAnswer, VerifyBody};
+use super::verify_bodies::VerifyAnswer;
+use crate::route::{Sent, body};
 use crate::{Front, Reply};
 use base::id::{self, Uuid};
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
-use contract::wire::{self, base64};
+use contract::wire::base64;
 use engine::read::Read;
 use engine::recorded::Entry;
 use engine::refusal::Refusal as EngineRefusal;
@@ -19,10 +20,10 @@ use trigger::claim::Received;
 
 impl Front {
     /// `POST /v1/walls/{wall}/verify`: a record or an act checked against the wall's sealed head and verified rows.
-    pub(crate) async fn verify_add(&self, wall: Uuid, received: Received, body: &[u8]) -> Result<Reply, Refusal> {
+    pub(crate) async fn verify_add(&self, wall: Uuid, received: &Received, body: &Sent<body::VerifyAdd>) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _proven = self.proven_whole(&opened, &received).await?;
-        let asked: VerifyBody = wire::json(body)?;
+        let _proven = self.proven_whole(&opened, received).await?;
+        let asked = body.read()?;
         let kind = if asked.kind == "record" {
             "record"
         } else if asked.kind == "act" {
@@ -49,7 +50,8 @@ impl Front {
         };
         let sealed_head = signed.head().head();
         let head_matches = sealed_head == stored_head;
-        let report = walls.verify(&opened.writer, &Publication::Nothing).await?;
+        // The blocks were held to their signed head above; the log of refusal units is held to its own here.
+        let report = walls.verify_logged(&opened.writer, &Publication::Nothing).await?;
         let finding_count = report.findings().len();
         let record = engine::recorded::Record::read(walls, &opened.writer).await?;
         let mut sealed_at: Option<i64> = None;
@@ -57,7 +59,7 @@ impl Front {
             if act.sequence() == sequence {
                 match act.entry() {
                     Entry::Act(header, _kept) => sealed_at = Some(header.time()),
-                    Entry::Repeat(row, _cause) => sealed_at = Some(row.time()),
+                    Entry::Repeat(row, _cause, _history) => sealed_at = Some(row.time()),
                 }
             }
         }

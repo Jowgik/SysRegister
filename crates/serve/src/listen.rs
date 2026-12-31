@@ -10,10 +10,12 @@
 pub mod arrived;
 mod busy;
 mod connection;
+pub mod connections;
 pub mod counts;
 pub mod limits;
 pub mod place;
 mod serve;
+pub mod taking;
 mod turned_away;
 pub mod unread;
 pub mod unserved;
@@ -21,6 +23,7 @@ mod whole;
 
 pub use arrived::Arrived;
 pub use busy::busy;
+pub use connections::Connections;
 pub use counts::Counts;
 pub use limits::Limits;
 pub use place::Place;
@@ -28,7 +31,9 @@ pub use serve::{serve, serve_late};
 pub use turned_away::turned_away;
 pub use unread::Unread;
 pub use unserved::Unserved;
+pub(crate) use whole::whole;
 
+use crate::error_stream::named;
 use tokio::net::TcpListener;
 use tokio::sync::TryAcquireError;
 
@@ -51,7 +56,7 @@ impl Listening {
     /// `listener` under the limits of an HTTP server of the engine's own.
     #[must_use]
     pub fn server(listener: TcpListener, whose: &str) -> Self {
-        Self::new(listener, whose.to_owned(), Limits::SERVER, Counts::own(Limits::SERVER_MOST))
+        Self::new(listener, whose.to_owned(), Limits::SERVER, Counts::server())
     }
 
     /// The listener's limits.
@@ -72,7 +77,8 @@ impl Listening {
                     };
                 }
                 Err(failed) => {
-                    eprintln!("{}: accept failed: {:?}", self.whose, failed.kind());
+                    // Non-fatal: no connection was taken, so no client waits on an answer; the listener stands and is asked again.
+                    named(format_args!("{}: accept failed: {:?}", self.whose, failed.kind()));
                     tokio::time::sleep(self.limits.pause).await;
                 }
             }

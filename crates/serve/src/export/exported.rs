@@ -31,7 +31,7 @@ impl Front {
     /// and of a sealed value that does not open; `FactOutsideVersion` for a fact row whose transaction made no version of its unit.
     pub(super) async fn exported(&self, opened: &Opened, received: &Received, through: Through) -> Result<Export, Refusal> {
         let wall = opened.writer.wall();
-        let reader = self.proven(opened, received).await?;
+        let reader = self.proven(opened, received, &action::operation::Operation::Read).await?;
         let walls = self.walls(&opened.environment);
         let record = engine::recorded::Record::read(walls, &opened.writer).await?;
         let last = record.acts().iter().map(engine::recorded::Act::sequence).max().ok_or(Refusal::HeadUnknown)?;
@@ -68,12 +68,12 @@ impl Front {
         let mut versions = by_unit(&units, versions, VersionRow::<Marked>::unit)?;
         let mut facts = by_unit(&units, facts, FactRow::<Marked>::unit)?;
         // The service role, a key of the wall's own, is shown each sensitive value opened; every other reader the sealed bytes.
-        let opener = walls.reader(&opened.writer, received, crate::now_micros()?).await?;
+        let shown_to = walls.reader(&opened.writer, received, crate::now_micros()?).await?;
         let mut kinds: BTreeMap<String, Vec<Chain>> = BTreeMap::new();
         for start in &starts {
             let unit = start.unit();
             let unit_facts = facts.remove(&unit).ok_or(Refusal::UnitUnknown)?;
-            let revealed = match &opener {
+            let revealed = match &shown_to {
                 Opener::Service(role) => opened.writer.reveal(role, unit, unit_facts.iter().map(SealedRow::of).collect()).await?,
                 Opener::Ungranted => Revealed::nothing(wall),
             };

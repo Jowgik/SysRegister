@@ -1,17 +1,18 @@
-//! The begun node's facts, not only the changed node's: a sensitive limit stated when a node begins reaches node_facts sealed,
+//! The begun node's facts, not only the changed node's: a sensitive limit stated when a node begins reaches `node_facts` sealed,
 //! and the same limit stated under a kind that does not mark it is seen. The control's row is required to stand, so the sealed
 //! case cannot pass by writing no row at all.
 
 use crate::checks::imaged;
 use crate::common::{lane, run, World};
 use crate::fixture::{rules_kind, Attrs, Scene};
+use support::failure::Failure;
 use unit::records::Sensitivity;
 
-/// The same limit is stated under a kind that does not mark it, whose printed value must stand in the node's node_facts row
+/// The same limit is stated under a kind that does not mark it, whose printed value must stand in the node's `node_facts` row
 /// (the control is seen), and under the sensitive kind, whose plaintext must not (the row is sealed). Each mark is a fresh world,
 /// so each limit attribute is its own, and the row of each node's limit is required to exist.
 #[test]
-fn private_a_sensitive_limit_stated_at_a_nodes_beginning_is_absent_from_node_facts_and_the_control_is_seen() -> Result<(), String> {
+fn private_a_sensitive_limit_stated_at_a_nodes_beginning_is_absent_from_node_facts_and_the_control_is_seen() -> Result<(), Failure> {
     run(async {
         let lane = lane().await?;
         let limit = 31337_i64;
@@ -21,7 +22,7 @@ fn private_a_sensitive_limit_stated_at_a_nodes_beginning_is_absent_from_node_fac
         for mark in [Sensitivity::NotSensitive, Sensitivity::Sensitive] {
             let world = World::generic();
             let attrs = Attrs::of(&world);
-            let scene = Scene::open(&lane, world, attrs.clone(), &[rules_kind(&attrs, mark)?], 1).await?;
+            let scene = Box::pin(Scene::open(&lane, world, attrs.clone(), &[rules_kind(&attrs, mark)?], 1)).await?;
             let member = scene.started("a", 2).await?;
             let (begin, node) = scene.begins(1, "open", &[&member], Some(limit), None)?;
             scene.applies(begin, "a node begins").await?;
@@ -34,9 +35,11 @@ fn private_a_sensitive_limit_stated_at_a_nodes_beginning_is_absent_from_node_fac
         }
         match (rows.as_slice(), seen.as_slice()) {
             (&[1, 1], &[true, false]) => Ok(()),
-            (&[0, _], _) => Err(String::from("the control: the unmarked limit's node_facts row is not found, so this check cannot see plaintext")),
-            (&[_, 0], _) => Err(String::from("the sensitive limit's node_facts row is not found, so its absence would prove nothing")),
-            _ => Err(String::from("the sensitive limit stated at a node's beginning is stored as its plaintext bytes in node_facts")),
+            // The control's row is not found, so this check cannot see plaintext.
+            (&[0, _], _) => Err(Failure::missing("node_facts row of the unmarked limit, the control,", &rows)),
+            // The sensitive limit's row is not found, so its absence would prove nothing.
+            (&[_, 0], _) => Err(Failure::missing("node_facts row of the sensitive limit", &rows)),
+            other => Err(Failure::unequal("the node_facts rows of the unmarked and the sensitive limit, and whether each holds the plaintext", &([1_i32, 1_i32], [true, false]), &other)),
         }
     })
 }

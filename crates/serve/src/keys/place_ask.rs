@@ -27,4 +27,10 @@ impl PlaceAsk {
     pub const fn key(&self) -> Uuid {
         self.key
     }
+
+    /// The proof the ask carries.
+    #[must_use]
+    pub const fn proof(&self) -> &ProofBody {
+        &self.proof
+    }
 }

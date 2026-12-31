@@ -3,6 +3,7 @@
 //! (founder-rulings.md#the-test, founder-rulings.md#no-sql-and-strict-code).
 
 use base::refusal::Refusal as UnitRefusal;
+use base::words::Said;
 
 /// Why the seal refused.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -74,7 +75,8 @@ pub enum Refusal {
     HeadKeyUnreadable,
     /// A stored previous-head case number names no case: a block is its wall's first or follows a head.
     PreviousUnknown,
-    /// The head store lists a version of a head's key with no version id: a present version that cannot be read by its id.
+    /// The head store lists a version of a head's key with no version id, or an entry of a wall's heads with no key: it is present
+    /// and cannot be read by its name.
     PublishVersionUnnamed,
     /// The head store answered a read of a head at one number with the head of another number.
     HeadOfAnotherNumber,
@@ -93,45 +95,96 @@ pub enum Refusal {
 
 base::coded! {
     Refusal passes [Unit = 1]
-    carries [PublishAnswered = "JG733"]
-    SequenceNotPositive = "JG702",
-    SequenceExhausted = "JG703",
-    CountNotPositive = "JG704",
-    CountBeyondRange = "JG705",
-    TableWithoutLeaves = "JG706",
-    TableRepeated = "JG707",
-    BlockWithoutEntries = "JG708",
-    OfAnotherWall = "JG710",
-    ObservedCommitRepeated = "JG711",
-    ProofIndexOutOfRange = "JG712",
-    ProofPathLength = "JG713",
-    ProofDoesNotReachRoot = "JG714",
-    ProofSizeNotTheBlocks = "JG715",
-    ProofTableNotInBlock = "JG716",
-    CommitTransactionNotStored = "JG721",
-    EntryNotWhole = "JG722",
-    PublishRefused = "JG717",
-    PublishConflict = "JG718",
-    PublishUnreachable = "JG719",
-    PublishUnsettled = "JG730",
-    PublishHeadGone = "JG731",
-    UnitRepeatedInBatch = "JG723",
-    UnitNotInWall = "JG724",
-    SignatureNotSixtyFourBytes = "JG725",
-    SealerKeyNotValid = "JG726",
-    HeadSignatureRefused = "JG727",
-    BlockSealsNotOne = "JG728",
-    PublishBodyUnreadable = "JG734",
-    TrustStoreNotBuilt = "JG735",
-    HeadKeyUnreadable = "JG736",
-    PreviousUnknown = "JG737",
-    PublishVersionUnnamed = "JG738",
-    HeadOfAnotherNumber = "JG739",
-    HeadNotWritten = "JG740",
-    TransactionNotSealed = "JG741",
-    BlockNotInChain = "JG744",
-    SealedAfterHead = "JG745",
-    SealerKeyConflict = "JG746",}
+    carries [PublishAnswered = base::Code::PublishAnswered]
+    SequenceNotPositive = base::Code::SequenceNotPositive,
+    SequenceExhausted = base::Code::SequenceExhausted,
+    CountNotPositive = base::Code::CountNotPositive,
+    CountBeyondRange = base::Code::CountBeyondRange,
+    TableWithoutLeaves = base::Code::TableWithoutLeaves,
+    TableRepeated = base::Code::TableRepeated,
+    BlockWithoutEntries = base::Code::BlockWithoutEntries,
+    OfAnotherWall = base::Code::OfAnotherWall,
+    ObservedCommitRepeated = base::Code::ObservedCommitRepeated,
+    ProofIndexOutOfRange = base::Code::ProofIndexOutOfRange,
+    ProofPathLength = base::Code::ProofPathLength,
+    ProofDoesNotReachRoot = base::Code::ProofDoesNotReachRoot,
+    ProofSizeNotTheBlocks = base::Code::ProofSizeNotTheBlocks,
+    ProofTableNotInBlock = base::Code::ProofTableNotInBlock,
+    CommitTransactionNotStored = base::Code::CommitTransactionNotStored,
+    EntryNotWhole = base::Code::EntryNotWhole,
+    PublishRefused = base::Code::PublishRefused,
+    PublishConflict = base::Code::PublishConflict,
+    PublishUnreachable = base::Code::PublishUnreachable,
+    PublishUnsettled = base::Code::PublishUnsettled,
+    PublishHeadGone = base::Code::PublishHeadGone,
+    UnitRepeatedInBatch = base::Code::UnitRepeatedInBatch,
+    UnitNotInWall = base::Code::UnitNotInWall,
+    SignatureNotSixtyFourBytes = base::Code::SignatureNotSixtyFourBytes,
+    SealerKeyNotValid = base::Code::SealerKeyNotValid,
+    HeadSignatureRefused = base::Code::HeadSignatureRefused,
+    BlockSealsNotOne = base::Code::BlockSealsNotOne,
+    PublishBodyUnreadable = base::Code::PublishBodyUnreadable,
+    TrustStoreNotBuilt = base::Code::TrustStoreNotBuilt,
+    HeadKeyUnreadable = base::Code::HeadKeyUnreadable,
+    PreviousUnknown = base::Code::PreviousUnknown,
+    PublishVersionUnnamed = base::Code::PublishVersionUnnamed,
+    HeadOfAnotherNumber = base::Code::HeadOfAnotherNumber,
+    HeadNotWritten = base::Code::HeadNotWritten,
+    TransactionNotSealed = base::Code::TransactionNotSealed,
+    BlockNotInChain = base::Code::BlockNotInChain,
+    SealedAfterHead = base::Code::SealedAfterHead,
+    SealerKeyConflict = base::Code::SealerKeyConflict,
+}
+
+impl Refusal {
+    /// What the refusal says and the next step: the abstract unit's words for a refusal it passes up; the seal writes none for its own
+    /// codes.
+    #[must_use]
+    pub const fn words(&self) -> Said {
+        match self {
+            Self::Unit(passed) => passed.words(),
+            Self::SequenceNotPositive
+            | Self::SequenceExhausted
+            | Self::CountNotPositive
+            | Self::CountBeyondRange
+            | Self::TableWithoutLeaves
+            | Self::TableRepeated
+            | Self::BlockWithoutEntries
+            | Self::OfAnotherWall
+            | Self::ObservedCommitRepeated
+            | Self::ProofIndexOutOfRange
+            | Self::ProofPathLength
+            | Self::ProofDoesNotReachRoot
+            | Self::ProofSizeNotTheBlocks
+            | Self::ProofTableNotInBlock
+            | Self::CommitTransactionNotStored
+            | Self::EntryNotWhole
+            | Self::PublishRefused
+            | Self::PublishConflict
+            | Self::PublishUnreachable
+            | Self::PublishAnswered(_)
+            | Self::PublishBodyUnreadable
+            | Self::TrustStoreNotBuilt
+            | Self::PublishUnsettled
+            | Self::PublishHeadGone
+            | Self::UnitRepeatedInBatch
+            | Self::UnitNotInWall
+            | Self::SignatureNotSixtyFourBytes
+            | Self::SealerKeyNotValid
+            | Self::HeadSignatureRefused
+            | Self::BlockSealsNotOne
+            | Self::HeadKeyUnreadable
+            | Self::PreviousUnknown
+            | Self::PublishVersionUnnamed
+            | Self::HeadOfAnotherNumber
+            | Self::HeadNotWritten
+            | Self::TransactionNotSealed
+            | Self::BlockNotInChain
+            | Self::SealedAfterHead
+            | Self::SealerKeyConflict => Said::Unsaid,
+        }
+    }
+}
 
 /// How the publication target answered a request it failed: its HTTP status, and the error code and the message its answer
 /// named. A code or a message is absent when the answer named none (a failed HEAD request has no body), never a stand-in text.

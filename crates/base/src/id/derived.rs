@@ -1,9 +1,9 @@
 //! The id a seed gives at a time.
 
 use super::checked::checked;
-use super::held_time::MICROS_PER_MILLI;
 use crate::leaf::{Domain, Field};
 use crate::refusal::Refusal;
+use crate::time::MICROS_PER_MILLI;
 use uuid::{Builder, Uuid};
 
 /// The most milliseconds a version 7 id's time field holds: it is 48 bits (RFC 9562, section 5.7), so the builder would cut a

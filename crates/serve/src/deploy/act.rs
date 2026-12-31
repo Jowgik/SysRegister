@@ -11,16 +11,22 @@ pub enum Act {
     DeclareKind,
     /// The wall's act that moves to a kind version.
     Move,
+    /// The wall's act that deprecates a kind the file no longer holds.
+    Deprecate,
+    /// The wall's act that puts a deprecated kind the file holds again back in force.
+    Keep,
 }
 
 impl Act {
     /// The act's word on the wire.
     #[must_use]
-    pub const fn word(self) -> &'static str {
+    pub const fn word(&self) -> &'static str {
         match self {
             Self::DeclareFacts => "declare_facts",
             Self::DeclareKind => "declare_kind",
             Self::Move => "move",
+            Self::Deprecate => "deprecate",
+            Self::Keep => "keep",
         }
     }
 
@@ -35,6 +41,10 @@ impl Act {
             Ok(Self::DeclareKind)
         } else if word == Self::Move.word() {
             Ok(Self::Move)
+        } else if word == Self::Deprecate.word() {
+            Ok(Self::Deprecate)
+        } else if word == Self::Keep.word() {
+            Ok(Self::Keep)
         } else {
             Err(Refusal::StepUnknown)
         }

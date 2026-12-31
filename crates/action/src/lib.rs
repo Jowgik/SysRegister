@@ -28,6 +28,9 @@ pub mod made;
 pub mod node;
 pub mod operation;
 pub mod refusal;
+#[cfg(test)]
+#[path = "../tests/doors/act.rs"]
+mod doors;
 
 pub use action_row::Row;
 pub use action_unit::Action;

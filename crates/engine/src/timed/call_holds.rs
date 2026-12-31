@@ -5,7 +5,7 @@ use crate::timed::held::Timed;
 use crate::timed::refusal::Refusal;
 use crate::timed::target::Target;
 use base::id::Uuid;
-use unit::operations::{Bound, ParameterType};
+use unit::operations::{Action, Bound, Once, Parameter, ParameterType, Step};
 use unit::triggers::Call;
 
 impl Timed {
@@ -39,7 +39,17 @@ impl Timed {
             (Some(only), None) => Some(only),
             (None, None | Some(..)) | (Some(..), Some(..)) => None,
         };
-        match operation.steps() {
+        // The one step the call may make is a primitive that always runs: a guarded step, one repeated over a list or a nested call is no
+        // State step of the followed unit.
+        let steps: Vec<&Bound> = operation
+            .steps()
+            .iter()
+            .map(|step| match step {
+                Step::Once(Once::Always(Action::Primitive(bound))) => Ok(bound),
+                Step::Once(Once::Always(Action::Call(_)) | Once::When { .. }) | Step::Each { .. } => Err(Refusal::CallNotOneStateStep),
+            })
+            .collect::<Result<_, _>>()?;
+        match steps.as_slice() {
             [step] if step.uses().first().is_some_and(|used| *used == call.stated()) => match step {
                 Bound::State { unit, facts } if only_unit.is_some_and(|(name, kind)| *unit == name && kind == follows) => {
                     // The one State step states exactly the call's target, from the parameter the call states: a firing states the
@@ -51,7 +61,7 @@ impl Timed {
                         [_first, _second, ..] => return Err(Refusal::CallStepStatesNotTarget),
                     }
                 }
-                Bound::State { .. } | Bound::Start { .. } | Bound::Join { .. } | Bound::Path { .. } | Bound::Retract { .. } | Bound::Leave { .. } => return Err(Refusal::CallNotOneStateStep),
+                Bound::State { .. } | Bound::Start { .. } | Bound::Join { .. } | Bound::JoinInto { .. } | Bound::Path { .. } | Bound::Retract { .. } | Bound::Leave { .. } => return Err(Refusal::CallNotOneStateStep),
             },
             [] => return Err(Refusal::CallNotOneStateStep),
             [_one] => return Err(Refusal::CallNotOneStateStep),
@@ -64,7 +74,7 @@ impl Timed {
         }
         // Each source once: a parameter of the operation, read from an attribute the followed kind declares (a keyed read of each).
         for (parameter, attribute) in call.sources() {
-            if !matches!(operation.parameter(parameter), Some(ParameterType::Fact(..))) {
+            if !matches!(operation.parameter(parameter), Some(Parameter::Required(ParameterType::Fact(..)))) {
                 return Err(Refusal::CallSourceNotParameter);
             }
             if !declared.contains(&attribute) {

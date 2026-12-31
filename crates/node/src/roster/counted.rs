@@ -16,7 +16,7 @@ pub enum Counted {
 
 impl Counted {
     /// The place and the count after a row of `step` after this one.
-    pub(super) fn after(&self, step: Step) -> Result<(i64, i64), Refusal> {
+    pub(super) fn after(&self, step: &Step) -> Result<(i64, i64), Refusal> {
         let (place, count) = match self {
             Self::Last(last) => (last.place.checked_add(1).ok_or(Refusal::CountOverflow)?, last.count),
             Self::Never => (line::FIRST, 0),

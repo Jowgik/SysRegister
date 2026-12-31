@@ -15,7 +15,7 @@ serde_json = "=1.0.157"
 # uuid 1.29.3 draws getrandom 0.4, the one getrandom graviola and the engine's key service also use (no getrandom 0.3 beside it).
 uuid = { version = "=1.29.3", features = ["v7"] }
 sea-query = { version = "=1.0.2", default-features = false, features = ["backend-postgres", "thread-safe"] }
-sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "migrate"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 sha2 = "=0.10.9"
 hmac = "=0.12.1"
@@ -23,6 +23,8 @@ ed25519-dalek = "=2.1.1"
 zeroize = "=1.9.1"
 aws-sdk-s3 = { version = "=1.159.0", default-features = false, features = ["behavior-version-latest", "http-1x", "rt-tokio"] }
 aws-sdk-ec2 = { version = "=1.281.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+aws-sdk-sts = { version = "=1.126.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+aws-credential-types = "=1.3.1"
 aws-smithy-http-client = { version = "=1.5.2", default-features = false, features = ["default-client", "__rustls"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "tls12"] }
 rustls-graviola = "=0.4.0"
@@ -33,7 +35,10 @@ getrandom = "=0.4.3"
 aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
 base64 = "=0.22.1"
 hyper = { version = "=1.12.0", features = ["http1"] }
+http-body-util = "=0.1.5"
 hyper-util = { version = "=0.1.21", features = ["server", "tokio"] }
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
 
 [profile.dev]
 overflow-checks = true
@@ -43,6 +48,7 @@ overflow-checks = true
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "warn"
 unused_must_use = "forbid"
 unused_results = "forbid"
 let_underscore_drop = "forbid"
@@ -50,8 +56,27 @@ trivial_casts = "forbid"
 trivial_numeric_casts = "forbid"
 unreachable_pub = "forbid"
 missing_debug_implementations = "forbid"
+elided_lifetimes_in_paths = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+single_use_lifetimes = "warn"
+unit_bindings = "warn"
+non_ascii_idents = "warn"
+meta_variable_misuse = "warn"
+dead_code = "warn"
+unexpected_cfgs = "warn"
+missing_copy_implementations = "allow"
 
 [workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+multiple_crate_versions = "allow"
+default_numeric_fallback = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+undocumented_unsafe_blocks = "forbid"
 unwrap_used = "forbid"
 expect_used = "forbid"
 get_unwrap = "forbid"

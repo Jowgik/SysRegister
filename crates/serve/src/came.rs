@@ -10,7 +10,7 @@ pub enum Came {
 }
 
 impl Came {
-    pub(crate) const fn word(self) -> &'static str {
+    pub(crate) const fn word(&self) -> &'static str {
         match self {
             Self::Applied => "applied",
             Self::Refused => "refused",

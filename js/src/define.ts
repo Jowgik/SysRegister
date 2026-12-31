@@ -11,7 +11,7 @@
 //     facts: { status: text({ required: true, longest: 20, only: ["draft", "published"] }), price: amount({ least: 0, most: 100000000 }) },
 //   });
 //   const definitions = defineKinds([Note]);
-//   await db.deploy(definitions.text, "sandbox");
+//   await db.deploy(definitions.text, "sandbox", "the first release");
 //
 // What the types hold: a fact name the kind does not have, a value of another type than the fact's, a required fact left out, a state that
 // is not a text fact of the kind, a first state or a step the state fact's `only` does not list. What stays for the front: a fact's name

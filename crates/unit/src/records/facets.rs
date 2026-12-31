@@ -6,7 +6,7 @@ use crate::records::describes::Describes;
 use crate::records::sensitivity::Sensitivity;
 use crate::refusal::Refusal;
 use crate::rules::{Over, Rules};
-use crate::unique::Comparison;
+use crate::unique::{Comparison, UniqueKey};
 use base::id::Uuid;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,13 +21,20 @@ pub struct Facets {
     pub(super) state: Uuid,
     pub(super) first: String,
     pub(super) steps: BTreeMap<String, BTreeSet<String>>,
-    /// The facts it declares unique, each with the comparison two values of it are held equal by: two of its units never hold one
-    /// value of an attribute here (founder, 2026-11-26: "fact is also kind property"; the uniqueness rule is the kind's, off
-    /// unless it is declared). The comparison, and the folding table an ignoring-case one pins, is a field of the sealed kind
-    /// version (founder-rulings.md, 2026-11-29, "B").
-    pub(super) unique: BTreeMap<Uuid, Comparison>,
+    /// The unique keys it declares, in the order declared: none of its units holds one value of every fact of a key together
+    /// (founder, 2026-11-26: "fact is also kind property"; the uniqueness rule is the kind's, off unless it is declared). A key of
+    /// one fact is the single unique fact the kind declared before; the order of a key's facts is kept. The comparison of each part,
+    /// and the folding table an ignoring-case one pins, is a field of the sealed kind version (founder-rulings.md, 2026-11-29,
+    /// "B").
+    pub(super) unique: Vec<UniqueKey>,
     /// The fact it marks as its business date, at most one (founder-rulings.md, 2026-11-29, "C1"). The as-of read takes it.
     pub(super) business_date: BusinessDate,
+    /// The facts it marks fixed (write once): after a unit first asserts a fact of one, no later change or retract of it is
+    /// allowed. Off until the kind or a unit's mod marks it; none unless declared.
+    pub(super) fixed: BTreeSet<Uuid>,
+    /// The states it marks final (settled): a final state has no outgoing step, and no later version of the kind may add one.
+    /// None unless declared.
+    pub(super) final_states: BTreeSet<String>,
     /// The rules over its facts it declares; none unless it declares some.
     pub(super) rules: Rules,
     /// The links an entity declares, none unless it declares some (founder-rulings.md#place, 2026-12-01). Held here so the entity's
@@ -40,24 +47,72 @@ impl Facets {
     /// and no rule yet.
     pub(crate) fn new(state: Uuid, first: &str, mark: Sensitivity) -> Result<Self, Refusal> {
         let first = base::text::named(first)?;
-        Ok(Self { attributes: BTreeMap::from([(state, mark)]), state, steps: BTreeMap::from([(first.clone(), BTreeSet::new())]), first, unique: BTreeMap::new(), business_date: BusinessDate::Unmarked, rules: Rules::none(Over::Unit), links: Links::none() })
+        Ok(Self { attributes: BTreeMap::from([(state, mark)]), state, steps: BTreeMap::from([(first.clone(), BTreeSet::new())]), first, unique: Vec::new(), fixed: BTreeSet::new(), final_states: BTreeSet::new(), business_date: BusinessDate::Unmarked, rules: Rules::none(Over::Unit), links: Links::none() })
     }
 
-    /// Whether the facts of `attribute` are unique among the kind's units.
+    /// The unique keys the kind declares, in the order declared.
+    #[must_use]
+    pub(super) fn unique_keys(&self) -> &[UniqueKey] {
+        &self.unique
+    }
+
+    /// Whether `attribute` is one fact of any unique key of the kind.
     #[must_use]
     pub(super) fn is_unique(&self, attribute: Uuid) -> bool {
-        self.unique.contains_key(&attribute)
+        self.unique.iter().any(|key| key.contains(attribute))
     }
 
-    /// The comparison the kind holds the fact of `attribute` by, when it declares it unique.
+    /// The comparison the kind holds the fact of `attribute` by in its first unique key that names it.
     #[must_use]
     pub(super) fn unique_comparison(&self, attribute: Uuid) -> Option<Comparison> {
-        self.unique.get(&attribute).cloned()
+        for key in &self.unique {
+            if let Some(comparison) = key.comparison(attribute) {
+                return Some(comparison.clone());
+            }
+        }
+        None
     }
 
-    /// The attributes the kind declares unique, in order.
+    /// The attributes the kind declares unique, each once, in the order declared.
     pub(super) fn unique_attributes(&self) -> impl Iterator<Item = Uuid> + '_ {
-        self.unique.keys().copied()
+        let mut seen: BTreeSet<Uuid> = BTreeSet::new();
+        let mut ordered: Vec<Uuid> = Vec::new();
+        for key in &self.unique {
+            for attribute in key.attributes() {
+                if seen.insert(attribute) {
+                    ordered.push(attribute);
+                }
+            }
+        }
+        ordered.into_iter()
+    }
+
+    /// The facts the kind marks fixed (write once), in the order of their ids.
+    pub(super) fn fixed_attributes(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.fixed.iter().copied()
+    }
+
+    /// Whether the fact of `attribute` is marked fixed (write once).
+    #[must_use]
+    pub(super) fn is_fixed(&self, attribute: Uuid) -> bool {
+        self.fixed.contains(&attribute)
+    }
+
+    /// The states the kind marks final (settled), in the order of their names.
+    pub(super) fn final_states(&self) -> impl Iterator<Item = &str> + '_ {
+        self.final_states.iter().map(String::as_str)
+    }
+
+    /// Whether the state `state` is marked final (settled).
+    #[must_use]
+    pub(super) fn is_final(&self, state: &str) -> bool {
+        self.final_states.contains(state)
+    }
+
+    /// Whether the kind names a step that leaves `state`.
+    #[must_use]
+    pub(super) fn has_outgoing(&self, state: &str) -> bool {
+        self.steps.get(state).is_some_and(|reached| !reached.is_empty())
     }
 
     /// The fact the kind marks as its business date.

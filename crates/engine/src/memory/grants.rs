@@ -12,7 +12,7 @@ impl Memory {
     /// as the writer holds it for the whole turn.
     #[must_use]
     pub fn held_by(&self, agent: Uuid) -> BTreeMap<Uuid, &crate::grant::Row<Read>> {
-        match self.roster.nodes_of(Member::Record(agent)) {
+        match self.roster.nodes_of(&Member::Record(agent)) {
             Joined::Ever(nodes) => nodes.iter().filter_map(|node| self.grants.get(node).map(|row| (*node, row))).collect(),
             Joined::Never => BTreeMap::new(),
         }

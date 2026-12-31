@@ -44,25 +44,25 @@ pub enum Refusal {
 
 base::coded! {
     Refusal passes [Unit = 1, Record = 2]
-    ReasonBlank = "JG500",
-    RefusedMovesValue = "JG504",
-    LineOutOfOrder = "JG505",
-    TriggerDisagrees = "JG508",
-    LeafMismatch = "JG509",
-    PathUnitUnknown = "JG511",
-    ChangesNothing = "JG512",
+    ReasonBlank = base::Code::ReasonBlank,
+    RefusedMovesValue = base::Code::RefusedMovesValue,
+    LineOutOfOrder = base::Code::LineOutOfOrder,
+    TriggerDisagrees = base::Code::TriggerDisagrees,
+    LeafMismatch = base::Code::TransactionLeafMismatch,
+    PathUnitUnknown = base::Code::PathUnitUnknown,
+    ChangesNothing = base::Code::TransactionChangesNothing,
     // JG503, the paths of a measure not summing to zero, is retired: a path lowers one holding and raises another by one amount,
     // so every measure balances by construction (design.md, section 5) and no path is refused for not balancing.
     // JG510, a text naming no refusal's code, is retired with the reading of a cause from its text (Decided 2026-11-14d):
     // a cause is read back by its number only, never by matching its text.
     // JG513, JG514 and JG515 are retired (a stored outcome is the presence of its refusal's number) and never reused.
-    FactAttributeRepeated = "JG516",
-    CauseNumberUnknown = "JG517",
+    FactAttributeRepeated = base::Code::TransactionFactAttributeRepeated,
+    CauseNumberUnknown = base::Code::CauseNumberUnknown,
     // JG518, a reason holding a NUL byte, is retired: the abstract unit's TextHoldsNul is that refusal, under its own code.
-    PathsOverCeiling = "JG519",
-    FactsOverCeiling = "JG520",
-    MembershipsOverCeiling = "JG521",
-    StartsOverCeiling = "JG522",
+    PathsOverCeiling = base::Code::PathsOverCeiling,
+    FactsOverCeiling = base::Code::FactsOverCeiling,
+    MembershipsOverCeiling = base::Code::MembershipsOverCeiling,
+    StartsOverCeiling = base::Code::StartsOverCeiling,
 }
 
 impl Refusal {
@@ -70,7 +70,8 @@ impl Refusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Record(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Record(passed) => passed.words(),
             Self::ReasonBlank => Said::Own(Words::new("A transaction's reason is empty or has no visible character.", "Write a reason for the transaction.")),
             Self::RefusedMovesValue => Said::Own(Words::new("A refused transaction moves value; a refused act moves nothing.", "Send a valid transaction; a refused one changes nothing.")),
             Self::LineOutOfOrder => Said::Own(Words::new("The paths' lines are not numbered 1, 2, 3 and on, each once.", "Number the paths' lines in order from 1.")),

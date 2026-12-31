@@ -19,7 +19,7 @@ impl Plan {
     /// `agent` acts for (`Memory::acts_for`), unless the act itself starts it; a node whose members or facts the act changes
     /// must be owned by `agent`, unless the act itself begins it. A path into a unit changes no right of its owner, so a unit
     /// a path only raises is not asked.
-    pub(super) fn yours(memory: &Memory, agent: Uuid, command: &Content, transaction: &Transaction<crate::cause::Cause, base::mark::Lent>, existing: &Standing, groups: &[Group], node_groups: &[Group]) -> Result<(), Halt> {
+    pub(super) fn yours(memory: &Memory, agent: Uuid, command: &Content, transaction: &Transaction<Cause, base::mark::Lent>, existing: &Standing, groups: &[Group], node_groups: &[Group]) -> Result<(), Halt> {
         let lowered = transaction.nets()?.lowered();
         let changed = groups.iter().map(|group| group.id);
         let wall = transaction.header().wall();

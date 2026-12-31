@@ -20,15 +20,15 @@ pub enum AddressRefused {
     /// The host's last label is a number, yet the host is not four decimal numbers apart by dots: a parser may read it as an IPv4 address
     /// written another way (`2130706433`, `0x7f.1`, `0177.0.0.1`).
     NumericHostNotDotted,
-    /// The address is a loopback address (127.0.0.0/8, ::1).
+    /// The address is a loopback address (127.0.0.0/8, `::1`).
     Loopback,
-    /// The address is a private address (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7).
+    /// The address is a private address (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, `fc00::/7`).
     Private,
-    /// The address is a link-local address (169.254.0.0/16, fe80::/10).
+    /// The address is a link-local address (169.254.0.0/16, `fe80::/10`).
     LinkLocal,
     /// The address is unspecified (0.0.0.0, ::).
     Unspecified,
-    /// The address is a multicast address (224.0.0.0/4, ff00::/8).
+    /// The address is a multicast address (224.0.0.0/4, `ff00::/8`).
     Multicast,
     /// The address is the broadcast address (255.255.255.255).
     Broadcast,

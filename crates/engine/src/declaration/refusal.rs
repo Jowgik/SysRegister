@@ -51,15 +51,15 @@ impl From<RecordRefusal> for Refusal {
 
 base::coded! {
     Refusal passes [Unit = 1, Record = 2]
-    AttributeNotDeclared = "JG056",
-    DeclarationInUse = "JG057",
-    DeclarationUnknown = "JG058",
-    AttributeAlreadyDeclared = "JG059",
-    ValueTypeMismatch = "JG060",
-    DeclarationEnded = "JG063",
-    MeasureNotDeclared = "JG068",
-    MeasureDeclarationInUse = "JG070",
-    MeasureAlreadyDeclared = "JG071",
+    AttributeNotDeclared = base::Code::AttributeNotDeclared,
+    DeclarationInUse = base::Code::DeclarationInUse,
+    DeclarationUnknown = base::Code::DeclarationUnknown,
+    AttributeAlreadyDeclared = base::Code::AttributeAlreadyDeclared,
+    ValueTypeMismatch = base::Code::ValueTypeMismatch,
+    DeclarationEnded = base::Code::DeclarationEnded,
+    MeasureNotDeclared = base::Code::MeasureNotDeclared,
+    MeasureDeclarationInUse = base::Code::MeasureDeclarationInUse,
+    MeasureAlreadyDeclared = base::Code::MeasureAlreadyDeclared,
 }
 
 impl Refusal {
@@ -67,7 +67,8 @@ impl Refusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Record(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Record(passed) => passed.words(),
             Self::AttributeNotDeclared => Said::Own(Words::new("A fact states an attribute that no declaration of this organization stands for.", "Declare the attribute first, or use a declared attribute.")),
             Self::DeclarationInUse => Said::Own(Words::new("A declaration cannot end while a unit holds a current fact of it.", "Retract or change the units' facts of this attribute, then end the declaration.")),
             Self::DeclarationUnknown => Said::Own(Words::new("An end names a declaration no row holds.", "Check the attribute name and send an end for a declared attribute.")),
@@ -140,19 +141,19 @@ impl From<RecordRefusal> for FactRefusal {
 
 base::coded! {
     FactRefusal passes [Declaration = 1]
-    LimitsMissing = "JG073",
-    LimitsReversed = "JG074",
-    LimitOutOfType = "JG075",
-    LimitNotOfType = "JG076",
-    ChoiceOutsideLimits = "JG077",
-    ChoiceRepeated = "JG078",
-    FactOutsideFormat = "JG079",
-    FactTooShort = "JG080",
-    FactTooLong = "JG081",
-    FactBelowRange = "JG082",
-    FactAboveRange = "JG083",
-    FactNotAllowed = "JG084",
-    FactScaleWrong = "JG085",
+    LimitsMissing = base::Code::LimitsMissing,
+    LimitsReversed = base::Code::LimitsReversed,
+    LimitOutOfType = base::Code::LimitOutOfType,
+    LimitNotOfType = base::Code::LimitNotOfType,
+    ChoiceOutsideLimits = base::Code::ChoiceOutsideLimits,
+    ChoiceRepeated = base::Code::ChoiceRepeated,
+    FactOutsideFormat = base::Code::FactOutsideFormat,
+    FactTooShort = base::Code::FactTooShort,
+    FactTooLong = base::Code::FactTooLong,
+    FactBelowRange = base::Code::FactBelowRange,
+    FactAboveRange = base::Code::FactAboveRange,
+    FactNotAllowed = base::Code::FactNotAllowed,
+    FactScaleWrong = base::Code::FactScaleWrong,
 }
 
 impl FactRefusal {
@@ -160,7 +161,7 @@ impl FactRefusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Declaration(_) => Said::Passed,
+            Self::Declaration(passed) => passed.words(),
             Self::LimitsMissing => Said::Own(Words::new("A fact declaration lacks a limit its type needs: a text needs a format and at least one allowed value.", "Give the declaration the format and allowed values its type takes.")),
             Self::LimitsReversed => Said::Own(Words::new("A declaration's low limit is above its high limit.", "Put the low limit at or below the high limit.")),
             Self::LimitOutOfType => Said::Own(Words::new("A limit is outside what its type can hold.", "Check the limit's range for its type.")),

@@ -2,10 +2,12 @@
 
 use super::counted::Active;
 use crate::Front;
+use crate::error_stream::named;
 use base::id::Uuid;
 use base::mark::Read as Marked;
+use base::time::{Clock as _, System};
 use contract::refusal::Refusal;
-use contract::wire::Environment;
+use contract::wire::{Environment, count::summed};
 use engine::cause::Cause;
 use engine::read::Read;
 use std::collections::BTreeSet;
@@ -21,9 +23,9 @@ impl Front {
     ///
     /// # Errors
     /// The refusals of reading the platform wall and of the engine's reads; `WallUnknown` when a wall the product states is not open in
-    /// this front; `TimeBeyondRange` when `start` has no instant before it.
+    /// this front; `TimeBeyondRange` when `start` has no instant before it; `CountBeyondRange` for a cost past a size.
     pub(crate) async fn monthly_active(&self, wall: Uuid, start: i64, end: i64) -> Result<Option<Active>, Refusal> {
-        let began = std::time::Instant::now();
+        let began = System::of().instant();
         let products = self.products_of_wall(wall).await?;
         if products.is_empty() {
             return Ok(None);
@@ -42,8 +44,8 @@ impl Front {
                 .above(TriggerColumn::Time, Cell::Time(after))
                 .below(TriggerColumn::Time, Cell::Time(end));
             let triggers: Vec<trigger::Row<'static, Marked>> = self.live.select(&opened.writer, &signed).await?;
-            active.walls = active.walls.saturating_add(1);
-            active.rows = active.rows.saturating_add(triggers.len());
+            active.walls = summed(active.walls, 1)?;
+            active.rows = summed(active.rows, triggers.len())?;
             if triggers.is_empty() {
                 continue;
             }
@@ -51,7 +53,7 @@ impl Front {
                 .absent(TransactionColumn::Refusal)
                 .among(TransactionColumn::Id, triggers.iter().map(|row| Cell::Id(row.transaction())).collect());
             let headers: Vec<Header<Cause, Marked>> = self.live.select(&opened.writer, &applied).await?;
-            active.rows = active.rows.saturating_add(headers.len());
+            active.rows = summed(active.rows, headers.len())?;
             let kept: BTreeSet<Uuid> = headers.iter().map(Header::id).collect();
             for row in &triggers {
                 if kept.contains(&row.transaction()) {
@@ -59,13 +61,13 @@ impl Front {
                 }
             }
         }
-        eprintln!(
+        named(format_args!(
             "usage: monthly active users of wall {wall}: {} agent(s) from {} row(s) of {} live wall(s) in {} us",
             active.agents.len(),
             active.rows,
             active.walls,
-            began.elapsed().as_micros()
-        );
+            System::of().instant().duration_since(began).as_micros()
+        ));
         Ok(Some(active))
     }
 }

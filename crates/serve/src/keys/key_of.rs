@@ -11,12 +11,21 @@ impl Front {
     ///
     /// # Errors
     /// `KeyUnknown` for a key no Key unit states.
-    pub(crate) async fn key_of(&self, key: Uuid) -> Result<(Uuid, Target), Refusal> {
+    pub(crate) async fn key_of(&self, key: Uuid) -> Result<KeyOf, Refusal> {
         for target in [Target::Sandbox, Target::Production] {
             if let Some(unit) = self.units_stating(target.key_attribute(), key).await?.into_iter().next() {
-                return Ok((self.key_product(unit).await?, target));
+                return Ok(KeyOf { product: self.key_product(unit).await?, target });
             }
         }
         Err(Refusal::Trigger(trigger::refusal::Refusal::KeyUnknown))
     }
+}
+
+/// What a key is of (`Front::key_of`).
+#[derive(Debug)]
+pub struct KeyOf {
+    /// The product.
+    pub(crate) product: Uuid,
+    /// The environment.
+    pub(crate) target: Target,
 }

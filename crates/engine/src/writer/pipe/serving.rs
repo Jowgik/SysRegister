@@ -5,15 +5,11 @@ use super::finished::Finished;
 use super::in_flight::Pipe;
 use super::job::Job;
 use super::ordered::Ordered;
+use base::limits::WALL_WRITER_LINGER;
 use sqlx::Postgres;
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::PgPool;
-use std::time::Duration;
 use tokio::sync::mpsc;
-
-/// How long a writer task keeps its connection after its last batch before it gives it back to the pool: a wall that is written to
-/// goes on without taking a connection again (the pool tests a connection it hands out, a round trip), and an idle wall holds none.
-const LINGER: Duration = Duration::from_millis(50);
 
 impl Pipe {
     /// The writer task of one connection.
@@ -21,7 +17,7 @@ impl Pipe {
         let mut link: Option<PoolConnection<Postgres>> = None;
         loop {
             let ask = if link.is_some() {
-                match tokio::time::timeout(LINGER, inbox.recv()).await {
+                match tokio::time::timeout(WALL_WRITER_LINGER, inbox.recv()).await {
                     Ok(next) => next,
                     Err(_elapsed) => {
                         link = None;

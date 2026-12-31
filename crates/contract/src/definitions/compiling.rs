@@ -6,9 +6,10 @@ use crate::definitions::declared::Declared;
 use crate::definitions::fact_file::FactFile;
 use crate::definitions::refused::Refused;
 use crate::definitions::whole_file::Definitions;
-use crate::definitions::{Fault, transaction_def};
+use crate::definitions::{Fault, deploy_order, transaction_def};
 use crate::names::Names;
 use crate::trigger_def;
+use base::fact::FactType;
 use base::id::Uuid;
 use engine::declaration::fact::FactDeclaration;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +31,8 @@ impl Definitions {
     /// trigger's call pins to the version `pinned` gives its operation, refused `OperationNotPinned` when it gives none.
     ///
     /// # Errors
-    /// As `compile`; `OperationNotPinned` for a trigger's call whose operation `pinned` gives no version of.
+    /// As `compile`; `OperationNotPinned` for a trigger's call whose operation `pinned` gives no version of; `NestingCycle` for nested
+    /// kinds of the file that come back to themselves through their inner kinds.
     pub fn compile_with(&self, names: &Names, text: &str, pinned: &BTreeMap<String, i64>) -> Result<Compiled, Refused> {
         let mut declarations: Vec<FactDeclaration> = Vec::new();
         let mut standing: BTreeSet<Uuid> = BTreeSet::new();
@@ -51,21 +53,24 @@ impl Definitions {
                 let _new = declared.insert(attribute);
             }
         }
+        // Every fact type the file declares, read once: an operation kind's time guard names the facts of the units its act touches.
+        let fact_types: BTreeMap<&str, FactType> = self.kinds.iter().flat_map(|kind| kind.facts.iter().map(|fact| (fact.name.as_str(), fact.limits.fact_type()))).collect();
         let mut kinds = Vec::with_capacity(self.kinds.len());
         for kind in &self.kinds {
             let at = |fault: Fault, field: &str| Refused::new(fault, 1, &format!("kinds.{}.{field}", kind.name)).lined(text, &[&kind.name, field]);
-            // Rules are an entity's or an agent's: the units of every other atom keep the rules of their own part.
+            // Rules are an entity's, an agent's or a membership kind's, over its node (ADR 0020): the units of every other atom keep the
+            // rules of their own part.
             if kind.rules.is_some() {
                 match kind.atom {
-                    AtomWord::Entity | AtomWord::Agent => {}
-                    AtomWord::Transaction | AtomWord::Membership | AtomWord::Operation | AtomWord::Trigger => return Err(at(Fault::ShapeWrong, "rules")),
+                    AtomWord::Entity | AtomWord::Agent | AtomWord::Membership => {}
+                    AtomWord::Transaction | AtomWord::Operation | AtomWord::Trigger => return Err(at(Fault::ShapeWrong, "rules")),
                 }
             }
             // An operation kind names no state and no facts of its own: its file part is the whole body, made by the operation atom's
             // own door (`operation_def`), so it is read before the state and the facts every other atom states.
             if kind.atom == AtomWord::Operation {
                 let part = kind.operation.as_ref().ok_or_else(|| at(Fault::ShapeWrong, "operation"))?;
-                let (class, body) = part.compile(names, text)?;
+                let (class, body) = part.compile_with(names, text, &fact_types)?;
                 kinds.push(Declared { class, name: kind.name.clone(), body, facts: Vec::new(), measures: Vec::new() });
                 continue;
             }
@@ -74,7 +79,7 @@ impl Definitions {
             if kind.atom == AtomWord::Trigger {
                 let part = kind.trigger.as_ref().ok_or_else(|| at(Fault::ShapeWrong, "trigger"))?;
                 let view = trigger_def::Standing::new(names, &declared, pinned, text);
-                let made = part.make(view).map_err(|failed| {
+                let made = part.make(&view).map_err(|failed| {
                     let fault = match failed.trouble() {
                         trigger_def::Trouble::OperationNotPinned => Fault::OperationNotPinned,
                         trigger_def::Trouble::Definitions(fault) => fault,
@@ -113,6 +118,8 @@ impl Definitions {
             };
             kinds.push(Declared { class, name: kind.name.clone(), body, facts: kind.facts.iter().map(|fact| fact.name.clone()).collect(), measures: own });
         }
-        Ok(Compiled { declarations, places, kinds, measures })
+        // A nested kind is declared after the kinds it nests, whatever order the file lists them in; a ring of them is refused here.
+        let ranks = deploy_order::ranked(&kinds, text)?;
+        Ok(Compiled { declarations, places, kinds, ranks, measures })
     }
 }

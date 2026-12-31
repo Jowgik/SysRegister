@@ -5,7 +5,7 @@
 //! crates/engine/tests/bars/sealed.rs compares. The second database is given the first one's times, in order, by a replayed
 //! clock.
 
-use crate::common::{Lane, World, acts, founded, recorded, run, shown, sorted};
+use crate::common::{Failure, Lane, World, acts, founded, recorded, run, sorted};
 use node::fact::Decision;
 use engine::command::Command;
 use engine::outcome::Outcome;
@@ -24,7 +24,7 @@ struct Rows {
 }
 
 /// Commands whose outcome depends on order, two of them acts whose node states an approval.
-fn scenario(world: &World) -> Result<Vec<Command>, String> {
+fn scenario(world: &World) -> Result<Vec<Command>, Failure> {
     let attribute = id::issue();
     let (holder, tight) = (world.holder()?, world.tight_holder()?);
     let (start_a, start_b) = (world.starting(&tight)?, world.starting(&holder)?);
@@ -48,7 +48,7 @@ fn scenario(world: &World) -> Result<Vec<Command>, String> {
 
 /// The commands on a second database, under the first one's key service, of the wall `by` records, its writer founded again on
 /// `clock`.
-async fn replayed(first: &Lane, world: &World, by: &Header<engine::cause::Cause, base::mark::Read>, commands: &[Command], clock: Clock) -> Result<(Vec<Outcome>, Rows), String> {
+async fn replayed(first: &Lane, world: &World, by: &Header<engine::cause::Cause, base::mark::Read>, commands: &[Command], clock: Clock) -> Result<(Vec<Outcome>, Rows), Failure> {
     let lane = first.sharing().await?;
     let writer = lane.refound(world, by, clock).await?;
     applied_by(&lane, &writer, commands).await
@@ -56,7 +56,7 @@ async fn replayed(first: &Lane, world: &World, by: &Header<engine::cause::Cause,
 
 /// The wall founded for `world` on a first database on the system clock, the scenario applied there, and a recorded
 /// transaction of the wall, which a second database's writer reopens it from.
-async fn on_a_first_database(world: &mut World) -> Result<(Lane, Vec<Command>, Vec<Outcome>, Rows, Header<engine::cause::Cause, base::mark::Read>), String> {
+async fn on_a_first_database(world: &mut World) -> Result<(Lane, Vec<Command>, Vec<Outcome>, Rows, Header<engine::cause::Cause, base::mark::Read>), Failure> {
     let (lane, writer) = founded(world, Clock::System).await?;
     let commands = scenario(world)?;
     let (applied, rows) = applied_by(&lane, &writer, &commands).await?;
@@ -67,15 +67,15 @@ async fn on_a_first_database(world: &mut World) -> Result<(Lane, Vec<Command>, V
     Ok((lane, commands, times, rows, by))
 }
 
-async fn applied_by(lane: &Lane, writer: &Writer, commands: &[Command]) -> Result<(Vec<Outcome>, Rows), String> {
+async fn applied_by(lane: &Lane, writer: &Writer, commands: &[Command]) -> Result<(Vec<Outcome>, Rows), Failure> {
     let mut times = Vec::new();
     for command in commands {
-        let outcome = writer.apply(command.clone()).await.map_err(shown)?;
+        let outcome = writer.apply(command.clone()).await?;
         times.push(match &outcome {
             Outcome::Applied(_done) => outcome.clone(),
             Outcome::Refused(_done) => outcome.clone(),
             Outcome::Repeated(_done) => outcome.clone(),
-            Outcome::Unproven(refusal) => return Err(format!("an unproven trigger in the scenario: {refusal:?}")),
+            Outcome::Unproven(_refusal) => return Err(Failure::missing("proof of a trigger of the scenario", &outcome)),
         });
     }
     let held = acts(&lane.walls, writer).await?;
@@ -84,29 +84,29 @@ async fn applied_by(lane: &Lane, writer: &Writer, commands: &[Command]) -> Resul
 }
 
 #[test]
-fn deterministic_the_same_commands_in_the_same_order_give_the_same_nodes_node_facts_and_memberships() -> Result<(), String> {
+fn deterministic_the_same_commands_in_the_same_order_give_the_same_nodes_node_facts_and_memberships() -> Result<(), Failure> {
     run(async {
         let mut world = World::new();
         let (lane, commands, times, first, by) = on_a_first_database(&mut world).await?;
         let (_again, second) = replayed(&lane, &world, &by, &commands, Clock::Replay(times)).await?;
         if first.node_facts.len() != 1 {
-            return Err(format!("{} node facts, not the scenario's 1 approval of an applied act", first.node_facts.len()));
+            return Err(Failure::unequal("the count of node facts, the scenario's approval of an applied act", &1, &first.node_facts.len()));
         }
         if first.nodes == second.nodes && first.node_facts == second.node_facts && first.memberships == second.memberships {
             Ok(())
         } else {
-            Err(String::from("a second database holds other nodes, node facts or memberships than the first"))
+            Err(Failure::unequal("the nodes, node facts and memberships of a second database, the first's", &first, &second))
         }
     })
 }
 
 #[test]
-fn deterministic_the_same_commands_in_reverse_order_give_other_actions_and_nodes() -> Result<(), String> {
+fn deterministic_the_same_commands_in_reverse_order_give_other_actions_and_nodes() -> Result<(), Failure> {
     run(async {
         let mut world = World::new();
         let (lane, commands, times, first, by) = on_a_first_database(&mut world).await?;
         let Some((boot, rest)) = commands.split_first() else {
-            return Err(String::from("the scenario has no command"));
+            return Err(Failure::missing("first command of the scenario", &commands));
         };
         let mut reversed = rest.to_vec();
         reversed.reverse();
@@ -115,7 +115,7 @@ fn deterministic_the_same_commands_in_reverse_order_give_other_actions_and_nodes
         if first.actions != other.actions && first.nodes != other.nodes {
             Ok(())
         } else {
-            Err(String::from("the reverse order gave the same actions or nodes: the check cannot see order"))
+            Err(Failure::missing("difference in the actions and the nodes of the reverse order (the check cannot see order)", &other))
         }
     })
 }

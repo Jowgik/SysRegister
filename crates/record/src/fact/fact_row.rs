@@ -4,6 +4,7 @@ use super::stance::Stance;
 use super::statement::Statement;
 use crate::line;
 use crate::refusal::Refusal;
+use crate::start::Start;
 use base::fact::FactValue;
 use base::id::Uuid;
 use base::mark::{Lent, Read};
@@ -34,10 +35,10 @@ impl FactRow<Read> {
 }
 
 impl FactRow {
-    /// The row for `statement` as `tx` states it about `unit` at `line`: made only inside the crate, by the start or the
-    /// changes of a unit, which hold the unit's wall and id once for every row they make.
-    pub(crate) fn recorded(wall: Uuid, unit: Uuid, tx: Uuid, line: i64, statement: &Statement) -> Self {
-        Self { wall, unit, tx, line, attribute: statement.attribute, value: statement.value.clone(), stance: statement.stance.clone(), mark: PhantomData }
+    /// The row for `statement` as `tx` states it at `line` about the unit `start` begins: made only inside the crate, by the
+    /// changes of a unit, its wall and its id the start's own.
+    pub(crate) fn recorded<N>(start: &Start<N>, tx: Uuid, line: i64, statement: &Statement) -> Self {
+        Self { wall: start.wall(), unit: start.unit(), tx, line, attribute: statement.fact.attribute(), value: statement.fact.value().clone(), stance: statement.stance.clone(), mark: PhantomData }
     }
 
 }

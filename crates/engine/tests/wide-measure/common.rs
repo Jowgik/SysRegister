@@ -3,7 +3,7 @@
 //! each run makes a database of its own on it.
 
 pub(crate) use fixture::lane::{found, lane};
-pub(crate) use fixture::outcome::{denied, ok, run, shown};
+pub(crate) use fixture::outcome::{denied, ok, run};
 pub(crate) use fixture::world::World;
 
 /// What the world of the measure holds beside the fixture's.

@@ -37,7 +37,7 @@ fn decimal_text(decimal: &base::decimal::Decimal) -> Result<String, Refusal> {
     }
     padded.push_str(&digits);
     let point = padded.len().checked_sub(scale).ok_or(UnitRefusal::StatementMismatch)?;
-    let mut shown = String::with_capacity(padded.len().saturating_add(2));
+    let mut shown = String::with_capacity(padded.len().checked_add(2).ok_or(UnitRefusal::StatementMismatch)?);
     if decimal.units() < 0 {
         shown.push('-');
     }

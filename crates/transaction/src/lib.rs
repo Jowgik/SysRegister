@@ -34,6 +34,9 @@ pub mod transaction_leaf;
 mod transaction_rows;
 pub mod transaction_unit;
 pub mod trigged;
+#[cfg(test)]
+#[path = "../tests/doors/path.rs"]
+mod doors;
 
 pub use body::Body;
 pub use header::Header;

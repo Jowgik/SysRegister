@@ -2,7 +2,9 @@
 
 use super::acts::Acts;
 use super::balance::Balance;
+use super::crowd::Crowd;
 use super::earlier::Earlier;
+use super::headcount::Headcount;
 use super::holdings::Holdings;
 use super::judged::Judged;
 use super::keyed::keyed;
@@ -34,7 +36,7 @@ impl<'a> Context<'a> {
     ///
     /// # Errors
     /// `Unit(TimeBeforeEpoch)` for a time before 1970.
-    pub fn of(unit_id: Uuid, unit_facts: &'a [Fact], member: Member<'a>, act_time: i64) -> Result<Self, Refusal> {
+    pub fn of(unit_id: Uuid, unit_facts: &'a [Fact], member: &Member<'a>, act_time: i64) -> Result<Self, Refusal> {
         Ok(Self {
             unit: Judged::Unit { id: unit_id, facts: keyed(unit_facts) },
             member: Seated::of(member),
@@ -67,10 +69,25 @@ impl<'a> Context<'a> {
     /// # Errors
     /// `Unit(TimeBeforeEpoch)` for a time before 1970.
     pub fn of_node(node: Uuid, node_facts: &'a [Fact], members: &'a [NodeMember<'a>], act_time: i64) -> Result<Self, Refusal> {
+        Self::of_crowd(node, node_facts, Crowd::Listed(members), act_time)
+    }
+
+    /// The context of a node at `act_time` whose members are counted: the node's id and facts, and `heads`, how many members stand
+    /// under each kind, in each state, which every count reads (ADR 0020, decision 5). `listed` is every member one by one, given when a
+    /// rule reads their facts (`Rule::reads_members`); without it such a rule is refused, never judged over no member.
+    ///
+    /// # Errors
+    /// `Unit(TimeBeforeEpoch)` for a time before 1970.
+    pub fn of_counted_node(node: Uuid, node_facts: &'a [Fact], heads: &'a Headcount, listed: Option<&'a [NodeMember<'a>]>, act_time: i64) -> Result<Self, Refusal> {
+        Self::of_crowd(node, node_facts, Crowd::Counted { heads, listed }, act_time)
+    }
+
+    /// The context of a node at `act_time` with its members as `crowd` holds them.
+    fn of_crowd(node: Uuid, node_facts: &'a [Fact], crowd: Crowd<'a>, act_time: i64) -> Result<Self, Refusal> {
         Ok(Self {
             unit: Judged::Unit { id: node, facts: keyed(node_facts) },
             member: Seated::Absent,
-            node: Node::Itself { members },
+            node: Node::Itself { crowd },
             act_time: Value::Fact(FactValue::time(act_time).map_err(Refusal::Unit)?),
             acts: Acts::Unknown,
             holdings: Holdings::Unknown,

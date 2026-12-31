@@ -7,7 +7,7 @@
 //! did each act (design.md 4.5, E2: "A grant names an operation at a level. An act needs the grant for the operation
 //! called"). Each step prints what it measured.
 
-use crate::common::{Mounting as _, Lane, World, denied, ok, one, rows, run, shown, trigger_of, triggers};
+use crate::common::{Failure, Mounting as _, Lane, World, denied, ok, one, rows, run, trigger_of, triggers};
 use action::operation::Operation;
 use base::fact::FactValue;
 use base::id::{self, Uuid};
@@ -43,7 +43,7 @@ pub(crate) struct Agent {
 }
 
 impl Agent {
-    pub(crate) fn new(world: &World, name: &'static str) -> Result<Self, String> {
+    pub(crate) fn new(world: &World, name: &'static str) -> Result<Self, Failure> {
         Ok(Self {
             name,
             unit: world.starting()?,
@@ -57,15 +57,15 @@ impl Agent {
     }
 
     /// This agent's key, naming `agent`: itself, or, in a forgery, another.
-    pub(crate) fn key_naming(&self, world: &World, agent: Uuid) -> Result<OriginKey, String> {
-        OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.key, KeyNamed::Agent => agent }, &self.secret).map_err(shown)
+    pub(crate) fn key_naming(&self, world: &World, agent: Uuid) -> Result<OriginKey, Failure> {
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.key, KeyNamed::Agent => agent }, &self.secret)?)
     }
 
     /// A command signed by this agent's key, naming this agent.
-    pub(crate) fn command(&self, world: &World, reason: &str, moves: Vec<Move>) -> Result<Command, String> {
+    pub(crate) fn command(&self, world: &World, reason: &str, moves: Vec<Move>) -> Result<Command, Failure> {
         let mut acting = world.clone();
         acting.agent = self.id();
-        Command::new(acting.received_with(self.key_naming(world, self.id())?)?, String::from(reason), moves).map_err(shown)
+        Ok(Command::new(acting.received_with(self.key_naming(world, self.id())?)?, String::from(reason), moves)?)
     }
 }
 
@@ -95,8 +95,35 @@ struct Claimed {
     got: Result<Outcome, Refusal>,
 }
 
+/// 5. A forgery: Bob's key, naming Alice as the agent, over a claim of `claim`; it is never applied.
+async fn forged_refused(world: &World, writer: &Writer, alice: &Agent, bob: &Agent, claim: Move) -> Result<(), Failure> {
+    let mut as_alice = world.clone();
+    as_alice.agent = alice.id();
+    let forged = Command::new(as_alice.received_with(bob.key_naming(world, alice.id())?)?, String::from("claims as Alice"), vec![claim])?;
+    let got = writer.apply(forged).await;
+    support::say!("5 Bob signs a claim naming Alice: {}", said(&got));
+    if matches!(got, Ok(Outcome::Applied(_))) {
+        return Err(Failure::unequal("a command signed with Bob's key naming Alice", "not applied", &got));
+    }
+    Ok(())
+}
+
+/// Says who did each applied act of `acts`: the agent its trigger names, by its name in `names`.
+async fn agents_said(lane: &Lane, writer: &Writer, names: &BTreeMap<Uuid, &str>, acts: [(&str, Option<&Result<Outcome, Refusal>>); 2]) -> Result<(), Failure> {
+    let all = triggers(&lane.walls, writer).await?;
+    for (what, got) in acts {
+        let Some(Ok(Outcome::Applied(done))) = got else {
+            continue;
+        };
+        let trigger = trigger_of(&lane.walls, writer, done.transaction()).await?;
+        let agent = all.iter().find(|held| held.id() == trigger).map(trigger::Trigger::agent).ok_or_else(|| Failure::missing("trigger of the act", &trigger))?;
+        support::say!("7 {what}: done by {}", names.get(&agent).copied().ok_or_else(|| Failure::missing("name of the agent", &agent))?);
+    }
+    Ok(())
+}
+
 #[test]
-fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_its_agent() -> Result<(), String> {
+fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_its_agent() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
@@ -109,7 +136,7 @@ fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_it
         let reader = Agent::new(&world, "the reader")?;
         let starting = grant_node(&lane, &writer, Operation::Start).await?;
         let moving = grant_node(&lane, &writer, Operation::Move).await?;
-        let stating = grant_node(&lane, &writer, Operation::State).await?;
+        let state_grant = grant_node(&lane, &writer, Operation::State).await?;
         for agent in [&alice, &bob, &ai, &reader] {
             ok(writer.apply(world.starts(&agent.unit)?).await, "an agent started")?;
             ok(writer.apply(world.command("an agent's key", Vec::new())?.beginning_key(agent.key_naming(&world, agent.id())?.public())).await, "an agent's key begun")?;
@@ -118,8 +145,8 @@ fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_it
         ok(writer.apply(world.command("grants Alice Move", Vec::new())?.joining(&alice.unit, &moving)).await, "Alice granted Move")?;
         ok(writer.apply(world.command("grants Bob Start", Vec::new())?.joining(&bob.unit, &starting)).await, "Bob granted Start")?;
         ok(writer.apply(world.command("grants Bob Move", Vec::new())?.joining(&bob.unit, &moving)).await, "Bob granted Move")?;
-        ok(writer.apply(world.command("grants the AI agent State", Vec::new())?.joining(&ai.unit, &stating)).await, "the AI agent granted State")?;
-        println!("1 four agents, each with its own key: Alice and Bob hold Start and Move, the AI agent holds State, the reader holds nothing");
+        ok(writer.apply(world.command("grants the AI agent State", Vec::new())?.joining(&ai.unit, &state_grant)).await, "the AI agent granted State")?;
+        support::say!("1 four agents, each with its own key: Alice and Bob hold Start and Move, the AI agent holds State, the reader holds nothing");
 
         // 2. The first agent starts seat R1 holding one and the pool of seats, then gives Alice, Bob and the AI agent authority over
         // the pool: an authority node, begun by the first agent, that holds the pool and the three agents. Alice and Bob each start
@@ -129,10 +156,10 @@ fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_it
         ok(writer.apply(world.starts(&r1_start)?).await, "seat R1 started")?;
         ok(writer.apply(world.change(r1, 1)?).await, "seat R1 holds one")?;
         let begins = world.command("begins the pool of seats", Vec::new())?;
-        let pool = Beginning::by(world.wall, begins.transaction(), 0, &r1_start, crate::common::node_under()?).map_err(shown)?.stating(crate::common::node_open()?);
+        let pool = Beginning::by(world.wall, begins.transaction(), 0, &r1_start, crate::common::node_under()?)?.stating(crate::common::node_open()?);
         ok(writer.apply(begins.beginning(pool.clone())).await, "the pool begun")?;
         let begins = world.command("begins the authority over the pool", Vec::new())?;
-        let authority = Beginning::by(world.wall, begins.transaction(), 0, &pool, crate::common::node_under()?).map_err(shown)?.stating(crate::common::node_open()?).with(&alice.unit).with(&bob.unit).with(&ai.unit);
+        let authority = Beginning::by(world.wall, begins.transaction(), 0, &pool, crate::common::node_under()?)?.stating(crate::common::node_open()?).with(&alice.unit).with(&bob.unit).with(&ai.unit);
         ok(writer.apply(begins.beginning(authority)).await, "the authority node begun with the pool and the three agents")?;
         let mut seats: BTreeMap<&str, Uuid> = BTreeMap::new();
         for agent in [&alice, &bob] {
@@ -140,12 +167,12 @@ fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_it
             ok(writer.apply(agent.command(&world, "starts its own seats", Vec::new())?.starting(own.clone())).await, "an agent starts its own seats")?;
             let _first = seats.insert(agent.name, own.unit());
         }
-        let alice_seats = *seats.get("Alice").ok_or_else(|| String::from("no seats of Alice"))?;
-        let bob_seats = *seats.get("Bob").ok_or_else(|| String::from("no seats of Bob"))?;
+        let alice_seats = *seats.get("Alice").ok_or_else(|| Failure::missing("seats of Alice", &seats))?;
+        let bob_seats = *seats.get("Bob").ok_or_else(|| Failure::missing("seats of Bob", &seats))?;
 
         // 3. Alice and Bob claim R1 at once, each signing as itself.
         let gate = Arc::new(Barrier::new(2));
-        let mut handles: Vec<JoinHandle<Result<Claimed, String>>> = Vec::new();
+        let mut handles: Vec<JoinHandle<Result<Claimed, Failure>>> = Vec::new();
         for (agent, to) in [(alice.clone(), alice_seats), (bob.clone(), bob_seats)] {
             let (world, writer, gate) = (world.clone(), writer.clone(), Arc::clone(&gate));
             handles.push(tokio::spawn(async move {
@@ -156,23 +183,23 @@ fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_it
         }
         let mut won: Option<Claimed> = None;
         for handle in handles {
-            let claimed = handle.await.map_err(shown)??;
-            println!("3 {} claims R1: {}", claimed.name, said(&claimed.got));
+            let claimed = handle.await??;
+            support::say!("3 {} claims R1: {}", claimed.name, said(&claimed.got));
             if matches!(claimed.got, Ok(Outcome::Applied(_))) {
                 won = Some(claimed);
             }
         }
-        let won = won.ok_or_else(|| String::from("no claim applied"))?;
+        let won = won.ok_or_else(|| Failure::missing("claim applied", "the agents' claims of seat R1"))?;
         let winner = won.name;
 
         // 4. Each agent calls what it holds and what it does not.
-        let note = |value: &str| -> Result<FactAsk, String> { Ok(FactAsk::new(note_attribute, FactValue::text(text::parse(value).map_err(shown)?).map_err(shown)?, Stance::Assert)) };
+        let note = |value: &str| -> Result<FactAsk, Failure> { Ok(FactAsk::new(note_attribute, FactValue::text(text::parse(value)?)?, Stance::Assert)) };
         let ai_claims = writer.apply(ai.command(&world, "claims seat R1", vec![world.path(1, r1, alice_seats)?])?).await;
         let ai_notes = writer.apply(ai.command(&world, "notes the seat", Vec::new())?.changing(Changing::new(r1).stating(note("checked by the AI agent")?))).await;
         let ai_starts = writer.apply(ai.command(&world, "starts a seat", Vec::new())?.starting(world.valued_starting(World::sides(false, true))?)).await;
         let reader_notes = writer.apply(reader.command(&world, "notes the seat", Vec::new())?.changing(Changing::new(r1).stating(note("a reader's note")?))).await;
         let (taker, taken_from, taken_to) = if winner == "Alice" { (&bob, alice_seats, bob_seats) } else { (&alice, bob_seats, alice_seats) };
-        let takes = writer.apply(taker.command(&world, "moves the winner's seat to itself", vec![world.path(1, taken_from, taken_to)?])?).await;
+        let seizing = writer.apply(taker.command(&world, "moves the winner's seat to itself", vec![world.path(1, taken_from, taken_to)?])?).await;
         for (what, got, wanted) in [
             ("the AI agent claims R1 (Move, not held)", &ai_claims, "not granted"),
             ("the AI agent notes R1 (State, held; R1 is in the pool it has authority over)", &ai_notes, "applied"),
@@ -183,46 +210,29 @@ fn enforced_separate_agents_each_call_only_what_they_hold_and_every_act_names_it
                 "applied" => matches!(got, Ok(Outcome::Applied(_))),
                 _not_granted => is_not_granted(got),
             };
-            println!("4 {what}: {}", said(got));
+            support::say!("4 {what}: {}", said(got));
             if !met {
-                return Err(format!("{what}: {}, not {wanted}", said(got)));
+                return Err(Failure::unequal("what came of an agent's act", wanted, got).within(what));
             }
         }
         // The case the founder's finding turned on: the taker holds Move, and the winner's seat is the winner's own. It is refused,
         // with the code of the individual wall.
-        println!("4 {} moves the winner's seat to itself (Move, held; the seat is not its own): {}", taker.name, said(&takes));
-        denied(takes, Cause::of_record(RecordRefusal::UnitNotYours), "the taker moves the winner's own seat to itself")?;
+        support::say!("4 {} moves the winner's seat to itself (Move, held; the seat is not its own): {}", taker.name, said(&seizing));
+        denied(seizing, &Cause::of_record(RecordRefusal::UnitNotYours), "the taker moves the winner's own seat to itself")?;
 
-        // 5. A forgery: Bob's key, naming Alice as the agent.
-        let mut as_alice = world.clone();
-        as_alice.agent = alice.id();
-        let forged = Command::new(as_alice.received_with(bob.key_naming(&world, alice.id())?)?, String::from("claims as Alice"), vec![world.path(1, r1, bob_seats)?]).map_err(shown)?;
-        let got = writer.apply(forged).await;
-        println!("5 Bob signs a claim naming Alice: {}", said(&got));
-        if matches!(got, Ok(Outcome::Applied(_))) {
-            return Err(String::from("a command signed with Bob's key naming Alice applied"));
-        }
+        forged_refused(&world, &writer, &alice, &bob, world.path(1, r1, bob_seats)?).await?;
 
         // 6. Alice's Move is revoked; her next move is refused, and her earlier act stays.
         ok(writer.apply(world.command("revokes Alice's Move", Vec::new())?.leaving(&alice.unit, &moving)).await, "Alice's Move revoked")?;
         let after = writer.apply(alice.command(&world, "moves after the revoke", vec![world.path(1, r1, alice_seats)?])?).await;
-        println!("6 Alice moves after her Move is revoked: {}", said(&after));
+        support::say!("6 Alice moves after her Move is revoked: {}", said(&after));
         if !is_not_granted(&after) {
-            return Err(format!("Alice's move after the revoke: {}, not not granted", said(&after)));
+            return Err(Failure::unrefused(&NodeRefusal::NotGranted, &after).within("Alice's move after the revoke"));
         }
 
         // 7. Who did each applied act: the agent the act's trigger names.
         let names: BTreeMap<Uuid, &str> = [(world.agent, "the first agent"), (alice.id(), alice.name), (bob.id(), bob.name), (ai.id(), ai.name), (reader.id(), reader.name)].into_iter().collect();
-        let all = triggers(&lane.walls, &writer).await?;
-        for (what, got) in [("the claim that won", Some(&won.got)), ("the AI agent's note", Some(&ai_notes))] {
-            let Some(Ok(Outcome::Applied(done))) = got else {
-                continue;
-            };
-            let trigger = trigger_of(&lane.walls, &writer, done.transaction()).await?;
-            let agent = all.iter().find(|held| held.id() == trigger).map(|held| held.agent()).ok_or_else(|| String::from("an act with no trigger"))?;
-            println!("7 {what}: done by {}", names.get(&agent).copied().ok_or_else(|| format!("an unknown agent {agent}"))?);
-        }
-        Ok(())
+        agents_said(&lane, &writer, &names, [("the claim that won", Some(&won.got)), ("the AI agent's note", Some(&ai_notes))]).await
     })
 }
 
@@ -240,13 +250,13 @@ impl KeyPair {
         Self { key: id::issue(), secret: id::issue().as_bytes().iter().chain(id::issue().as_bytes().iter()).copied().collect() }
     }
 
-    fn naming(&self, world: &World, agent: Uuid) -> Result<OriginKey, String> {
-        OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.key, KeyNamed::Agent => agent }, &self.secret).map_err(shown)
+    fn naming(&self, world: &World, agent: Uuid) -> Result<OriginKey, Failure> {
+        Ok(OriginKey::new(|named| match named { KeyNamed::Origin => world.origin, KeyNamed::Id => self.key, KeyNamed::Agent => agent }, &self.secret)?)
     }
 }
 
 #[test]
-fn enforced_a_grant_survives_its_agents_key_rotating_and_an_agent_holding_none_stays_refused() -> Result<(), String> {
+fn enforced_a_grant_survives_its_agents_key_rotating_and_an_agent_holding_none_stays_refused() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (lane, writer) = one(&mut world).await?;
@@ -271,18 +281,17 @@ fn enforced_a_grant_survives_its_agents_key_rotating_and_an_agent_holding_none_s
             // The new key signs as the agent it names.
             let mut acting = world.clone();
             acting.agent = agent.id();
-            let command = Command::new(acting.received_with(next.naming(&world, agent.id())?)?, String::from("starts a unit with the new key"), Vec::new())
-                .map_err(shown)?
+            let command = Command::new(acting.received_with(next.naming(&world, agent.id())?)?, String::from("starts a unit with the new key"), Vec::new())?
                 .starting(world.valued_starting(World::sides(true, true))?);
             let got = writer.apply(command).await;
             let what = format!("{} starts a unit with the key made after the rotation", agent.name);
-            println!("{what}: {}", said(&got));
+            support::say!("{what}: {}", said(&got));
             // Alice's Start grant was made before the rotation, so the new key acts under it; the reader holds no grant, so
             // the new key changes nothing.
             let met = if granted { matches!(got, Ok(Outcome::Applied(_))) } else { is_not_granted(&got) };
             let wanted = if granted { "applied" } else { "not granted" };
             if !met {
-                return Err(format!("{what}: {}, not {wanted}", said(&got)));
+                return Err(Failure::unequal("what came of a start with the new key", wanted, &got).within(&what));
             }
         }
         Ok(())
@@ -290,7 +299,7 @@ fn enforced_a_grant_survives_its_agents_key_rotating_and_an_agent_holding_none_s
 }
 
 #[test]
-fn enforced_an_act_creates_a_grant_after_founding_and_only_within_its_own_grants() -> Result<(), String> {
+fn enforced_an_act_creates_a_grant_after_founding_and_only_within_its_own_grants() -> Result<(), Failure> {
     run(async {
         let mut world = World::mounting().with_nodes();
         let (_lane, writer) = one(&mut world).await?;
@@ -303,33 +312,33 @@ fn enforced_an_act_creates_a_grant_after_founding_and_only_within_its_own_grants
 
         // Alice holds no Start: her start is refused before any grant.
         let before = writer.apply(alice.command(&world, "starts a unit", Vec::new())?.starting(world.valued_starting(World::sides(true, true))?)).await;
-        println!("Alice starts before any grant: {}", said(&before));
+        support::say!("Alice starts before any grant: {}", said(&before));
         if !is_not_granted(&before) {
-            return Err(format!("Alice starts before any grant: {}, not not granted", said(&before)));
+            return Err(Failure::unrefused(&NodeRefusal::NotGranted, &before).within("Alice starts before any grant"));
         }
 
         // The first agent creates a Start grant held by Alice: an act after founding, allowed because it holds Grant and Start.
-        ok(writer.apply(world.command("creates a Start grant for Alice", Vec::new())?.creating_grant(&NewGrant::new(Operation::Start, &alice.unit)).map_err(shown)?).await, "the first agent creates a grant after founding")?;
+        ok(writer.apply(world.command("creates a Start grant for Alice", Vec::new())?.creating_grant(&NewGrant::new(Operation::Start, &alice.unit))?).await, "the first agent creates a grant after founding")?;
         ok(writer.apply(alice.command(&world, "starts a unit", Vec::new())?.starting(world.valued_starting(World::sides(true, true))?)).await, "Alice starts under the grant created after founding")?;
 
         // An agent with no Grant cannot create one.
-        let bob_creates = writer.apply(bob.command(&world, "creates a Move grant", Vec::new())?.creating_grant(&NewGrant::new(Operation::Move, &bob.unit)).map_err(shown)?).await;
-        println!("Bob, holding no Grant, creates a Move grant: {}", said(&bob_creates));
-        denied(bob_creates, Cause::of_node(NodeRefusal::NotGranted), "an agent with no Grant cannot create one")?;
+        let bob_creates = writer.apply(bob.command(&world, "creates a Move grant", Vec::new())?.creating_grant(&NewGrant::new(Operation::Move, &bob.unit))?).await;
+        support::say!("Bob, holding no Grant, creates a Move grant: {}", said(&bob_creates));
+        denied(bob_creates, &Cause::of_node(NodeRefusal::NotGranted), "an agent with no Grant cannot create one")?;
 
         // The first agent gives Bob the Grant grant; Bob now holds Grant but not Move, so a Move grant is wider than he holds.
-        ok(writer.apply(world.command("creates a Grant grant for Bob", Vec::new())?.creating_grant(&NewGrant::new(Operation::Grant, &bob.unit)).map_err(shown)?).await, "the first agent gives Bob Grant")?;
-        let too_wide = writer.apply(bob.command(&world, "creates a Move grant beyond what it holds", Vec::new())?.creating_grant(&NewGrant::new(Operation::Move, &bob.unit)).map_err(shown)?).await;
-        println!("Bob, holding Grant but not Move, creates a Move grant: {}", said(&too_wide));
-        denied(too_wide, Cause::of_node(NodeRefusal::GrantCreatedNotHeld), "a creator may not grant an operation it does not hold")?;
+        ok(writer.apply(world.command("creates a Grant grant for Bob", Vec::new())?.creating_grant(&NewGrant::new(Operation::Grant, &bob.unit))?).await, "the first agent gives Bob Grant")?;
+        let too_wide = writer.apply(bob.command(&world, "creates a Move grant beyond what it holds", Vec::new())?.creating_grant(&NewGrant::new(Operation::Move, &bob.unit))?).await;
+        support::say!("Bob, holding Grant but not Move, creates a Move grant: {}", said(&too_wide));
+        denied(too_wide, &Cause::of_node(NodeRefusal::GrantCreatedNotHeld), "a creator may not grant an operation it does not hold")?;
         Ok(())
     })
 }
 
 /// The grant node of `operation` the founding act began.
-pub(crate) async fn grant_node(lane: &Lane, writer: &Writer, operation: Operation) -> Result<NodeHeader<base::mark::Read>, String> {
+pub(crate) async fn grant_node(lane: &Lane, writer: &Writer, operation: Operation) -> Result<NodeHeader<base::mark::Read>, Failure> {
     let grants: Vec<GrantRow<base::mark::Read>> = rows(&lane.walls, writer, GrantColumn::Table).await?;
-    let granted = grants.into_iter().find(|row| row.operation() == operation).ok_or_else(|| format!("no grant node for {operation:?}"))?;
+    let granted = grants.into_iter().find(|row| row.operation() == operation).ok_or_else(|| Failure::missing("grant node of the operation", &operation))?;
     let nodes: Vec<NodeHeader<base::mark::Read>> = rows(&lane.walls, writer, NodeColumn::Table).await?;
-    nodes.into_iter().find(|node| node.id() == granted.node()).ok_or_else(|| String::from("the grant node has no node row"))
+    nodes.into_iter().find(|node| node.id() == granted.node()).ok_or_else(|| Failure::missing("node row of the grant node", &granted.node()))
 }

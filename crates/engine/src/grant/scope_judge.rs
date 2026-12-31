@@ -42,8 +42,8 @@ impl Clauses {
                     let unread = |refused| Cause::Kind(KindRule::Unit(UnitKindRefusal::Operator(refused)));
                     for (unit, stated, _started) in plan.stated() {
                         let facts: Vec<Fact> = stated.iter().map(|(attribute, value)| Fact::of(*attribute, value.clone())).collect();
-                        let context = Context::of(unit, &facts, Member::Absent, plan.time()).map_err(unread)?;
-                        match rule.check(&context).map_err(unread)? {
+                        let judged_by = Context::of(unit, &facts, &Member::Absent, plan.time()).map_err(unread)?;
+                        match rule.check(&judged_by).map_err(unread)? {
                             Judged::Holds => {}
                             // The rule was read and does not hold: the operator's refusal names the relation and is passed up under
                             // the clause, so the stored cause holds both, the relation's number on the clause's path.

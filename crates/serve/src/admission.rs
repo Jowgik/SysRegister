@@ -3,18 +3,17 @@
 use crate::claim_time::Made;
 use crate::clock::now_micros;
 use base::id::Uuid;
+use base::limits::CLAIM_TIME_WINDOW;
 use contract::refusal::Refusal;
+use std::time::Duration;
 use trigger::claim::Claim;
 
-/// How far a claim's time may stand from the front's, in microseconds (ADR 0005 section 5: at most 60 seconds old).
-const CLAIM_WINDOW: u64 = 60_000_000;
-
-/// The claim names this wall, and was made within 60 seconds of the front's time, by the time of its id (a version 7 id).
+/// The claim names this wall, and was made within `CLAIM_TIME_WINDOW` of the front's time, by the time of its id (a version 7 id).
 pub(crate) fn admitted(claim: &Claim, wall: Uuid) -> Result<(), Refusal> {
     if claim.wall() != wall {
         return Err(Refusal::Trigger(trigger::refusal::Refusal::ClaimOfAnotherWall));
     }
-    if claim.made()?.abs_diff(now_micros()?) > CLAIM_WINDOW {
+    if Duration::from_micros(claim.made()?.abs_diff(now_micros()?)) > CLAIM_TIME_WINDOW {
         return Err(Refusal::ClaimOutsideWindow);
     }
     Ok(())

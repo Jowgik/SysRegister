@@ -8,14 +8,14 @@ use crate::value::Value;
 use base::fact::FactType;
 
 impl Context<'_> {
-    pub(super) const fn point(span: SpanType) -> FactType {
+    pub(super) const fn point(span: &SpanType) -> FactType {
         match span {
             SpanType::Time => FactType::Time,
             SpanType::Amount => FactType::Amount,
         }
     }
 
-    pub(super) fn span_of(span: SpanType, from: &Value, to: &Value) -> Result<Value, Refusal> {
+    pub(super) fn span_of(span: &SpanType, from: &Value, to: &Value) -> Result<Value, Refusal> {
         let (from, to) = (*from.int()?, *to.int()?);
         match span {
             SpanType::Time => Ok(Value::TimeSpan(TimeSpan::new(from, to)?)),

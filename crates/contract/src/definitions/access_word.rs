@@ -15,7 +15,7 @@ pub enum AccessWord {
 
 impl AccessWord {
     /// The engine's access.
-    pub(super) const fn access(&self) -> Access {
+    pub(crate) const fn access(&self) -> Access {
         match self {
             Self::Open => Access::Open,
             Self::Closed => Access::Closed,

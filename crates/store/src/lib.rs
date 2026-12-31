@@ -4,6 +4,7 @@
 //! engine reads this crate to write each row and to read it back.
 
 pub mod action;
+pub mod authority;
 pub mod declaration;
 pub mod engine_tables;
 pub mod grant;
@@ -13,6 +14,7 @@ pub mod kept;
 pub mod node;
 pub mod policy;
 pub mod record;
+pub mod request_log;
 pub mod stored;
 pub mod table;
 pub mod table_source;

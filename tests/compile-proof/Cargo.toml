@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+# The one failure type of the tests (tests/support/src/failure.rs), which `alone` returns.
+support = { path = "../support" }
 
 [lints]
 workspace = true

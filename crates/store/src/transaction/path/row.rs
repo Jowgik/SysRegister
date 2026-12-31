@@ -44,7 +44,7 @@ impl<M> Stored for Row<'_, M> {
                 .to(transaction::Column::Table, (transaction::Column::Wall, transaction::Column::Id)),
         );
         let _line = table.check((Constraint::LineFromOne, from_first(Column::Line, record::line::FIRST)));
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<Column> {

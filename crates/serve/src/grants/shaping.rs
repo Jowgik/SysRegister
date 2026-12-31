@@ -3,18 +3,18 @@
 use super::answers::{ClauseAnswer, GrantAnswer};
 use crate::kinds::RuleAnswer;
 use base::mark::Read as Marked;
-use contract::whole::operation_word;
+use contract::whole::{clause_word, operation_word};
 use engine::grant::{Clause, Row};
 
 impl ClauseAnswer {
     /// The clause `clause`.
     fn of(clause: &Clause) -> Self {
-        let named = |word: &str| Self { clause: String::from(word), kind: None, fields: Vec::new(), rule: None, measure: None, at_most: None };
+        let named = Self { clause: String::from(clause_word(&clause.case())), kind: None, fields: Vec::new(), rule: None, measure: None, at_most: None };
         match clause {
-            Clause::Kind(name) => Self { kind: Some(name.clone()), ..named("kind") },
-            Clause::Fields(attributes) => Self { fields: attributes.iter().map(ToString::to_string).collect(), ..named("fields") },
-            Clause::Holds(rule) => Self { rule: Some(RuleAnswer::of(rule)), ..named("holds") },
-            Clause::Moves { measure, at_most } => Self { measure: Some(measure.to_string()), at_most: Some(*at_most), ..named("moves") },
+            Clause::Kind(name) => Self { kind: Some(name.clone()), ..named },
+            Clause::Fields(attributes) => Self { fields: attributes.iter().map(ToString::to_string).collect(), ..named },
+            Clause::Holds(rule) => Self { rule: Some(RuleAnswer::of(rule, None)), ..named },
+            Clause::Moves { measure, at_most } => Self { measure: Some(measure.to_string()), at_most: Some(*at_most), ..named },
         }
     }
 }

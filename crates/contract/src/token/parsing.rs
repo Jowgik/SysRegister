@@ -12,8 +12,15 @@ impl SignIn {
     /// # Errors
     /// `BodyNotJson`; the abstract unit's refusal of the id; `NotBase64`; `DeviceKeyMalformed` for a key that is not 32 bytes.
     pub fn parse(body: &[u8]) -> Result<Self, Refusal> {
-        let parsed: SignInBody = wire::json(body)?;
-        let public = <[u8; 32]>::try_from(wire::bytes(&parsed.public)?).map_err(|_not_thirty_two| Refusal::DeviceKeyMalformed)?;
-        Ok(Self { publishable: id::parse(&parsed.publishable)?, token: parsed.token, public })
+        Self::of(wire::json(body)?)
+    }
+
+    /// The sign-in of a body read, as `parse` reads one from its bytes.
+    ///
+    /// # Errors
+    /// As `parse`, but for `BodyNotJson`: the body is read.
+    pub fn of(body: SignInBody) -> Result<Self, Refusal> {
+        let public = <[u8; 32]>::try_from(wire::bytes(&body.public)?).map_err(|_not_thirty_two| Refusal::DeviceKeyMalformed)?;
+        Ok(Self { publishable: id::parse(&body.publishable)?, token: body.token, public })
     }
 }

@@ -9,7 +9,7 @@ impl Told {
     ///
     /// # Errors
     /// `Told` with the write's own failure: the host no longer reads what the sealer tells it.
-    pub(super) fn written(self) -> Result<(), Halted> {
+    pub(super) fn written(&self) -> Result<(), Halted> {
         let mut out = std::io::stdout().lock();
         writeln!(out, "{}", self.line()).map_err(Halted::Told)?;
         out.flush().map_err(Halted::Told)

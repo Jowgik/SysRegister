@@ -36,7 +36,7 @@ impl Part for ActFacts {
 
     /// The facts stated, each added through `ActFacts::with`, the one door of a stated list: a count of none is `Unstated`, as
     /// `put` wrote it, and no empty `Stated` is made.
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let mut facts = Self::Unstated;
         for _each in 0..take.count()? {
             facts = facts.with(ActFact::new(take.id()?, FactValue::take(take)?));

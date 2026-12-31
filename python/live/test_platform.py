@@ -24,11 +24,14 @@ def product() -> Product:
     return made_product("live-platform@example.test")
 
 
-def test_a_product_made_with_no_key_shows_both_secret_keys_once_and_each_names_the_project_wall(product: Product) -> None:
+def test_a_keys_route_key_carries_its_metadata_and_secret_once_and_each_names_the_project_wall(product: Product) -> None:
     assert product.keys.sandbox.environment == "sandbox" and product.keys.production.environment == "production"
     assert product.keys.sandbox.secret.wall == product.project
     assert product.keys.production.secret.wall == product.project
     assert product.keys.sandbox.key != product.keys.production.key
+    for key in (product.keys.sandbox, product.keys.production):
+        assert (key.name, key.reason, key.developer, key.tag, key.role) == (key.name, "live tests", product.developer, "service", "read-write")
+        assert key.key_name.startswith("sreg_key_")
 
 
 def test_the_organizations_products_list_the_product_made(product: Product) -> None:
@@ -39,7 +42,7 @@ def test_the_organizations_products_list_the_product_made(product: Product) -> N
 
 def test_the_sandbox_key_deploys_a_kind_starts_a_unit_and_a_change_the_engine_refuses_is_refused_with_its_code(product: Product) -> None:
     db = sysregister.sreg(front_url(), product.keys.sandbox.secret, definitions=SALE)
-    outcome = db.deploy(SALE, "sandbox")
+    outcome = db.deploy(SALE, "sandbox", "the first release")
     assert isinstance(outcome, Done)
     sale = db.kind("Sale").start({"status": "open"})
     with pytest.raises(SregRefusal) as refused:
@@ -50,7 +53,7 @@ def test_the_sandbox_key_deploys_a_kind_starts_a_unit_and_a_change_the_engine_re
 def test_the_production_key_is_refused_a_deploy_to_the_sandbox_before_any_call(product: Product) -> None:
     db = sysregister.sreg(front_url(), product.keys.production.secret, definitions=SALE)
     with pytest.raises(sysregister.KeyIsOfAnotherEnvironment):
-        db.deploy(SALE, "sandbox")
+        db.deploy(SALE, "sandbox", "the first release")
 
 
 def test_a_portal_proof_of_another_key_is_refused_JG411() -> None:

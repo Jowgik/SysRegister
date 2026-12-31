@@ -2,11 +2,12 @@
 
 use base::id;
 use base::refusal::Refusal as UnitRefusal;
+use support::failure::Failure;
 use trigger::claim::{Custom, Named, Received};
 use trigger::refusal::Refusal;
 
 #[test]
-fn a_custom_key_holding_nul_is_refused_before_the_store() -> Result<(), String> {
+fn a_custom_key_holding_nul_is_refused_before_the_store() -> Result<(), Failure> {
     let origin = id::issue();
     let named_id = id::issue();
     // "a\0b" shows characters, so the NUL reaches the text column's check (TextHoldsNul, JG214); "\0" alone shows nothing,
@@ -16,13 +17,11 @@ fn a_custom_key_holding_nul_is_refused_before_the_store() -> Result<(), String> 
         match Received::restored(origin, |_named: Named| named_id, [0_u8; 32], Custom::Key(key.to_owned()), id::issue(), &[0_u8; 64]) {
             Err(got) if got == refused => {
                 if got.code() != code {
-                    return Err(format!("custom key {key:?} refused {got:?}, whose code is {}, not {code}", got.code()));
+                    return Err(Failure::unequal("the refusal's code", code, got.code()).within(key));
                 }
             }
-            Err(got) => return Err(format!("custom key {key:?} refused {got:?} ({}), not {refused:?} ({code})", got.code())),
-            Ok(claim) => {
-                return Err(format!("custom key {key:?} admitted ({claim:?}): a text column refuses NUL at the insert"));
-            }
+            Err(got) => return Err(Failure::unrefused(&refused, &got).within(key)),
+            Ok(claim) => return Err(Failure::unrefused(&refused, &claim).within(key)),
         }
     }
     Ok(())

@@ -18,13 +18,8 @@ impl Choices {
 
     /// The stated values `put_allowed` wrote at the front of `take`, as the texts a statement takes (`StatedLimits::text_of`);
     /// `take` then holds what follows. The one reader of the list.
-    pub(super) fn take_allowed(take: &mut &[u8]) -> Result<Vec<String>, base::refusal::Refusal> {
-        let count = take.count()?;
-        let mut read = Vec::with_capacity(count);
-        for _ in 0..count {
-            read.push(take.text()?.to_owned());
-        }
-        Ok(read)
+    pub(super) fn take_allowed<'a, T: Take<'a>>(take: &mut T) -> Result<Vec<String>, base::refusal::Refusal> {
+        take.each(|take| take.text().map(str::to_owned))
     }
 
     /// The stated values as the store and the declaration's hash hold them (`put_allowed`).

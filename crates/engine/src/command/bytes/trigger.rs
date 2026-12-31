@@ -14,7 +14,7 @@ use trigger::claim::Received;
 // A third, a trigger signed over the exact bytes of a developer's body (3): its claim and proof, the body's bytes and the ids its parse
 // issued, and nothing of the command, which the body says again when it is parsed with those ids. Rows of the first two cases read as
 // they always did.
-base::numbered!(data Origination, number, OriginationCase, Fault::CaseUnknown, Origination::Signs(_) | Origination::Delivered(_) = 1 as Signed, Origination::Initiated(_) = 2 as Initiated, Origination::Written(_) = 3 as Written);
+base::numbered!(data Origination, number, OriginationCase, Fault::CaseUnknown | SentCaseUnknown, Origination::Signs(_) | Origination::Delivered(_) = 1 as Signed, Origination::Initiated(_) = 2 as Initiated, Origination::Written(_) = 3 as Written);
 
 /// The trigger a stored command held: one of a command that holds its content, or one signed over a body, which holds none.
 #[derive(Debug)]
@@ -28,8 +28,8 @@ pub enum Trigger {
 impl Trigger {
     /// The trigger a stored command held, one case each: signed by an origin (1), read back as the trigger delivered signed,
     /// started by the writer for a kind (2), or signed over a body (3), read back with the ids its parse issued.
-    pub(super) fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
-        match OriginationCase::from_number(take.number()?)? {
+    pub(super) fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
+        match OriginationCase::taken::<T>(take.number()?)? {
             OriginationCase::Signed => Ok(Self::Held(Origination::Delivered(Box::new(Received::take(take)?)))),
             OriginationCase::Initiated => Ok(Self::Held(Origination::Initiated(Box::new(Initiated::take(take)?)))),
             OriginationCase::Written => {

@@ -1,7 +1,9 @@
 //! Decides what an act's transaction comes to.
 
 use super::applying::Applying;
-use super::decided::{Carries, Decided};
+use super::decided::Decided;
+use super::granted_act::GrantedAct;
+use super::judged_act::JudgedAct;
 use crate::cause::Cause;
 use crate::command::refusal::ReadRefusal;
 use crate::command::{Command, Content, Declare, Stands};
@@ -10,13 +12,18 @@ use crate::grant::{Decision, GrantNodes, Request};
 use crate::halt::Halt;
 use crate::keys::WrapKey;
 use crate::kind_rules::act_plan::ActPlan;
+use crate::kind_rules::ending::EndRefusal;
+use crate::kind_rules::kinds::{JudgedUnder, WallKinds};
 use crate::plan::{Admitted, Bounded, Plan};
 use crate::refusal::Refusal;
+use crate::timed::Timed;
 use action::operation::{Called, Operation};
 use base::id::Uuid;
 use base::mark::{Lent, Read};
 use std::collections::BTreeMap;
 use trigger::Proven;
+use unit::shelf::Version;
+use unit::triggers::Trigger;
 
 impl Applying {
     /// What the act's transaction comes to: its plan, built and checked by the units' own functions, with the facts its
@@ -26,18 +33,21 @@ impl Applying {
     /// writer's turn (docs/design.md, section 6, step 4). A failure of the engine is the `Err` and the whole command is rolled
     /// back.
     pub(super) fn decide(&self, trigger: &Proven, command: &Command, content: &Content, time: i64, stated: Vec<CheckedFact>, wrap: &WrapKey) -> Result<Decided, Refusal> {
-        let (memory, timed, sealer) = (&self.memory, &self.timed, self.anchor.key());
+        let (memory, sealer) = (&self.memory, self.anchor.key());
+        let acting = super::acting::acting_meta(trigger, memory)?;
+        let role = acting.as_ref().map(trigger::key::KeyMeta::role);
         let held = &memory.held_by(trigger.agent());
         let founded = memory.founded();
         let called = content.called_under(memory.kinds());
         // The data step of a move is held to the grant of each primitive its changes use, beside the move's own: those grants are
-        // needed by the same gate and recorded with the act's other grants.
-        let needed = content.data_step();
+        // needed by the same gate and recorded with the act's other grants, as are those of a call whose expansion varies (ADR 0018).
+        let needed = content.needed(memory.kinds());
         let given = Self::given(memory, content, trigger.agent());
         let given = given.as_slice();
-        // A node's facts need the State grant when a primitive act states them. A call is decided by the grant its kind names alone:
-        // the nodes its expansion begins, and their facts, are the kind's (design.md 4.5: "An act needs the grant for the operation
-        // called. Grants at lower levels are not implied and not required").
+        // A node's facts need the State grant when a primitive act states them. A call of fixed steps is decided by the grant its kind
+        // names alone: the nodes its expansion begins, and their facts, are the kind's (design.md 4.5: "An act needs the grant for the
+        // operation called. Grants at lower levels are not implied and not required"). One whose steps vary has State in `needed` when a
+        // node it begins states a fact (`Part::needs`).
         let begun = match content.calling_kind() {
             crate::command::Realized::Kind(_call) => Vec::new(),
             crate::command::Realized::Generic => content.links().begun_facts(),
@@ -50,12 +60,17 @@ impl Applying {
         let reads = reads.as_slice();
         // The gate comes first for every act that is not a founding act: who may act is decided before anything the act states
         // is looked at. A founding act reads the grants it begins itself, so it is decided once its request is admitted.
-        let first = Decision::decide::<Read, Lent>(called.clone(), &needed, held, &BTreeMap::new(), founded.clone(), &Request::of(given, begun, &created, reads));
+        let first = Decision::decide::<Read, Lent>(called.clone(), &needed, held, &BTreeMap::new(), founded.clone(), role, &Request::of(given, begun, &created, reads));
         let refuse = |cause: Cause, decision: Decision| Ok(Decided::Refused(Self::refusal(trigger, content, time, cause)?, decision));
         if (founded == GrantNodes::Present || !matches!(called, Called::One(Operation::Found)))
             && let Decision::Withheld(withheld) = &first
         {
             return refuse(Cause::of_node(withheld.clone()), first);
+        }
+        // The wall's platform administration agent is held to its two rules before anything the act states is looked at
+        // (`Applying::administered`): one per wall, and its keys begun only on a wall whose every other key ended.
+        if let Err(refused) = self.administered(trigger, content) {
+            return refuse(Cause::Trigger(refused), first);
         }
         // The ceilings of one act (Decided 2026-11-15d, 1) are held before anything it states is checked: an act over one is
         // refused with its code and writes nothing but its refusal, and no plan of it is built (`Bounded` is what a plan takes).
@@ -70,6 +85,13 @@ impl Applying {
             Ok(Stands::Moved(_unit)) => return refuse(Cause::Read(ReadRefusal::Moved), first),
             Ok(Stands::AsRead) => {}
             Err(chain) => return refuse(Cause::of_record(chain), first),
+        }
+        // A kind whose recorded end has come at this act's own recorded time is retired (design.md 4.7): its units and their history stay
+        // readable, and an act that starts or changes one is refused whole, each named with its kind and the day it retired.
+        match memory.retired_in(command, content, time) {
+            Ok(retired) if retired.is_empty() => {}
+            Ok(_retired) => return refuse(Cause::Ended(EndRefusal::KindRetired), first),
+            Err(cause) => return refuse(cause, first),
         }
         // Every fact an erasure names is one a kind in force marks sensitive, or the act is refused whole and recorded, and no key is
         // destroyed (ADR 0012, Enforcement): the one check of `Erasure`, as a caller's erasure is held to.
@@ -101,90 +123,80 @@ impl Applying {
         // kind ruling as a blocker?").
         // A move to a trigger kind's version is taken by the wall's trigger kinds too, judged below with the kinds it declares.
         let moved_trigger = reading.as_ref().and_then(crate::kind_rules::carried::Carried::moved_trigger).cloned();
-        let carried = match Self::carried_kinds(memory, reading, content, time, sealer) {
+        let carried = match Self::carried_kinds(memory, trigger.agent(), reading, content, time, sealer) {
             Ok(carried) => carried,
             Err(cause) => return refuse(cause, first),
         };
-        let kinds = match &carried {
-            Carries::Kinds(after) => after,
-            Carries::Nothing => memory.kinds(),
-        };
+        let under = carried.judged_under(memory.kinds());
+        let kinds = under.kinds();
         match Plan::build(memory, kinds, trigger, bounded, time, wrap) {
             Ok(plan) => {
                 // Every act is judged by the kinds its units are realized under (founder, 2026-11-17: "kinds must be enforced by the
                 // writer. speed first."), from memory, before it is written; an act that breaks its unit's kind is refused with the
                 // kind's own code.
-                let trigger_kind = match timed.trigger_kind(command) {
-                    Ok(kind) => kind,
-                    Err(rule) => return refuse(Cause::Kind(rule), first),
-                };
-                // The rules read the facts the units state with each sensitive value opened (`Opening`), never the sealed bytes the rows hold.
-                let act = match ActPlan::of(content, &crate::opening::Opening::of(memory, wrap), kinds, time).map(|act| act.by(trigger.agent()).triggered(trigger.facts().iter().map(base::fact::Fact::attribute).collect(), trigger_kind).stating(content.action_attributes(), content.transaction_attributes(), content.transaction_kind_named().map(record::start::Under::clone))) {
-                    Ok(act) => act,
+                let judged = match self.act_planned(trigger, command, content, &under, time, wrap).and_then(|act| JudgedAct::of(plan, act, content, &carried, memory)) {
+                    Ok(judged) => judged,
                     Err(cause) => return refuse(cause, first),
                 };
-                // A move that carries a data step has its steps judged by the version the wall leaves or the one it moves to
-                // (`judge_moving`); any other act is judged by the kinds the wall holds once it applies.
-                let judged = match &carried {
-                    Carries::Kinds(after) if !content.changes().is_empty() => after.judge_moving(memory.kinds(), &act),
-                    Carries::Kinds(_) | Carries::Nothing => kinds.judge(&act),
+                let after = match self.timed_after(trigger.wall(), content, moved_trigger.as_ref(), kinds, time) {
+                    Ok(after) => after,
+                    Err(cause) => return refuse(cause, first),
                 };
-                if let Err(cause) = judged {
-                    return refuse(cause, first);
-                }
-                // A unit's mod of its kind, carried in its kind property (founder-rulings.md, 2026-11-19, "do A"), is judged against the
-                // version in force of the kind it names, by that kind's own class, before the start that holds it is written.
-                for starting in content.starts() {
-                    if let Err(rule) = kinds.carried_mod(starting.unit(), starting.kind(), memory) {
-                        return refuse(Cause::Kind(rule), first);
-                    }
-                }
-                // A wall takes a trigger kind only by its move act (founder, 2026-12-17: "I don't see any reason to keep old door"): an
-                // act through the retired door was refused where its declarations are planned (`Declared::declare`, JG1451). The wall's
-                // automation agent is known from its founding act, once.
-                let mut after = timed.founded(content);
-                // A wall's move to a trigger kind's version is judged as a declaration is, against the kinds the wall holds once the
-                // move applies: its due attribute a time, its automation agent and its call (`Timed::moved_under`).
-                if let Some(version) = &moved_trigger {
-                    if let Err(cause) = crate::timed::due_holds(version.body(), |attribute| memory.terms(trigger.wall(), &[attribute], &[])) {
-                        return refuse(cause, first);
-                    }
-                    after = match after.moved_under(version, time, kinds) {
-                        Ok(next) => next,
-                        Err(rule) => return refuse(Cause::Kind(rule), first),
-                    };
-                }
-                // A fact declared again while a scheduled kind is due by its attribute is held to that kind here, with the other kind
-                // rules, before anything is written. A measure holds to no trigger kind, and the retired door was refused at the plan.
-                let facts_declared = content.declarations().iter().filter_map(|declaration| match declaration {
-                    Declare::Fact(declared) => Some(declared),
-                    Declare::Measure(_) | Declare::Kind(_) => None,
-                });
-                for declared in facts_declared {
-                    if let Err(rule) = after.admits(declared) {
-                        return refuse(Cause::Kind(rule), first);
-                    }
-                }
-                let own = content.granted_to(trigger.wall(), trigger.agent());
-                let decision = Decision::decide(called, &needed, held, &own, founded, &Request::of(given, begun, &created, reads));
+                let own = content.granted_to(trigger);
+                let decision = Decision::decide(called, &needed, held, &own, founded, role, &Request::of(given, begun, &created, reads));
                 // The grants the act is decided under limit it to their scopes (docs/design.md 4.3, 4.5): an act beyond any clause is
                 // refused here, after the kinds have judged it, by the one owner of the scope check, `Clauses::judge`.
-                let scopes = match &decision {
-                    Decision::Held { grants } => match Decision::scopes(grants, held, &own) {
-                        Ok(scopes) => scopes,
-                        Err(withheld) => return refuse(Cause::of_node(withheld), decision),
-                    },
-                    Decision::Withheld(withheld) => return refuse(Cause::of_node(withheld.clone()), decision),
-                };
-                for scope in scopes {
-                    if let Err(beyond) = scope.judge(content, &act, &erased) {
-                        return refuse(beyond, decision);
-                    }
+                match GrantedAct::of(judged, content, action_facts, &decision, held, &own, &erased) {
+                    Ok(granted) => Ok(Decided::Applied(granted, stated, decision, carried, after, erasing)),
+                    Err(beyond) => refuse(beyond, decision),
                 }
-                Ok(Decided::Applied(Box::new(plan), action_facts, stated, decision, carried, after, erasing))
             }
             Err(Halt::Engine(failure)) => Err(failure),
             Err(Halt::Rule(cause)) => refuse(cause, first),
         }
+    }
+
+    /// The act as the judge reads it, under `under`, the kinds in force after it: not judged yet (`JudgedAct::of`).
+    ///
+    /// # Errors
+    /// The cause of the first rule the act breaks: its trigger's kind, a part of its plan, or an operation it calls below the one it
+    /// names.
+    fn act_planned(&self, trigger: &Proven, command: &Command, content: &Content, under: &JudgedUnder<'_>, time: i64, wrap: &WrapKey) -> Result<ActPlan, Cause> {
+        let trigger_kind = self.timed.trigger_kind(command).map_err(Cause::Kind)?;
+        // The rules read the facts the units state with each sensitive value opened (`Opening`), never the sealed bytes the rows hold.
+        let act = ActPlan::judged_under(content, &crate::opening::Opening::of(&self.memory, wrap), under, time)?
+            .by(trigger.agent())
+            .triggered(trigger.facts().iter().map(base::fact::Fact::attribute).collect(), trigger_kind)
+            .stating(content.action_attributes(), content.transaction_attributes(), content.transaction_kind_named().map(record::start::Under::clone));
+        // Each operation kind the call reaches below the one it names is judged by its own time guards too.
+        Ok(act.nesting(content.called_below(under.kinds()).map_err(Cause::Kind)?))
+    }
+
+    /// The trigger kinds the wall holds once the act applies.
+    ///
+    /// # Errors
+    /// The cause of a move to a trigger kind's version the wall cannot take, or of a fact declared again that breaks a scheduled kind
+    /// due by it.
+    fn timed_after(&self, wall: Uuid, content: &Content, moved_trigger: Option<&Version<Trigger>>, kinds: &WallKinds, time: i64) -> Result<Timed, Cause> {
+        // A wall takes a trigger kind only by its move act (founder, 2026-12-17: "I don't see any reason to keep old door"): an
+        // act through the retired door was refused where its declarations are planned (`Declared::declare`, JG1451). The wall's
+        // automation agent is known from its founding act, once.
+        let mut after = self.timed.founded(content);
+        // A wall's move to a trigger kind's version is judged as a declaration is, against the kinds the wall holds once the
+        // move applies: its due attribute a time, its automation agent and its call (`Timed::moved_under`).
+        if let Some(version) = moved_trigger {
+            crate::timed::due_holds(version.body(), |attribute| self.memory.terms(wall, &[attribute], &[]))?;
+            after = after.moved_under(version, time, kinds).map_err(Cause::Kind)?;
+        }
+        // A fact declared again while a scheduled kind is due by its attribute is held to that kind here, with the other kind
+        // rules, before anything is written. A measure holds to no trigger kind, and the retired door was refused at the plan.
+        let facts_declared = content.declarations().iter().filter_map(|declaration| match declaration {
+            Declare::Fact(declared) => Some(declared),
+            Declare::Measure(_) | Declare::Kind(_) => None,
+        });
+        for declared in facts_declared {
+            after.admits(declared).map_err(Cause::Kind)?;
+        }
+        Ok(after)
     }
 }

@@ -39,7 +39,7 @@ impl TriggerFile {
     fn origin_of(&self, standing: &Standing<'_>) -> Result<Origin, Failed> {
         let kind = |refusal: KindRefusal| self.failed(standing, Trouble::Kind(refusal), "origin");
         match &self.origin {
-            OriginFile::Signed => Ok(Origin::Signed),
+            OriginFile::Signed {} => Ok(Origin::Signed),
             OriginFile::Scheduled { follows, due, calls } => {
                 let due = match due {
                     DueFile::Period { first, period } => Due::period(*first, *period).map_err(kind)?,
@@ -58,16 +58,16 @@ impl TriggerFile {
     /// `OperationNotPinned` for a call whose operation `standing` holds no version of; a definitions fault for a fact name the project
     /// does not declare; the kind unit's refusal of the name of a followed kind, a due time, a call, a repeated fact; each on the line
     /// and the field it names.
-    pub fn make(&self, standing: Standing<'_>) -> Result<Made, Failed> {
-        let mut body = Trigger::new(self.origin_of(&standing)?);
+    pub fn make(&self, standing: &Standing<'_>) -> Result<Made, Failed> {
+        let mut body = Trigger::new(self.origin_of(standing)?);
         let mut facts = Vec::with_capacity(self.facts.len());
         for fact in &self.facts {
-            let attribute = self.attribute(&standing, &fact.name, "facts")?;
+            let attribute = self.attribute(standing,&fact.name, "facts")?;
             let mark = if fact.sensitive { Sensitivity::Sensitive } else { Sensitivity::NotSensitive };
-            body = body.with(attribute, mark).map_err(|refusal| self.failed(&standing, Trouble::Kind(refusal), "facts"))?;
+            body = body.with(attribute, mark).map_err(|refusal| self.failed(standing,Trouble::Kind(refusal), "facts"))?;
             facts.push(fact.name.clone());
         }
-        body.satisfiable().map_err(|refusal| self.failed(&standing, Trouble::Kind(refusal), "origin"))?;
+        body.satisfiable().map_err(|refusal| self.failed(standing,Trouble::Kind(refusal), "origin"))?;
         let mut bytes = Vec::new();
         body.put(&mut bytes);
         Ok(Made { body, bytes, facts })

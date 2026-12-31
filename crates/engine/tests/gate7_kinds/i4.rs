@@ -2,7 +2,7 @@
 //! changes (design.md section 6, step 5; founder-rulings.md#the-test: "kinds must be enforced by the writer").
 
 use unit::records::Stateful;
-use crate::common::{applied, denied, ok, refused, run, shown, trigger_of, triggers};
+use crate::common::{applied, denied, ok, refused, run, trigger_of, triggers};
 use crate::replay::{same_in_order, swapped_differs};
 use crate::scene::{CALL, GROUP, LISTING, Scene, account, guarded, listing, number, text};
 use action::operation::Operation as Primitive;
@@ -16,6 +16,7 @@ use seal::table::Table as SealTable;
 use seal::verify::Finding;
 use std::sync::Arc;
 use std::time::Instant;
+use support::failure::Failure;
 use tokio::sync::Barrier;
 use node::link::Beginning;
 use unit::records::{Entity, Sensitivity};
@@ -31,38 +32,37 @@ fn kind(refusal: KindRefusal) -> Cause {
 const LESS: KindRefusal = KindRefusal::Operator(OperatorRefusal::MustBeLess);
 
 /// A listing kind whose price may equal the asking: the rule is "less than or equal".
-fn loose(scene: &Scene) -> Result<Entity, String> {
+fn loose(scene: &Scene) -> Result<Entity, Failure> {
     let below_or_at = operators::rule::Rule::declared(
         operators::rule::Operand::Fact { holder: operators::rule::Holder::Unit, attribute: scene.names.price, fact_type: base::fact::FactType::Number },
         operators::rule::Operator::LessThanOrEqual,
         operators::rule::Operand::Fact { holder: operators::rule::Holder::Unit, attribute: scene.names.asking, fact_type: base::fact::FactType::Number },
-    )
-    .map_err(shown)?;
-    Entity::new(scene.names.state, "open", Sensitivity::NotSensitive, unit::access::Access::Open)
+    )?;
+    Ok(Entity::new(scene.names.state, "open", Sensitivity::NotSensitive, unit::access::Access::Open)
         .and_then(|entity| entity.then("open", "sold"))
         .and_then(|entity| entity.with(scene.names.price, Sensitivity::NotSensitive))
         .and_then(|entity| entity.with(scene.names.asking, Sensitivity::NotSensitive))
-        .and_then(|entity| entity.ruled(below_or_at))
-        .map_err(shown)
+        .and_then(|entity| entity.ruled(below_or_at))?)
 }
 
 /// The source text of a file of the engine crate.
-fn source(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).map_err(shown)
+fn source(path: &str) -> Result<String, Failure> {
+    let file = std::path::PathBuf::from(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")));
+    std::fs::read_to_string(&file).map_err(|why| Failure::file(&file, why))
 }
 
 /// The source text of a file of the engine crate that is split by duty: the index, then every file of the folder of its name
 /// and of the folders in it.
-fn split(path: &str) -> Result<String, String> {
+fn split(path: &str) -> Result<String, Failure> {
     let mut text = source(&format!("{path}.rs"))?;
     let mut folders = vec![std::path::PathBuf::from(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))];
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).map_err(shown)? {
-            let found = entry.map_err(shown)?.path();
+        for entry in std::fs::read_dir(&folder).map_err(|why| Failure::file(&folder, why))? {
+            let found = entry.map_err(|why| Failure::file(&folder, why))?.path();
             if found.is_dir() {
                 folders.push(found);
             } else {
-                text.push_str(&std::fs::read_to_string(found).map_err(shown)?);
+                text.push_str(&std::fs::read_to_string(&found).map_err(|why| Failure::file(&found, why))?);
             }
         }
     }
@@ -70,20 +70,20 @@ fn split(path: &str) -> Result<String, String> {
 }
 
 #[test]
-fn immutable_i4_a_refused_check_leaves_the_units_version_chain_and_a_forged_fact_that_breaks_the_rule_is_named_by_the_seal() -> Result<(), String> {
+fn immutable_i4_a_refused_check_leaves_the_units_version_chain_and_a_forged_fact_that_breaks_the_rule_is_named_by_the_seal() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
         let _five = scene.five().await?;
         let start = scene.listed(5, 10)?;
         let done = applied(scene.writer.apply(scene.starts(&start)?).await, "a listing starts")?;
         let before = crate::common::image(&scene.lane.walls, &scene.writer).await?;
-        denied(scene.writer.apply(scene.changing(start.unit(), vec![number(scene.names.price, 10)])?).await, kind(LESS), "a price raised to the asking")?;
+        denied(scene.writer.apply(scene.changing(start.unit(), vec![number(scene.names.price, 10)])?).await, &kind(LESS), "a price raised to the asking")?;
         let after = crate::common::image(&scene.lane.walls, &scene.writer).await?;
         if before.versions != after.versions || before.facts != after.facts || scene.findings(&scene.writer).await? != 0 {
-            return Err(String::from("a refused check changed a version or a fact of the unit"));
+            return Err(Failure::unequal("the version rows, the fact rows and the findings of the wall after a refused check", &(before.versions, before.facts, 0), &(after.versions, after.facts, scene.findings(&scene.writer).await?)));
         }
         let touched = scene.forge_act_fact(&scene.writer, scene.names.price).await?;
-        println!("[immutable_i4] a refused check left the unit's {} version rows and {} fact rows as they were; no action fact row holds the price attribute: {touched} touched", after.versions.len(), after.facts.len());
+        support::say!("[immutable_i4] a refused check left the unit's {} version rows and {} fact rows as they were; no action fact row holds the price attribute: {touched} touched", after.versions.len(), after.facts.len());
         let mut update = sea_query::Query::update();
         let statement = update
             .table(store::record::fact::FactColumn::Table)
@@ -93,13 +93,13 @@ fn immutable_i4_a_refused_check_leaves_the_units_version_chain_and_a_forged_fact
         let commit = scene.commit_of(&scene.writer, done.transaction()).await?;
         let found = scene.report(&scene.writer).await?;
         let want = [Finding::RowChanged { commit, table: SealTable::UnitVersions }];
-        println!("[immutable_i4] the price of the unit changed around the engine to 99, past its asking: {forged} row, findings {:?}", found.findings());
-        if forged == 1 && found.findings() == want { Ok(()) } else { Err(format!("rows {forged}, findings {:?}, want {want:?}", found.findings())) }
+        support::say!("[immutable_i4] the price of the unit changed around the engine to 99, past its asking: {forged} row, findings {:?}", found.findings());
+        if forged == 1 && found.findings() == want { Ok(()) } else { Err(Failure::unequal("the rows forged and the findings", &(1_i32, &want), &(forged, found.findings()))) }
     })
 }
 
 #[test]
-fn deterministic_i4_applied_and_refused_checks_replay_with_the_same_causes_and_a_swapped_order_differs() -> Result<(), String> {
+fn deterministic_i4_applied_and_refused_checks_replay_with_the_same_causes_and_a_swapped_order_differs() -> Result<(), Failure> {
     run(async {
         let scene = Scene::bare().await?;
         let version = scene.version_of(LISTING, listing(&scene.names)?)?;
@@ -116,9 +116,10 @@ fn deterministic_i4_applied_and_refused_checks_replay_with_the_same_causes_and_a
             scene.stepping(good.unit(), "sold")?,
         ];
         let (ran, applied) = same_in_order(&scene, &list).await?;
-        println!("[deterministic_i4] replayed {ran} acts, {applied} applied and {} refused by a kind's check, 0 differences in outcomes and rows", ran.saturating_sub(applied));
+        support::say!("[deterministic_i4] replayed {ran} acts, {applied} applied and {} refused by a kind's check, 0 differences in outcomes and rows", ran.checked_sub(applied).ok_or_else(|| Failure::overflow("the count of acts refused"))?);
         if applied != 5 || ran != 9 {
-            return Err(format!("{applied} of {ran} acts applied, want 5 of 9: the founding, the declaration, the move, the good start and the step apply, four starts and changes break their kind"));
+            // The founding, the declaration, the move, the good start and the step apply; four starts and changes break their kind.
+            return Err(Failure::unequal("the acts applied and the acts run", &(5, 9), &(applied, ran)));
         }
         let other = Scene::bare().await?;
         let version = other.version_of(LISTING, listing(&other.names)?)?;
@@ -129,18 +130,18 @@ fn deterministic_i4_applied_and_refused_checks_replay_with_the_same_causes_and_a
 }
 
 #[test]
-fn ssot_i4_a_unit_is_judged_by_the_one_version_its_wall_holds_whichever_version_its_pin_names() -> Result<(), String> {
+fn ssot_i4_a_unit_is_judged_by_the_one_version_its_wall_holds_whichever_version_its_pin_names() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
-        let (shelf, first) = Shelf::<Entity>::of(scene.pwriter.wall()).declared(LISTING, listing(&scene.names)?).map_err(shown)?;
-        let second = shelf.declared(LISTING, loose(&scene)?).map_err(shown)?.1;
+        let (shelf, first) = Shelf::<Entity>::of(scene.pwriter.wall()).declared(LISTING, listing(&scene.names)?)?;
+        let second = shelf.declared(LISTING, loose(&scene)?)?.1;
         scene.declare(&first).await?;
         scene.declare(&second).await?;
         scene.take(&first).await?;
         let old = scene.listed(5, 10)?;
         ok(scene.writer.apply(scene.starts(&old)?).await, "a listing under version 1")?;
-        let at = |version: &unit::shelf::Version<Entity>| -> Result<Starting, String> { Ok(crate::scene::started(version)?.stating(text(scene.names.state, "open")?).stating(number(scene.names.price, 10)).stating(number(scene.names.asking, 10))) };
-        denied(scene.writer.apply(scene.starts(&at(&first)?)?).await, kind(LESS), "price equal to asking under version 1, the version in force")?;
+        let at = |version: &unit::shelf::Version<Entity>| -> Result<Starting, Failure> { Ok(crate::scene::started(version)?.stating(text(scene.names.state, "open")?).stating(number(scene.names.price, 10)).stating(number(scene.names.asking, 10))) };
+        denied(scene.writer.apply(scene.starts(&at(&first)?)?).await, &kind(LESS), "price equal to asking under version 1, the version in force")?;
         scene.take(&second).await?;
         ok(scene.writer.apply(scene.starts(&at(&first)?)?).await, "price equal to asking, a pin to version 1, judged by version 2 which the wall holds")?;
         ok(scene.writer.apply(scene.changing(old.unit(), vec![number(scene.names.price, 10)])?).await, "the old unit, judged by version 2 (design.md 4.7: every unit is on the version its wall holds)")
@@ -148,7 +149,7 @@ fn ssot_i4_a_unit_is_judged_by_the_one_version_its_wall_holds_whichever_version_
 }
 
 #[test]
-fn connected_i4_every_unit_an_act_changes_is_judged_by_its_own_kind_and_one_failing_refuses_the_act() -> Result<(), String> {
+fn connected_i4_every_unit_an_act_changes_is_judged_by_its_own_kind_and_one_failing_refuses_the_act() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
         let _five = scene.five().await?;
@@ -156,108 +157,108 @@ fn connected_i4_every_unit_an_act_changes_is_judged_by_its_own_kind_and_one_fail
         for starting in [&listed, &named] {
             ok(scene.writer.apply(scene.starts(starting)?).await, "a unit starts")?;
         }
-        let both = |price: i64, stray_on: engine::command::Changing| -> Result<engine::command::Command, String> {
+        let both = |price: i64, stray_on: engine::command::Changing| -> Result<engine::command::Command, Failure> {
             Ok(scene.world.command("changes two units", Vec::new())?.changing(engine::command::Changing::new(listed.unit()).stating(number(scene.names.price, price))).changing(stray_on))
         };
         let account_stray = engine::command::Changing::new(named.unit()).stating(number(scene.names.stray, 1));
         let account_ok = engine::command::Changing::new(named.unit()).stating(text(scene.names.account, "a name")?);
-        denied(scene.writer.apply(both(6, account_stray)?).await, kind(KindRefusal::AttributeNotInKind), "the account breaks its kind")?;
-        denied(scene.writer.apply(both(10, engine::command::Changing::new(named.unit()).stating(text(scene.names.account, "a name")?))?).await, kind(LESS), "the listing breaks its kind")?;
+        denied(scene.writer.apply(both(6, account_stray)?).await, &kind(KindRefusal::AttributeNotInKind), "the account breaks its kind")?;
+        denied(scene.writer.apply(both(10, engine::command::Changing::new(named.unit()).stating(text(scene.names.account, "a name")?))?).await, &kind(LESS), "the listing breaks its kind")?;
         ok(scene.writer.apply(both(6, account_ok)?).await, "both units meet their kinds")
     })
 }
 
 #[test]
-fn correct_i4_each_check_a_kind_owns_has_its_good_case_beside_its_refusal() -> Result<(), String> {
+fn correct_i4_each_check_a_kind_owns_has_its_good_case_beside_its_refusal() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
         let _five = scene.five().await?;
         let _late = scene.hold("late", guarded(&scene.names, 86_400_000_000)?).await?;
-        let start = |state: &str, price: i64, asking: i64| -> Result<engine::command::Command, String> {
+        let start = |state: &str, price: i64, asking: i64| -> Result<engine::command::Command, Failure> {
             scene.starts(&crate::scene::started(&scene.listing_one()?)?.stating(text(scene.names.state, state)?).stating(number(scene.names.price, price)).stating(number(scene.names.asking, asking)))
         };
         ok(scene.writer.apply(start("open", 5, 10)?).await, "the first state, a price below the asking")?;
-        denied(scene.writer.apply(start("sold", 5, 10)?).await, kind(KindRefusal::StartStateWrong), "a start in a later state")?;
-        denied(scene.writer.apply(start("open", 10, 10)?).await, kind(LESS), "a price at the asking")?;
-        denied(scene.writer.apply(start("open", 11, 10)?).await, kind(LESS), "a price above the asking")?;
+        denied(scene.writer.apply(start("sold", 5, 10)?).await, &kind(KindRefusal::StartStateWrong), "a start in a later state")?;
+        denied(scene.writer.apply(start("open", 10, 10)?).await, &kind(LESS), "a price at the asking")?;
+        denied(scene.writer.apply(start("open", 11, 10)?).await, &kind(LESS), "a price above the asking")?;
         let stray = scene.starts(&scene.listed(5, 10)?.stating(number(scene.names.stray, 1)))?;
-        denied(scene.writer.apply(stray).await, kind(KindRefusal::AttributeNotInKind), "a fact the kind does not describe")?;
+        denied(scene.writer.apply(stray).await, &kind(KindRefusal::AttributeNotInKind), "a fact the kind does not describe")?;
         let first = scene.listed(5, 10)?;
         ok(scene.writer.apply(scene.starts(&first)?).await, "a listing")?;
         ok(scene.writer.apply(scene.stepping(first.unit(), "sold")?).await, "open to sold, a step the kind names")?;
-        denied(scene.writer.apply(scene.stepping(first.unit(), "open")?).await, Cause::Kind(Rule::StateStepNotAllowed), "sold to open, a step it does not name")?;
+        denied(scene.writer.apply(scene.stepping(first.unit(), "open")?).await, &Cause::Kind(Rule::StateStepNotAllowed), "sold to open, a step it does not name")?;
         let agent = scene.starts(&crate::scene::started(&scene.account_one()?)?.stating(text(scene.names.state, "active")?).stating(text(scene.names.account, "a name")?))?;
         ok(scene.writer.apply(agent).await, "an agent states a fact its kind describes")?;
-        denied(scene.writer.apply(scene.starts(&crate::scene::started(&scene.account_one()?)?.stating(text(scene.names.state, "active")?).stating(number(scene.names.stray, 1)))?).await, kind(KindRefusal::AttributeNotInKind), "an agent states a fact its kind does not describe")?;
+        denied(scene.writer.apply(scene.starts(&crate::scene::started(&scene.account_one()?)?.stating(text(scene.names.state, "active")?).stating(number(scene.names.stray, 1)))?).await, &kind(KindRefusal::AttributeNotInKind), "an agent states a fact its kind does not describe")?;
         // A call hands only its arguments: the writer makes the agent and its group from the operation's steps.
-        let call = |name: &str| -> Result<engine::command::Command, String> {
-            scene.world.command("calls the kind", Vec::new())?.calling(name, 1, Primitive::Start, &[("node", FactValue::text("open").map_err(shown)?)]).map_err(shown)
+        let call = |name: &str| -> Result<engine::command::Command, Failure> {
+            Ok(scene.world.command("calls the kind", Vec::new())?.calling(name, 1, Primitive::Start, &[("node", FactValue::text("open")?)])?)
         };
         ok(scene.writer.apply(call(CALL)?).await, "a call before its guard's time")?;
-        denied(scene.writer.apply(call("late")?).await, kind(LESS), "a call after its guard's time")?;
+        denied(scene.writer.apply(call("late")?).await, &kind(LESS), "a call after its guard's time")?;
         // A transaction kind states which effects its transactions may have, and the writer holds each act to it: the node begin
         // whose parts need a fact and a membership is refused JG1231 under a kind that allows facts alone, beside an act of an
         // allowed effect applied.
-        let _facts = scene.hold("facts only", Transaction::allowing(&[Effect::Fact], &[]).map_err(shown)?).await?;
-        let allowed = scene.starts(&scene.listed(5, 10)?)?.transaction_under("facts only", 1).map_err(shown)?;
+        let _facts = scene.hold("facts only", Transaction::allowing(&[Effect::Fact], &[])?).await?;
+        let allowed = scene.starts(&scene.listed(5, 10)?)?.transaction_under("facts only", 1)?;
         ok(scene.writer.apply(allowed).await, "a listing starts under a kind whose effects allow it")?;
         let member = crate::scene::started(&scene.account_one()?)?.stating(text(scene.names.state, "active")?);
-        let starts_member = scene.starts(&member)?.transaction_under("facts only", 1).map_err(shown)?;
+        let starts_member = scene.starts(&member)?.transaction_under("facts only", 1)?;
         ok(scene.writer.apply(starts_member).await, "an account starts under a kind whose effects allow it")?;
         let command = scene.world.command("begins a node", Vec::new())?;
-        let node = Beginning::by(scene.writer.wall(), command.transaction(), 0, &member, record::start::Under::of(GROUP, 1).map_err(shown)?)
-            .map_err(shown)?
-            .stating(node::fact::Ask::Fact { attribute: scene.names.node_state, value: FactValue::text("open").map_err(shown)? });
-        let begun = command.beginning(node).transaction_under("facts only", 1).map_err(shown)?;
-        denied(scene.writer.apply(begun).await, Cause::Kind(Rule::Unit(KindRefusal::EffectNotAllowed)), "a node begun under a transaction kind that allows facts alone")?;
+        let node = Beginning::by(scene.writer.wall(), command.transaction(), 0, &member, record::start::Under::of(GROUP, 1)?)?
+            .stating(node::fact::Ask::Fact { attribute: scene.names.node_state, value: FactValue::text("open")? });
+        let begun = command.beginning(node).transaction_under("facts only", 1)?;
+        denied(scene.writer.apply(begun).await, &Cause::Kind(Rule::Unit(KindRefusal::EffectNotAllowed)), "a node begun under a transaction kind that allows facts alone")?;
         if scene.findings(&scene.writer).await? != 0 {
-            return Err(String::from("a refused node begin changed the seal's view of the wall"));
+            return Err(Failure::standing("findings of the seal after a refused node begin", scene.report(&scene.writer).await?.findings()));
         }
         Ok(())
     })
 }
 
 #[test]
-fn enforced_i4_the_checks_of_every_kind_run_through_one_door_and_each_refusal_has_its_own_code() -> Result<(), String> {
+fn enforced_i4_the_checks_of_every_kind_run_through_one_door_and_each_refusal_has_its_own_code() -> Result<(), Failure> {
     let judge = [split("src/kind_rules/judge")?, split("src/kind_rules/act_plan")?].concat();
     let outside = [".judged(", ".admits(", ".guarded(", ".begins(", ".describes("];
     let direct: Vec<(&str, usize)> = outside.iter().map(|call| (*call, judge.matches(call).count())).filter(|(_call, count)| *count > 0).collect();
-    let codes: Vec<&str> = [kind(KindRefusal::StartStateWrong), kind(KindRefusal::AttributeNotInKind), kind(LESS), Cause::Kind(Rule::StateStepNotAllowed)].iter().map(|cause| cause.code()).collect();
-    println!("[enforced_i4] codes {codes:?}; calls into a kind's own checks from the judge and the plan, outside Held::checks: {direct:?}");
+    let codes: Vec<&str> = [kind(KindRefusal::StartStateWrong), kind(KindRefusal::AttributeNotInKind), kind(LESS), Cause::Kind(Rule::StateStepNotAllowed)].iter().map(Cause::code).collect();
+    support::say!("[enforced_i4] codes {codes:?}; calls into a kind's own checks from the judge and the plan, outside Held::checks: {direct:?}");
     let distinct: std::collections::BTreeSet<&str> = codes.iter().copied().collect();
     if distinct.len() != codes.len() {
-        return Err(String::from("two checks share a code"));
+        return Err(Failure::unequal("the codes of the checks, each its own", &distinct, &codes));
     }
-    if direct.is_empty() { Ok(()) } else { Err(format!("the judge reaches a kind's own checks by more than Held::checks: {direct:?} (the membership kind's count rules and node rules run in `nodes`, beside the door)")) }
+    // The membership kind's count rules and node rules run in `nodes`, beside the door.
+    if direct.is_empty() { Ok(()) } else { Err(Failure::standing("calls by which the judge reaches a kind's own checks outside Held::checks, each with its count", &direct)) }
 }
 
 #[test]
-fn atomic_i4_an_act_of_two_starts_whose_second_breaks_its_kind_writes_neither() -> Result<(), String> {
+fn atomic_i4_an_act_of_two_starts_whose_second_breaks_its_kind_writes_neither() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
         let _five = scene.five().await?;
         let before = (scene.held_starts().await?.len(), scene.fact_rows(&scene.writer).await?.len());
         let command = scene.world.command("starts two units", Vec::new())?.starting(scene.listed(5, 10)?).starting(scene.listed(10, 10)?);
-        denied(scene.writer.apply(command).await, kind(LESS), "the second price is at the asking")?;
+        denied(scene.writer.apply(command).await, &kind(LESS), "the second price is at the asking")?;
         let after = (scene.held_starts().await?.len(), scene.fact_rows(&scene.writer).await?.len());
-        println!("[atomic_i4] start rows and action fact rows before {before:?}, after {after:?}");
-        if before == after { Ok(()) } else { Err(String::from("a refused act left a row")) }
+        support::say!("[atomic_i4] start rows and action fact rows before {before:?}, after {after:?}");
+        if before == after { Ok(()) } else { Err(Failure::unequal("the start rows and action fact rows after a refused act", &before, &after)) }
     })
 }
 
 #[test]
-fn isolated_i4_each_wall_is_judged_by_the_version_of_the_kind_it_took() -> Result<(), String> {
+fn isolated_i4_each_wall_is_judged_by_the_version_of_the_kind_it_took() -> Result<(), Failure> {
     run(async {
         let (strict, lax) = (Scene::new().await?, Scene::new().await?);
         let _held = strict.hold(LISTING, listing(&strict.names)?).await?;
         let _other = lax.hold(LISTING, loose(&lax)?).await?;
-        denied(strict.writer.apply(strict.starts(&strict.listed(10, 10)?)?).await, kind(LESS), "the strict wall, a price at the asking")?;
+        denied(strict.writer.apply(strict.starts(&strict.listed(10, 10)?)?).await, &kind(LESS), "the strict wall, a price at the asking")?;
         ok(lax.writer.apply(lax.starts(&lax.listed(10, 10)?)?).await, "the lax wall, the same price")
     })
 }
 
 #[test]
-fn concurrent_i4_two_valid_and_two_breaking_starts_race_in_twenty_rounds_each_get_one_outcome() -> Result<(), String> {
+fn concurrent_i4_two_valid_and_two_breaking_starts_race_in_twenty_rounds_each_get_one_outcome() -> Result<(), Failure> {
     run(async {
         let scene = Arc::new(Scene::new().await?);
         let _five = scene.five().await?;
@@ -270,57 +271,57 @@ fn concurrent_i4_two_valid_and_two_breaking_starts_race_in_twenty_rounds_each_ge
                 callers.push(tokio::spawn(async move {
                     let command = scene.starts(&scene.listed(if caller < 2 { 5 } else { 10 }, 10)?)?;
                     let _wait = barrier.wait().await;
-                    Ok::<_, String>((caller, scene.writer.apply(command).await))
+                    Ok::<_, Failure>((caller, scene.writer.apply(command).await))
                 }));
             }
             for caller in callers {
-                let (who, outcome) = caller.await.map_err(shown)??;
+                let (who, outcome) = caller.await??;
                 match (who < 2, outcome) {
-                    (true, Ok(Outcome::Applied(_))) => good = good.saturating_add(1),
-                    (false, Ok(Outcome::Refused(done))) if done.cause() == kind(LESS) => bad = bad.saturating_add(1),
-                    (false, Ok(Outcome::Repeated(done))) if done.cause() == kind(LESS) => bad = bad.saturating_add(1),
-                    (_valid, other) => return Err(format!("round {round}: caller {who} got {other:?}")),
+                    (true, Ok(Outcome::Applied(_))) => good = good.checked_add(1).ok_or_else(|| Failure::overflow("a count of the check"))?,
+                    (false, Ok(Outcome::Refused(done))) if done.cause() == kind(LESS) => bad = bad.checked_add(1).ok_or_else(|| Failure::overflow("a count of the check"))?,
+                    (false, Ok(Outcome::Repeated(done))) if done.cause() == kind(LESS) => bad = bad.checked_add(1).ok_or_else(|| Failure::overflow("a count of the check"))?,
+                    (_valid, other) => return Err(Failure::unequal("the outcome of a caller: applied for the first two, refused for the others", &(if who < 2 { Ok("Applied") } else { Err(kind(LESS)) }), &other).within(&(round, who))),
                 }
             }
         }
         let units = scene.held_starts().await?.iter().filter(|row| row.under().name() == LISTING).count();
-        println!("[concurrent_i4] 20 rounds of 4 callers: {good} applied, {bad} refused with {}, {units} listing start rows", kind(LESS).code());
-        if good == 40 && bad == 40 && units == 40 { Ok(()) } else { Err(format!("{good} applied, {bad} refused, {units} rows")) }
+        support::say!("[concurrent_i4] 20 rounds of 4 callers: {good} applied, {bad} refused with {}, {units} listing start rows", kind(LESS).code());
+        if good == 40 && bad == 40 && units == 40 { Ok(()) } else { Err(Failure::unequal("the starts applied, the starts refused and the listing start rows", &(40_i32, 40_i32, 40_i32), &(good, bad, units))) }
     })
 }
 
 #[test]
-fn audited_i4_a_refusal_by_a_kinds_check_names_its_agent_its_code_and_its_reason() -> Result<(), String> {
+fn audited_i4_a_refusal_by_a_kinds_check_names_its_agent_its_code_and_its_reason() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
         let _five = scene.five().await?;
-        let done = refused(scene.writer.apply(scene.starts(&scene.listed(10, 10)?)?).await, kind(LESS), "a price at the asking")?;
+        let done = refused(scene.writer.apply(scene.starts(&scene.listed(10, 10)?)?).await, &kind(LESS), "a price at the asking")?;
         let applied_one = applied(scene.writer.apply(scene.starts(&scene.listed(5, 10)?)?).await, "a good start")?;
-        let headers: Vec<transaction::Header<engine::cause::Cause, base::mark::Read>> = crate::common::rows(&scene.lane.walls, &scene.writer, store::transaction::Column::Table).await?;
-        let header = headers.iter().find(|each| each.id() == done.transaction()).ok_or("the refusal has no transaction row")?;
+        let headers: Vec<transaction::Header<Cause, base::mark::Read>> = crate::common::rows(&scene.lane.walls, &scene.writer, store::transaction::Column::Table).await?;
+        let header = headers.iter().find(|each| each.id() == done.transaction()).ok_or_else(|| Failure::missing("transaction row of the refusal", &headers))?;
         let recorded = match header.outcome() {
             transaction::outcome::Outcome::Refused(cause) => Some(cause),
             transaction::outcome::Outcome::Applied => None,
         };
-        println!("[audited_i4] the refusal is a transaction row with its reason {:?} and cause {:?}", header.reason(), recorded.clone().map(|cause| cause.code()));
+        support::say!("[audited_i4] the refusal is a transaction row with its reason {:?} and cause {:?}", header.reason(), recorded.clone().map(|cause| cause.code()));
         for tx in [done.transaction(), applied_one.transaction()] {
             let trigger = trigger_of(&scene.lane.walls, &scene.writer, tx).await?;
             let held = triggers(&scene.lane.walls, &scene.writer).await?;
-            let named = held.iter().find(|each| each.id() == trigger).ok_or("the act names no trigger")?;
+            let named = held.iter().find(|each| each.id() == trigger).ok_or_else(|| Failure::missing("trigger of the act", &trigger))?;
             if named.agent() != scene.world.agent {
-                return Err(String::from("an act names another agent than the one that proved it"));
+                return Err(Failure::unequal("the agent the act names, the one that proved it", &scene.world.agent, &named.agent()).within(&tx));
             }
         }
-        if recorded == Some(kind(LESS)) { Ok(()) } else { Err(String::from("the recorded cause is not the kind's own")) }
+        if recorded == Some(kind(LESS)) { Ok(()) } else { Err(Failure::unrefused(&kind(LESS), &recorded).within("the recorded cause, the kind's own")) }
     })
 }
 
 #[test]
-fn load_i4_four_thousand_single_unit_acts_each_judged_by_a_kind_rule_by_eight_callers() -> Result<(), String> {
+fn load_i4_four_thousand_single_unit_acts_each_judged_by_a_kind_rule_by_eight_callers() -> Result<(), Failure> {
     run(async {
+        const ACTS: usize = 4_000;
         let scene = Arc::new(Scene::new().await?);
         let _five = scene.five().await?;
-        const ACTS: usize = 4_000;
         let began = Instant::now();
         let mut callers = Vec::new();
         for caller in 0..8_usize {
@@ -333,32 +334,33 @@ fn load_i4_four_thousand_single_unit_acts_each_judged_by_a_kind_rule_by_eight_ca
                     let at = Instant::now();
                     ok(scene.writer.apply(command).await, "a start")?;
                     times.push(at.elapsed().as_micros());
-                    each = each.saturating_add(8);
+                    each = each.checked_add(8).ok_or_else(|| Failure::overflow("a count of the check"))?;
                 }
-                Ok::<_, String>(times)
+                Ok::<_, Failure>(times)
             }));
         }
         let mut times = Vec::new();
         for caller in callers {
-            times.extend(caller.await.map_err(shown)??);
+            times.extend(caller.await??);
         }
         let ms = began.elapsed().as_millis();
         let p99 = crate::scene::p99(&mut times)?;
         let per_second = crate::scene::per_second(ACTS, ms)?;
-        println!("[load_i4] {ACTS} acts, each judged by the entity kind's rule, by 8 callers: {ms} ms, {per_second} acts a second, p99 {} ms (the cell's floor: 500 a second, p99 50 ms)", p99 / 1000);
+        support::say!("[load_i4] {ACTS} acts, each judged by the entity kind's rule, by 8 callers: {ms} ms, {per_second} acts a second, p99 {} ms (the cell's floor: 500 a second, p99 50 ms)", p99 / 1000);
         crate::scene::meets_floor("load_i4", per_second, p99)?;
-        println!("[load_i4] local figure only; the load bar's size (10 companies, 200,000 units, two rounds, the restart) is the box job");
+        support::say!("[load_i4] local figure only; the load bar's size (10 companies, 200,000 units, two rounds, the restart) is the box job");
         Ok(())
     })
 }
 
 #[test]
-fn private_i4_a_rule_a_kind_runs_over_a_fact_it_marks_sensitive_runs_over_ciphertext() -> Result<(), String> {
+fn private_i4_a_rule_a_kind_runs_over_a_fact_it_marks_sensitive_runs_over_ciphertext() -> Result<(), Failure> {
     run(async {
         let scene = Scene::new().await?;
         let stored = crate::scene::sensitive_as_stored(&scene).await?;
-        println!("[private_i4] the fact a kind's checks read and the kind marks Sensitive is stored as the plain text: {}", stored == b"secret name");
+        support::say!("[private_i4] the fact a kind's checks read and the kind marks Sensitive is stored as the plain text: {}", stored == b"secret name");
         let _unused = account(&scene.names)?;
-        if stored == b"secret name" { Err(String::from("the writer's kind checks read a fact the kind marks Sensitive from plain text: no ciphertext (design.md section 10)")) } else { Ok(()) }
+        // No ciphertext, against design.md section 10.
+        if stored == b"secret name" { Err(Failure::standing("facts a kind marks Sensitive that the writer's kind checks read from plain text", &["secret name"])) } else { Ok(()) }
     })
 }

@@ -1,6 +1,6 @@
 //! A TLS connection to an issuer's host.
 
-use contract::refusal::Refusal;
+use super::unfetched::Unfetched;
 use contract::webhook::Address;
 use contract::webhook::address::Host;
 use rustls::pki_types::pem::PemObject;
@@ -27,9 +27,10 @@ const ROOTS: &str = "/etc/ssl/certs/ca-certificates.crt";
 /// resolves inside our own network is never reached.
 ///
 /// # Errors
-/// `IssuerKeysUnread` for a name that does not resolve, an address that is not public, a host not reached, or a certificate that does not
-/// hold.
-pub(super) async fn dialed(address: &Address, port: Option<u16>) -> Result<TlsStream<TcpStream>, Refusal> {
+/// `Unresolved` for a name that does not resolve, `Host` for one no certificate can name, `Address` for an address that is not public,
+/// `Unreached` for a host not reached, `Handshake` for a certificate that does not hold; `RootsUnread`, `NoRoots` or `Config` when TLS
+/// itself could not be made.
+pub(super) async fn dialed(address: &Address, port: Option<u16>) -> Result<TlsStream<TcpStream>, Unfetched> {
     let port = match port {
         Some(named) => named,
         None => HTTPS_PORT,
@@ -37,30 +38,30 @@ pub(super) async fn dialed(address: &Address, port: Option<u16>) -> Result<TlsSt
     let (name, sockets) = match address.host() {
         Host::Ip(ip) => (ServerName::IpAddress((*ip).into()), vec![SocketAddr::new(*ip, port)]),
         Host::Name(host) => {
-            let resolved = tokio::net::lookup_host((host.as_str(), port)).await.map_err(|_unresolved| Refusal::IssuerKeysUnread)?;
-            (ServerName::try_from(host.clone()).map_err(|_unnamed| Refusal::IssuerKeysUnread)?, resolved.collect())
+            let resolved = tokio::net::lookup_host((host.as_str(), port)).await.map_err(|failed| Unfetched::Unresolved(failed.kind()))?;
+            (ServerName::try_from(host.clone()).map_err(|_unnamed| Unfetched::Host)?, resolved.collect())
         }
     };
     for socket in &sockets {
-        let _public = Address::public(socket.ip()).map_err(|_inside| Refusal::IssuerKeysUnread)?;
+        let _public = Address::public(socket.ip()).map_err(Unfetched::Address)?;
     }
     let config = ClientConfig::builder_with_provider(Arc::new(rustls_graviola::default_provider()))
         .with_safe_default_protocol_versions()
-        .map_err(|_unconfigured| Refusal::IssuerKeysUnread)?
+        .map_err(Unfetched::Config)?
         .with_root_certificates(roots()?)
         .with_no_client_auth();
-    let stream = TcpStream::connect(sockets.as_slice()).await.map_err(|_unreached| Refusal::IssuerKeysUnread)?;
-    TlsConnector::from(Arc::new(config)).connect(name, stream).await.map_err(|_unshaken| Refusal::IssuerKeysUnread)
+    let stream = TcpStream::connect(sockets.as_slice()).await.map_err(|failed| Unfetched::Unreached(failed.kind()))?;
+    TlsConnector::from(Arc::new(config)).connect(name, stream).await.map_err(|failed| Unfetched::Handshake(failed.kind()))
 }
 
 /// The operating system's roots. A certificate of the file that is no root is passed, as an operating system's own file may hold one; a
 /// file with none is refused.
-fn roots() -> Result<RootCertStore, Refusal> {
+fn roots() -> Result<RootCertStore, Unfetched> {
     let mut certificates = Vec::new();
-    for certificate in CertificateDer::pem_file_iter(ROOTS).map_err(|_no_file| Refusal::IssuerKeysUnread)? {
-        certificates.push(certificate.map_err(|_unread| Refusal::IssuerKeysUnread)?);
+    for certificate in CertificateDer::pem_file_iter(ROOTS).map_err(Unfetched::RootsUnread)? {
+        certificates.push(certificate.map_err(Unfetched::RootsUnread)?);
     }
     let mut store = RootCertStore::empty();
     let (added, _passed) = store.add_parsable_certificates(certificates);
-    if added == 0 { Err(Refusal::IssuerKeysUnread) } else { Ok(store) }
+    if added == 0 { Err(Unfetched::NoRoots) } else { Ok(store) }
 }

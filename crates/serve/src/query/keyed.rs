@@ -46,7 +46,7 @@ impl Scalar {
 
 /// Why the store cannot make a page of a query, as the query's own refusal: an order by bytes or a decimal names no value order, and a
 /// cursor that does not stand where the query's order does was not made by this query.
-pub(crate) const fn unkeyed(why: Unkeyed) -> Refusal {
+pub(crate) const fn unkeyed(why: &Unkeyed) -> Refusal {
     match why {
         Unkeyed::SizeNone => Refusal::QueryLimitOutside,
         Unkeyed::OrderNotKeyed => Refusal::QueryValueWrong,

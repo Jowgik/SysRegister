@@ -37,7 +37,7 @@ impl Origination {
     /// The trigger of the command whose hash is `command`: the signer's signature over it, naming the action of the one operation the
     /// command calls, or the delivered trigger as it came. A command that calls no single operation has no action for a claim to
     /// name, so the signer refuses it, as a writer-started trigger is refused (`Initiated::proven`); no action is made up for it.
-    fn received(&self, command: [u8; 32], called: Called<Cause>) -> Result<Received, TriggerRefusal> {
+    fn received(&self, command: [u8; 32], called: &Called<Cause>) -> Result<Received, TriggerRefusal> {
         match self {
             Self::Signs(signer) => signer.sign(command, called.claimed_action()?),
             Self::Delivered(received) => Ok(Received::clone(received)),
@@ -56,7 +56,7 @@ impl Presented {
     /// The refusal of the abstract unit when the hash cannot be made; the trigger unit's when it cannot be signed;
     /// `ActionNotOperation` for a claim of no single operation; `NotSigned` for a trigger the writer starts.
     pub fn signed(&self) -> Result<Received, TriggerRefusal> {
-        self.origination.received(self.hash.clone()?, self.claimed.clone())
+        self.origination.received(self.hash.clone()?, &self.claimed)
     }
 }
 

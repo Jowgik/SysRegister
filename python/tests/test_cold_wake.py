@@ -10,16 +10,16 @@ from sysregister.wire import CONTRACT, PLACE
 from sysregister.errors import SregTransportError
 
 
-def test_wake_delay_seconds_reads_the_gate_answers():
+def test_wake_delay_seconds_reads_the_gate_answers() -> None:
     assert wake_delay_seconds(503, "", "1") == 1.0
     assert wake_delay_seconds(503, "", "9") == 5.0
     assert wake_delay_seconds(503, "", None) is None
-    assert wake_delay_seconds(403, '{"refused":"unproven"}', None) == 1.0
+    assert wake_delay_seconds(403, '{"refused":"unproven"}', None) is None
     assert wake_delay_seconds(403, '{"code":"JG079"}', None) is None
     assert wake_delay_seconds(200, "", None) is None
 
 
-def test_a_waking_product_answered_503_with_retry_after_is_retried_once():
+def test_a_waking_product_answered_503_with_retry_after_is_retried_once() -> None:
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -34,7 +34,7 @@ def test_a_waking_product_answered_503_with_retry_after_is_retried_once():
     assert calls["n"] == 2
 
 
-def test_an_unproven_place_is_woken_through_the_contract_read_and_retried_to_the_cap():
+def test_an_unproven_place_is_refused_without_a_warm_call_or_a_retry() -> None:
     seen: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -42,15 +42,17 @@ def test_an_unproven_place_is_woken_through_the_contract_read_and_retried_to_the
         return httpx.Response(403, json={"refused": "unproven"})
 
     front = Front("http://front.test", httpx.Client(transport=httpx.MockTransport(handler)), cold_start_ms=60)
-    with pytest.raises(SregTransportError):
-        front._send(PLACE, "/v1/keys/k/place", {}, None)
+    sent = front._send(PLACE, "/v1/keys/k/place", {}, None)
+    assert sent.status == 403
+    assert sent.status != 200
+    assert seen == ["/v1/keys/k/place"]
+    assert len(seen) == 1
     assert seen[0] == "/v1/keys/k/place"
-    assert seen[1] == "/v1/contract"
-    assert seen[2] == "/v1/keys/k/place"
-    assert seen.count("/v1/contract") == 1
+    assert "/v1/contract" not in seen
+    assert len(seen) < 2
 
 
-def test_a_refusal_with_a_code_is_never_retried():
+def test_a_refusal_with_a_code_is_never_retried() -> None:
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:

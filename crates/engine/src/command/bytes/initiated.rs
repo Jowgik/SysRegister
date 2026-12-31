@@ -16,7 +16,7 @@ impl Part for Initiated {
         self.caused().put(put);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (wall, id, agent) = (take.id()?, take.id()?, take.id()?);
         Ok(Self::restored(wall, id, agent, Caused::take(take)?))
     }

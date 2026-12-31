@@ -1,6 +1,6 @@
 //! Gate 7, Membership (docs/design-gates.md, "Membership"; design.md section 3): the five items, each against the fifteen bars of
 //! design/core-rules.md. Every check is named by its bar and its item, and asserts the refusal that came back by its code. No assert
-//! macro (clippy.toml): each returns `Result<(), String>`.
+//! macro (clippy.toml): each returns `Result<(), Failure>`.
 
 mod checks;
 mod common;

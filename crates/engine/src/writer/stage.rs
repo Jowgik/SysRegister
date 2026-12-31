@@ -14,13 +14,22 @@ use crate::sealing::Commit;
 use crate::sheet::Sheet;
 use base::time::Last;
 
+/// One batch decided and not yet sent (`Applying::staged`).
+#[derive(Debug)]
+pub struct Staged {
+    /// Each command's outcome, in the batch's order.
+    pub(super) done: Vec<Outcome>,
+    /// The rows of the whole batch.
+    pub(super) sheet: Sheet,
+}
+
 impl Applying {
     /// The commands of `batch` decided, in one sheet, the time read on the connection `writer` holds: each command's outcome, in
     /// order, and the sheet.
     ///
     /// # Errors
     /// The command that failed in the engine and its failure.
-    pub(super) async fn staged(&mut self, batch: &[Pending]) -> Result<(Vec<Outcome>, Sheet), Failed> {
+    pub(super) async fn staged(&mut self, batch: &[Pending]) -> Result<Staged, Failed> {
         let reading = match &self.ticker {
             Ticker::System(time) => {
                 // The reading the batch's commands asked for before they were sent, or one asked here when none did: it is read ahead of
@@ -37,7 +46,7 @@ impl Applying {
                     },
                 }
             }
-            Ticker::Replay(times) => times.front().copied().ok_or(Refusal::ReplayExhausted),
+            Ticker::Replay(acts) => acts.front().map(|act| act.time).ok_or(Refusal::ReplayExhausted),
         }
         .map_err(Failed::Batch)?;
         let mut sheet = Sheet::begin(self.wall, &self.keys, reading).await.map_err(Failed::Batch)?;
@@ -50,7 +59,7 @@ impl Applying {
         // committed without its key could never open. A failure here drops the batch unsent.
         self.keys.persist(sheet.wrap()).await.map_err(Failed::Batch)?;
         self.close(&mut sheet, &sealing).map_err(Failed::Batch)?;
-        Ok((done, sheet))
+        Ok(Staged { done, sheet })
     }
 
     /// One command inside the batch's database transaction: decided from memory, written, kept in memory; its commit joins

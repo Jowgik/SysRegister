@@ -2,7 +2,7 @@
 //! sealed move act, which holds the whole version).
 
 use crate::lane::Founded;
-use crate::outcome::{applied, shown};
+use crate::outcome::applied;
 use crate::world::World;
 use base::id::Uuid;
 use engine::command::Command;
@@ -11,23 +11,30 @@ use engine::kind_rules::carried::Carried;
 use engine::kind_rules::declaring::Declaring;
 use engine::walls::Walls;
 use engine::writer::Writer;
+use support::failure::Failure;
 use support::project::sealer_of;
 use unit::shelf::{Body, Shelf, Version};
 
 /// The command whose action carries the kind version `carried` holds, and nothing else.
-pub fn carry<W: Carrier + ?Sized>(world: &W, carried: &Carried) -> Result<Command, String> {
+///
+/// # Errors
+/// The refusal of the command, or of the version's facts.
+pub fn carry<W: Carrier + ?Sized>(world: &W, carried: &Carried) -> Result<Command, Failure> {
     let mut command = world.signed("carries a kind version")?;
-    for fact in carried.facts().map_err(shown)? {
+    for fact in carried.facts()? {
         command = command.action_stating(fact);
     }
     Ok(command)
 }
 
 /// The act by which the project `project` declares `version`, applied and sealed.
-pub async fn declares<P: Projected, B: Body>(walls: &Walls, project: &P, version: &Version<B>) -> Result<Declaring, String> {
+///
+/// # Errors
+/// The refusal of the command or of the version, the act is not applied, or its block cannot be read back sealed.
+pub async fn declares<P: Projected, B: Body>(walls: &Walls, project: &P, version: &Version<B>) -> Result<Declaring, Failure> {
     let world = project.world();
     let mut command = world.signed("the project declares a kind")?;
-    for fact in Carried::declared(world.wall(), version, &world.standing()?).map_err(shown)?.facts().map_err(shown)? {
+    for fact in Carried::declared(world.wall(), version, &world.standing()?)?.facts()? {
         command = command.action_stating(fact);
     }
     let declared = applied(project.writer().apply(command).await, "the project declares a kind")?.transaction();
@@ -90,8 +97,11 @@ pub trait Project {
     fn project(&self) -> Uuid;
 
     /// Version 1 of the kind `name`, as the project declares it.
-    fn version_of<B: Body + Clone>(&self, name: &str, body: B) -> Result<Version<B>, String> {
-        Ok(Shelf::<B>::of(self.project()).declared(name, body).map_err(shown)?.1)
+    ///
+    /// # Errors
+    /// The kind's refusal.
+    fn version_of<B: Body + Clone>(&self, name: &str, body: B) -> Result<Version<B>, Failure> {
+        Ok(Shelf::<B>::of(self.project()).declared(name, body)?.1)
     }
 }
 
@@ -111,26 +121,26 @@ pub trait Carrier: Project {
     ///
     /// # Errors
     /// The command's refusal.
-    fn signed(&self, reason: &str) -> Result<Command, String>;
+    fn signed(&self, reason: &str) -> Result<Command, Failure>;
 
     /// The declarations that stand for the attributes the world's kinds name.
     ///
     /// # Errors
     /// A declaration's refusal.
-    fn standing(&self) -> Result<Vec<FactDeclaration>, String>;
+    fn standing(&self) -> Result<Vec<FactDeclaration>, Failure>;
 
     /// The command whose action carries `version` of the project's kind into the wall, with `declaring`, the project's act that
     /// declared it, sealed.
     ///
     /// # Errors
     /// The carried version's or the command's refusal.
-    fn carries<B: Body>(&self, version: &Version<B>, declaring: Declaring) -> Result<Command, String> {
-        carry(self, &Carried::moved(self.project(), version, declaring, &self.standing()?).map_err(shown)?)
+    fn carries<B: Body>(&self, version: &Version<B>, declaring: Declaring) -> Result<Command, Failure> {
+        carry(self, &Carried::moved(self.project(), version, declaring, &self.standing()?)?)
     }
 
     /// The command that carries `version` into the wall: the project declares the version first, and the command carries that act
     /// sealed (`support::declared_by`).
-    fn carrying<P: Projected, B: Body>(&self, walls: &Walls, project: &P, version: &Version<B>) -> impl std::future::Future<Output = Result<Command, String>> {
+    fn carrying<P: Projected, B: Body>(&self, walls: &Walls, project: &P, version: &Version<B>) -> impl Future<Output = Result<Command, Failure>> {
         async move {
             let sealed = declares(walls, project, version).await?;
             self.carries(version, sealed)
@@ -143,11 +153,11 @@ impl Carrier for World {
         self.wall
     }
 
-    fn signed(&self, reason: &str) -> Result<Command, String> {
+    fn signed(&self, reason: &str) -> Result<Command, Failure> {
         self.command(reason, Vec::new())
     }
 
-    fn standing(&self) -> Result<Vec<FactDeclaration>, String> {
+    fn standing(&self) -> Result<Vec<FactDeclaration>, Failure> {
         self.standing_declarations()
     }
 }

@@ -22,7 +22,7 @@ impl Reach {
             .chain(self.nodes.iter().map(|node| (Reached::Node, *node)))
     }
 
-    pub(super) fn keys(&self, reached: Reached) -> Vec<Uuid> {
+    pub(super) fn keys(&self, reached: &Reached) -> Vec<Uuid> {
         match reached {
             Reached::Transaction => vec![self.transaction],
             Reached::Trigger => vec![self.trigger],

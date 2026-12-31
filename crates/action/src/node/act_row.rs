@@ -2,6 +2,7 @@
 
 use super::used::Used;
 use crate::operation::{Called, Level};
+use ::node::Node;
 use base::id::Uuid;
 use base::mark::{Lent, Read};
 use std::marker::PhantomData;
@@ -20,10 +21,12 @@ pub struct Row<C, M = Lent> {
 }
 
 impl<C> Row<C> {
-    /// The act node `node` of `transaction` in `wall`, calling `called` and entering by `level`. Made by the act only.
+    /// The act node `node` begun by the transaction `tx`, calling `called` and entering by `level`: its wall and its id the node's
+    /// own. Made by the act only.
     #[must_use]
-    pub(crate) const fn of(wall: Uuid, node: Uuid, transaction: Uuid, called: Called<C>, level: Level, used: Used) -> Self {
-        Self { wall, node, transaction, called, level, used, mark: PhantomData }
+    pub(crate) const fn of<F>(node: &Node<F>, tx: Uuid, called: Called<C>, level: Level, used: Used) -> Self {
+        let header = node.header();
+        Self { wall: header.wall(), node: header.id(), transaction: tx, called, level, used, mark: PhantomData }
     }
 }
 

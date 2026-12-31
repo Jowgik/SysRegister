@@ -19,7 +19,7 @@ impl Due {
         }
     }
 
-    pub(super) fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    pub(super) fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         match DueCase::from_number(input.number()?)? {
             DueCase::Period => {
                 let first = input.number()?;

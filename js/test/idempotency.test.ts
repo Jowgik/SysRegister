@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionOf, ActHost, Acts, Applied, emptyContent, Front, Id, issueId, KeyFile, Operation, proofBody, signCommand, Signer, Defined } from "../src/index.js";
+import { actionOf, ActHost, Acts, Applied, emptyContent, Front, issueId, KeyFile, Operation, proofBody, signCommand, Signer, Defined } from "../src/index.js";
 
 function sentBody(bodies: readonly string[], at: number): { readonly proof: { readonly custom?: string } } {
   const raw = bodies[at];
@@ -35,7 +35,7 @@ test("a body act sent with an idempotency key signs it into the claim's custom k
   const bodies: string[] = [];
   globalThis.fetch = (async (_url: string, init?: RequestInit) => {
     bodies.push(String(init?.body));
-    return new Response(JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1 }), { status: 200 });
+    return new Response(JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1, units: [], started: [] }), { status: 200 });
   }) as typeof fetch;
   try {
     const front = new Front("http://example.invalid");
@@ -69,13 +69,10 @@ test("a many-part act builder passes its idempotency key to the host's write", a
     },
     write(_written, why): Promise<Applied> {
       seen.push(why.idempotencyKey);
-      return Promise.resolve({ transaction: issueId(), time: 1n });
-    },
-    startedIn(): Promise<readonly Id[]> {
-      return Promise.resolve([]);
+      return Promise.resolve({ transaction: issueId(), time: 1n, units: [], started: [], first: true });
     },
     sendMoves(): Promise<Applied> {
-      return Promise.resolve({ transaction: issueId(), time: 1n });
+      return Promise.resolve({ transaction: issueId(), time: 1n, units: [], started: [], first: true });
     },
   };
   const acts = new Acts(host);

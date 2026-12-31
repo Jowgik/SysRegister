@@ -1,8 +1,7 @@
 //! The acts that have a row failing its tag, over every table the schema makes.
 
-use super::found::Found;
+use super::found::{Found, Touched};
 use super::tags::Tags;
-use super::why::Why;
 use crate::declaration::end::Declared;
 use crate::declaration::fact::FactDeclarationRow;
 use crate::declaration::fact::FactEndRow;
@@ -11,6 +10,7 @@ use crate::declaration::measure::MeasureRow;
 use crate::recorded::row::CommandColumn;
 use crate::recorded::row::CommandRow;
 use crate::refusal::Refusal;
+use crate::refusal_units::{RefusalSealColumn, RefusalSealRow, RefusalUnitColumn, RefusalUnitRow};
 use crate::repeat::RepeatColumn;
 use crate::repeat::RepeatRow;
 use crate::schema::Step;
@@ -68,7 +68,7 @@ impl Rows {
         // The units a path of the wall's root stands for: the leaves (level 0) stored under each transaction, the units its batch
         // changed. Every transaction of the wall is a key, with no unit when no leaf of its batch reads.
         let mut path_units: HashMap<Uuid, BTreeSet<Uuid>> = self.headers.iter().map(|header| (header.id(), BTreeSet::new())).collect();
-        for (tx, nodes) in self.wall_paths.iter() {
+        for (tx, nodes) in &self.wall_paths {
             let units: BTreeSet<Uuid> = nodes.iter().map(crate::wall_path::PathRow::<Read>::node).filter(|(level, _place, _hash)| *level == 0).map(|(_level, place, _hash)| Uuid::from_u128(place)).collect();
             let _first = path_units.insert(*tx, units);
         }
@@ -78,10 +78,10 @@ impl Rows {
                 Step::Units => acts.scan::<Start<Read>>(work, StartColumn::Wall, |row| Some(row.tx())).await?,
                 Step::Versions => acts.scan::<VersionRow<Read>>(work, VersionColumn::Wall, |row| Some(row.tx())).await?,
                 Step::Facts => acts.scan::<FactRow<Read>>(work, FactColumn::Wall, |row| Some(row.tx())).await?,
-                Step::Holdings => acts.scan_touching::<HoldingRow<Read>>(work, HoldingColumn::Wall, |row| (row.tx(), BTreeSet::from([row.unit()]), Why::TagFailed)).await?,
-                Step::Triggers => acts.scan::<trigger::Row<Read>>(work, TriggerColumn::Wall, |row| trigger_act.get(&row.id()).copied()).await?,
+                Step::Holdings => acts.scan_touching::<HoldingRow<Read>>(work, HoldingColumn::Wall, |row| Touched::untagged(row.tx(), BTreeSet::from([row.unit()]))).await?,
+                Step::Triggers => acts.scan::<trigger::Row<'_, Read>>(work, TriggerColumn::Wall, |row| trigger_act.get(&row.id()).copied()).await?,
                 Step::Transactions => acts.scan::<Header<crate::cause::Cause, Read>>(work, TransactionColumn::Wall, |row| Some(row.id())).await?,
-                Step::Paths => acts.scan::<transaction::path::Row<Read>>(work, PathColumn::Wall, |row| Some(row.transaction())).await?,
+                Step::Paths => acts.scan::<transaction::path::Row<'_, Read>>(work, PathColumn::Wall, |row| Some(row.transaction())).await?,
                 Step::Blocks => acts.scan::<BlockRow<Read>>(work, BlockColumn::Wall, BlockRow::<Read>::act).await?,
                 Step::FactDeclarations => acts.scan::<FactDeclarationRow<Read>>(work, FactDeclarationColumn::Wall, |row| Some(Declared::tx(row))).await?,
                 Step::FactDeclarationEnds => acts.scan::<FactEndRow<Read>>(work, EndColumn::Wall, |row| Some(row.tx())).await?,
@@ -90,12 +90,12 @@ impl Rows {
                 Step::Nodes => acts.scan::<node::Header<Read>>(work, NodeColumn::Wall, |row| node_act.get(&row.id()).copied()).await?,
                 Step::Actions => acts.scan::<action::Row<Read>>(work, ActionColumn::Wall, |row| Some(row.transaction())).await?,
                 Step::Memberships => acts.scan::<node::change::Change<Read>>(work, MembershipColumn::Wall, |row| Some(row.transaction())).await?,
-                Step::TransactionFacts => acts.scan::<transaction::fact::Row<Read>>(work, TransactionFactColumn::Wall, |row| Some(row.transaction())).await?,
+                Step::TransactionFacts => acts.scan::<transaction::fact::Row<'_, Read>>(work, TransactionFactColumn::Wall, |row| Some(row.transaction())).await?,
                 Step::NodeVersions => acts.scan::<node::VersionRow<Read>>(work, NodeVersionColumn::Wall, |row| Some(row.tx())).await?,
                 Step::NodeFacts => acts.scan::<node::FactRow<Read>>(work, NodeFactColumn::Wall, |row| node_act.get(&row.node()).copied()).await?,
-                Step::NodeCurrent => acts.scan_touching::<node::Current<Read>>(work, NodeCurrentColumn::Wall, |row| (row.tx(), BTreeSet::from([row.node()]), Why::TagFailed)).await?,
-                Step::TriggerFacts => acts.scan::<trigger::fact::Row<Read>>(work, TriggerFactColumn::Wall, |row| trigger_act.get(&row.trigger()).copied()).await?,
-                Step::ActionFacts => acts.scan::<action::fact::Row<Read>>(work, ActionFactColumn::Wall, |row| action_act.get(&row.action()).copied()).await?,
+                Step::NodeCurrent => acts.scan_touching::<node::Current<Read>>(work, NodeCurrentColumn::Wall, |row| Touched::untagged(row.tx(), BTreeSet::from([row.node()]))).await?,
+                Step::TriggerFacts => acts.scan::<trigger::fact::Row<'_, Read>>(work, TriggerFactColumn::Wall, |row| trigger_act.get(&row.trigger()).copied()).await?,
+                Step::ActionFacts => acts.scan::<action::fact::Row<'_, Read>>(work, ActionFactColumn::Wall, |row| action_act.get(&row.action()).copied()).await?,
                 Step::OriginKeys => acts.scan::<KeyRow<Read>>(work, KeyColumn::Wall, |row| Some(row.tx())).await?,
                 Step::OriginKeyEnds => acts.scan::<KeyEndRow<Read>>(work, KeyEndColumn::Wall, |row| Some(row.tx())).await?,
                 Step::GrantNodes => acts.scan::<crate::grant::Row<Read>>(work, GrantColumn::Wall, |row| node_act.get(&row.node()).copied()).await?,
@@ -116,19 +116,23 @@ impl Rows {
                         if units.is_empty() {
                             let _batch = units.insert(row.tx());
                         }
-                        (row.tx(), units, Why::TagFailed)
+                        Touched::untagged(row.tx(), units)
                     })
                     .await?;
                 }
                 Step::Commands => acts.scan::<CommandRow<Read>>(work, CommandColumn::Wall, |row| Some(row.tx())).await?,
+                Step::RefusalUnits => acts.scan::<RefusalUnitRow<Read>>(work, RefusalUnitColumn::Wall, |row| Some(row.tx())).await?,
+                Step::RefusalSeals => acts.scan::<RefusalSealRow<Read>>(work, RefusalSealColumn::Wall, |row| Some(row.tx())).await?,
                 Step::Repeats => acts.scan_touching::<RepeatRow<Read>>(work, RepeatColumn::Wall, RepeatRow::<Read>::touches).await?,
                 // The attempts table is outside the sealed record and read by no decision: its tags are audited by its own read
                 // (`crate::attempts::audit`), never by the writer's (Decided 2026-11-15c).
-                Step::Attempts => {}
+                Step::Attempts
                 // The founded walls table is outside the sealed record too: a row holds two ids and no act is decided from it.
-                Step::FoundedWalls => {}
+                | Step::FoundedWalls
+                // The request log is outside the sealed record too: no act is decided from a line, and a line names no act.
+                | Step::RequestLog
                 // A step that changes a table's columns, keys or indexes makes no table of its own.
-                Step::MembershipReferences
+                | Step::MembershipReferences
                 | Step::TriggerTimes
                 | Step::TriggerKeysShared
                 | Step::TriggerAsks
@@ -144,6 +148,10 @@ impl Rows {
                 | Step::NodeCurrentLookup
                 | Step::OriginKeyLookup
                 | Step::OriginKeyEndLookup
+                | Step::OriginKeyMeta
+                // The key metadata table is outside the sealed record: its rows are read and tag-checked by the key reads that decide
+                // from them, never by the writer's audit of act rows.
+                | Step::OriginKeyMetaTable
                 | Step::RowSecurity
                 | Step::VerdictColumn => {}
             }

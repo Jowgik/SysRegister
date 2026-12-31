@@ -5,9 +5,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 /// Every program of `named`, each of this target's own programs, compiled alone by the one driver (`compile_proof::alone`).
-pub(crate) fn all(item: &str, named: &[&str]) -> Result<(), String> {
+pub(crate) fn all(item: &str, named: &[&str]) -> Result<(), Failure> {
     let pairs: Vec<(&str, &str)> = named.iter().map(|file| ("own", *file)).collect();
     alone::all(item, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/act_facts_kinds/programs"), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("act-facts-kinds-programs"), &pairs, &alone::ENGINE)
 }

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
+from .bodies import Target
 from .errors import WireError
-from .wire import Target
 
 ComparisonWord = Literal["exact", "ignoring_case"]
 """How a fact is held unique, as the file writes it. Written here by hand: the engine closes these words by a match on text

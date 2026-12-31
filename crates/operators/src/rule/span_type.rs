@@ -11,4 +11,4 @@ pub enum SpanType {
     Amount,
 }
 
-base::numbered!(SpanType, number, Refusal::SpanTypeUnknown, Time = 1, Amount = 2);
+base::numbered!(SpanType, number, Refusal::SpanTypeUnknown | SentSpanTypeUnknown, Time = 1, Amount = 2);

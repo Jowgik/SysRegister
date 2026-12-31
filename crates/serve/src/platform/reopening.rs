@@ -73,13 +73,12 @@ impl Platform {
                 held = Some(row.public());
             }
         }
-        let platform = match held {
-            Some(key) => Self { place, secret: seed, portal: key.id(), kinds: Kinds::of(wall)? },
-            None => {
-                let platform = Self { place, secret: seed, portal: id::issue(), kinds: Kinds::of(wall)? };
-                let _registered = Refusal::applied(&opened.writer.apply(platform.command("registers the portal's key")?.beginning_key(platform.portal_key(portal)?)).await?)?;
-                platform
-            }
+        let platform = if let Some(key) = held {
+            Self { place, secret: seed, portal: key.id(), kinds: Kinds::of(wall)? }
+        } else {
+            let platform = Self { place, secret: seed, portal: id::issue(), kinds: Kinds::of(wall)? };
+            let _registered = Refusal::applied(&opened.writer.apply(platform.command("registers the portal's key")?.beginning_key(platform.portal_key(portal)?)).await?)?;
+            platform
         };
         platform.latest_taken(live, opened).await?;
         platform.token_keys_taken(live, opened).await?;

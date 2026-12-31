@@ -8,17 +8,16 @@ query and no other.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Literal
 
+from .answers import Page as Page, page_of as page_of
 from .base import SregError
 from .body import print_body
 from .declaration import limits_name
 from .definitions import Defined, DefinedKind, kind_of
-from .fields import Fields
 from .ids import Id
 from .leaf import Domain, f_id, f_int, f_text, leaf
-from .named import FactInput, KindUnits, body_value_of, kind_units_of
+from .named import FactInput, body_value_of
 from .wire import READ_TAG, Asked
 
 MOST_PER_PAGE = 100
@@ -70,13 +69,6 @@ class QueryLimitOutside(SregError):
     def __init__(self, limit: int) -> None:
         super().__init__(f"the limit {limit} is not a whole number from 1 to {MOST_PER_PAGE}")
         self.limit = limit
-
-
-@dataclass(frozen=True)
-class Page(KindUnits):
-    """One page: the units, and the cursor to send as `after` for the next page, none on the last."""
-
-    next: str | None
 
 
 def _declared(kind: DefinedKind | None, kind_name: str, name: str) -> str | None:
@@ -131,10 +123,3 @@ def query_text(
 def query_hash(wall: Id, kind: str, text: str) -> bytes:
     """The hash the proof of a read of a kind's units held to a query signs: the wall, the kind's name and the query's exact text (`Asked::Query.listing`)."""
     return leaf(Domain.COMMAND, [f_text(READ_TAG), f_int(int(Asked.QUERY)), f_id(wall), f_text(kind), f_text(text)])
-
-
-def page_of(fields: Fields) -> Page:
-    """The page the front answered."""
-    units = kind_units_of(fields)
-    cursor = fields.text("next")
-    return Page(units.kind, units.units, None if cursor == "" else cursor)

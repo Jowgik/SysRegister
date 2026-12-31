@@ -19,30 +19,19 @@ mod tests {
     use base::id::{self, Uuid};
     use base::mark::Read as ReadMark;
     use record::state::VersionRow;
+    use support::failure::{Failure, same};
 
-    fn version(unit: Uuid, number: i64, at: i64) -> Result<VersionRow<ReadMark>, String> {
-        VersionRow::stored(id::issue(), unit, number, id::issue(), at, [0_u8; 32]).map_err(|refusal| format!("a version refused: {refusal:?}"))
+    fn version(unit: Uuid, number: i64, at: i64) -> Result<VersionRow<ReadMark>, Failure> {
+        Ok(VersionRow::stored(id::issue(), unit, number, id::issue(), at, [0_u8; 32])?)
     }
 
     #[test]
-    fn correct_a_version_written_after_the_instant_is_invisible_and_none_is_read_before_its_own_time() -> Result<(), String> {
+    fn correct_a_version_written_after_the_instant_is_invisible_and_none_is_read_before_its_own_time() -> Result<(), Failure> {
         let unit = id::issue();
         let rows = [version(unit, 1, 100)?, version(unit, 2, 200)?, version(unit, 3, 300)?];
-        let at_two = last_stood(&rows, 200).map(VersionRow::version);
-        if at_two != Some(2) {
-            return Err(format!("as of 200 want the version written at 200, version 2, got {at_two:?}"));
-        }
-        let at_one = last_stood(&rows, 100).map(VersionRow::version);
-        if at_one != Some(1) {
-            return Err(format!("as of 100 want version 1 and not the later ones, got {at_one:?}"));
-        }
-        let at_three = last_stood(&rows, 300).map(VersionRow::version);
-        if at_three != Some(3) {
-            return Err(format!("as of 300 want version 3, got {at_three:?}"));
-        }
-        if last_stood(&rows, 99).is_some() {
-            return Err(String::from("a version was read before its own time"));
-        }
-        Ok(())
+        same("as of 200, the version written at 200", &last_stood(&rows, 200).map(VersionRow::version), &Some(2))?;
+        same("as of 100, the first version and not the later ones", &last_stood(&rows, 100).map(VersionRow::version), &Some(1))?;
+        same("as of 300, the third version", &last_stood(&rows, 300).map(VersionRow::version), &Some(3))?;
+        same("as of 99, before the first version's own time", &last_stood(&rows, 99).map(VersionRow::version), &None)
     }
 }

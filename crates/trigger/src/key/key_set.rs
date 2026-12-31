@@ -42,7 +42,7 @@ impl KeySet {
                 Some(at) => KeyEnd::Ended(at),
                 None => KeyEnd::Open,
             };
-            keys.push(HeldKey::new(row.public.clone(), row.start, end)?);
+            keys.push(HeldKey::new(row.public.clone(), row.start, end)?.with_meta(row.meta.clone()));
         }
         if ended.is_empty() { Self::held(wall, keys) } else { Err(Refusal::KeyUnknown) }
     }
@@ -79,6 +79,20 @@ impl KeySet {
     #[must_use]
     pub fn holds(&self, id: Uuid) -> bool {
         self.keys.contains(&id)
+    }
+
+    /// Whether a key of the set holds the same public bytes as `public` for another agent than its own: one key never signs for
+    /// two agents.
+    #[must_use]
+    pub fn holds_public_for_another(&self, public: &crate::key::PublicKey) -> bool {
+        self.keys.iter().any(|key| key.bytes() == public.bytes() && key.agent() != public.agent())
+    }
+
+    /// Whether a key of the set that signs as another agent than `agent` has no end: read over the set's own keys, so a wall whose
+    /// every other key ended answers false.
+    #[must_use]
+    pub fn others_stand(&self, agent: Uuid) -> bool {
+        self.keys.iter().any(|key| key.agent() != agent && matches!(key.validity().end(), KeyEnd::Open))
     }
 
     /// The set of the same wall without the keys `held_out` names: a key a failing act began or ended proves nothing until

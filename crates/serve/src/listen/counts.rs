@@ -1,6 +1,7 @@
 //! The counts a listener's open connections fall under.
 
 use super::place::Place;
+use base::limits::SERVER_CONNECTIONS;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use tokio::sync::{Semaphore, TryAcquireError};
@@ -18,6 +19,12 @@ impl Counts {
     #[must_use]
     pub fn own(most: NonZeroUsize) -> Self {
         Self { own: Arc::new(Semaphore::new(most.get())), shared: None }
+    }
+
+    /// The count of an HTTP server of the engine's own, of at most `SERVER_CONNECTIONS` open connections.
+    #[must_use]
+    pub fn server() -> Self {
+        Self { own: Arc::new(Semaphore::new(SERVER_CONNECTIONS)), shared: None }
     }
 
     /// The listener's own count beside `shared`, which other listeners count in too.

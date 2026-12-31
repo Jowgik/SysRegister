@@ -11,6 +11,15 @@ wire_types! {
         developer: String => Kind::Id,
     }
 
+    /// The body of a product's stop, restore, delete and definitions rollback on the order of the platform's administration (ADR 0017,
+    /// points 1 and 3): the administrator who orders it and why (design.md section 8: "recorded under the admin's own id with its
+    /// reason"). The portal's proof covers the body, so the id is the one the portal signed. A body with no `admin` is an older admin
+    /// console's, read as a case of its own (`Orderer::AdministrationUnnamed`).
+    AdminOrderBody {
+        admin: Option<String> => Kind::OptionalId("the administrator who orders it, by the version 7 id the control plane's ledger records them under; left out by an admin console older than this field"),
+        reason: String => Kind::Text("why the administration orders it: an admin's order or a policy violation"),
+    }
+
     /// The body of `POST /v1/platform/products/{product}/rename`.
     RenameBody {
         developer: String => Kind::Id,
@@ -35,6 +44,12 @@ wire_types! {
         product: String => Kind::Id,
         state: String => Kind::Text("the product's state: active"),
         keys: Vec<NewKeyAnswer> => Kind::List(NewKeyAnswer::schema),
+    }
+
+    /// The answer of `POST /v1/platform/products/{product}/admin/rollback`: the product and the count of kind moves applied.
+    RollbackAnswer {
+        product: String => Kind::Id,
+        moved: i64 => Kind::Integer("how many kind moves were applied"),
     }
 
     /// The answer of `POST /v1/platform/products/{product}/members/{member}/remove`: the product and the developer removed from it.

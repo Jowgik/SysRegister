@@ -14,6 +14,7 @@ pub struct Arrival {
 
 impl Arrival {
     /// A command that brings nothing.
+    #[must_use]
     pub const fn none() -> Self {
         Self { checked: crate::writer::Precheck::Whole, ticket: Ticket::Unasked }
     }

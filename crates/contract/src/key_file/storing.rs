@@ -15,7 +15,7 @@ impl KeyFile {
     /// The key written to `file`, with mode 0600 when it is made.
     ///
     /// # Errors
-    /// `Unwritten` when the text cannot be made, the file cannot be opened (a new one over a file that exists) or written.
+    /// `Unmade` when the text cannot be made; `Unwritten` when the file cannot be opened (a new one over a file that exists) or written.
     pub fn write(&self, file: &Path, writing: Writing) -> Result<(), Refusal> {
         let held = KeyText {
             secret: STANDARD.encode(&*self.secret),
@@ -24,8 +24,8 @@ impl KeyFile {
             id: self.id.to_string(),
             walls: self.walls.iter().map(|(wall, place)| (wall.to_string(), Placed::of(place))).collect(),
         };
-        let text = Zeroizing::new(serde_json::to_string(&held).map_err(|_unmade| Refusal::Unwritten)?);
-        let mut opened = writing.options().open(file).map_err(|_unopened| Refusal::Unwritten)?;
-        opened.write_all(text.as_bytes()).map_err(|_unwritten| Refusal::Unwritten)
+        let text = Zeroizing::new(serde_json::to_string(&held).map_err(|unmade| Refusal::Unmade(unmade.classify()))?);
+        let mut opened = writing.options().open(file).map_err(|unopened| Refusal::Unwritten(unopened.kind()))?;
+        opened.write_all(text.as_bytes()).map_err(|unwritten| Refusal::Unwritten(unwritten.kind()))
     }
 }

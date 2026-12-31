@@ -96,50 +96,68 @@ pub enum Refusal {
     DecisionUnknown,
     /// A stored node begun holds no member: a node is begun by its first member.
     BeginningWithoutMember,
+    /// A member a caller sent carries a number that names no atom.
+    SentAtomUnknown,
+    /// A membership change a caller sent carries a step number that names no step.
+    SentStepUnknown,
+    /// An ask a caller sent carries a case number that names no case of an ask.
+    SentAskUnknown,
+    /// An approval a caller sent carries a decision number that names no decision.
+    SentDecisionUnknown,
+    /// A node a caller sent begins with no member: a node is begun by its first member.
+    SentBeginningWithoutMember,
+    /// The acting key's role does not permit an operation the act calls.
+    OperationNotInRole,
 }
 
 base::coded! {
     Refusal passes [Unit = 1, Record = 2]
-    FactAttributeRepeated = "JG1000",
-    FactTagUnknown = "JG1001",
-    NodeLeafMismatch = "JG1003",
-    FactOfAnotherNode = "JG1004",
-    VersionOfAnotherNode = "JG1005",
+    FactAttributeRepeated = base::Code::NodeFactAttributeRepeated,
+    FactTagUnknown = base::Code::FactTagUnknown,
+    NodeLeafMismatch = base::Code::NodeLeafMismatch,
+    FactOfAnotherNode = base::Code::FactOfAnotherNode,
+    VersionOfAnotherNode = base::Code::VersionOfAnotherNode,
     // JG1006, a version dated before its node's last, is retired: the time unit's ClockWentBack is that refusal.
-    VersionWithoutChange = "JG1007",
-    FactRetractedAtStart = "JG1008",
-    VersionOfAnotherWall = "JG1009",
-    ChangeRepeated = "JG1010",
-    ChangeLineOutOfOrder = "JG1011",
-    ChangeLineOverflow = "JG1012",
-    ChangeOfAnotherTransaction = "JG1013",
-    ChangeLeafMismatch = "JG1014",
-    MemberColumnsNotOne = "JG1034",
-    AlreadyMember = "JG1020",
-    NotMember = "JG1021",
-    MembershipOfAnotherWall = "JG1022",
-    NodeUnknown = "JG1023",
-    MemberUnknown = "JG1024",
-    ActNodeTakesNoRequest = "JG1025",
-    MembershipsOutOfStep = "JG1026",
-    WalkTooDeep = "JG1030",
-    CountOverflow = "JG1031",
-    OperationNotOne = "JG1033",
-    NotGranted = "JG1032",
-    FoundingOnUsedWall = "JG1035",
-    NodeLoop = "JG1036",
-    GrantGivenNotHeld = "JG1037",
+    VersionWithoutChange = base::Code::NodeVersionWithoutChange,
+    FactRetractedAtStart = base::Code::FactRetractedAtStart,
+    VersionOfAnotherWall = base::Code::NodeVersionOfAnotherWall,
+    ChangeRepeated = base::Code::ChangeRepeated,
+    ChangeLineOutOfOrder = base::Code::ChangeLineOutOfOrder,
+    ChangeLineOverflow = base::Code::ChangeLineOverflow,
+    ChangeOfAnotherTransaction = base::Code::ChangeOfAnotherTransaction,
+    ChangeLeafMismatch = base::Code::ChangeLeafMismatch,
+    MemberColumnsNotOne = base::Code::MemberColumnsNotOne,
+    AlreadyMember = base::Code::AlreadyMember,
+    NotMember = base::Code::NotMember,
+    MembershipOfAnotherWall = base::Code::MembershipOfAnotherWall,
+    NodeUnknown = base::Code::NodeNodeUnknown,
+    MemberUnknown = base::Code::NodeMemberUnknown,
+    ActNodeTakesNoRequest = base::Code::ActNodeTakesNoRequest,
+    MembershipsOutOfStep = base::Code::MembershipsOutOfStep,
+    WalkTooDeep = base::Code::WalkTooDeep,
+    CountOverflow = base::Code::NodeCountOverflow,
+    OperationNotOne = base::Code::OperationNotOne,
+    NotGranted = base::Code::NotGranted,
+    FoundingOnUsedWall = base::Code::FoundingOnUsedWall,
+    NodeLoop = base::Code::NodeLoop,
+    GrantGivenNotHeld = base::Code::GrantGivenNotHeld,
     // JG1041 is the probe's proposal for this refusal, but the base holds AtomUnknown at JG1041, and a fault code is never
     // reused; GrantCreatedNotHeld takes the next free code, JG1046.
-    GrantCreatedNotHeld = "JG1046",
-    NodeIdHeld = "JG1038",
-    NodeIdNotIssued = "JG1039",
-    NodeNotYours = "JG1040",
-    AtomUnknown = "JG1041",
-    StepUnknown = "JG1042",
-    AskUnknown = "JG1043",
-    DecisionUnknown = "JG1044",
-    BeginningWithoutMember = "JG1045",
+    GrantCreatedNotHeld = base::Code::GrantCreatedNotHeld,
+    NodeIdHeld = base::Code::NodeIdHeld,
+    NodeIdNotIssued = base::Code::NodeIdNotIssued,
+    NodeNotYours = base::Code::NodeNotYours,
+    AtomUnknown = base::Code::AtomUnknown,
+    StepUnknown = base::Code::NodeStepUnknown,
+    AskUnknown = base::Code::AskUnknown,
+    DecisionUnknown = base::Code::DecisionUnknown,
+    BeginningWithoutMember = base::Code::BeginningWithoutMember,
+    SentAtomUnknown = base::Code::SentAtomUnknown,
+    SentStepUnknown = base::Code::SentStepUnknown,
+    SentAskUnknown = base::Code::SentAskUnknown,
+    SentDecisionUnknown = base::Code::SentDecisionUnknown,
+    SentBeginningWithoutMember = base::Code::SentBeginningWithoutMember,
+    OperationNotInRole = base::Code::OperationNotInRole,
 }
 
 impl Refusal {
@@ -147,7 +165,8 @@ impl Refusal {
     #[must_use]
     pub const fn words(&self) -> Said {
         match self {
-            Self::Unit(_) | Self::Record(_) => Said::Passed,
+            Self::Unit(passed) => passed.words(),
+            Self::Record(passed) => passed.words(),
             Self::FactAttributeRepeated => Said::Own(Words::new("A version states one attribute twice.", "State each attribute once in a version.")),
             Self::FactTagUnknown => Said::Own(Words::new("A stored fact's type number names no fact type.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::NodeLeafMismatch => Said::Own(Words::new("A stored node version does not match its fields, facts and previous version.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
@@ -185,6 +204,12 @@ impl Refusal {
             Self::AskUnknown => Said::Own(Words::new("A stored ask case number names no case.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::DecisionUnknown => Said::Own(Words::new("A stored decision number names no decision.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
             Self::BeginningWithoutMember => Said::Own(Words::new("A stored node was begun with no member.", "Report the organization and its act to the operator; the stored row was changed outside the engine.")),
+            Self::SentAtomUnknown => Said::Own(Words::new("A member sent carries a number that names no atom.", "Send 1 for a record, 2 for a trigger, 3 for an action, 4 for a transaction or 5 for a node.")),
+            Self::SentStepUnknown => Said::Own(Words::new("A membership change sent carries a step number that names no step.", "Send 1 for a member that joins or 2 for one that leaves.")),
+            Self::SentAskUnknown => Said::Own(Words::new("What a node is sent to state carries a case number that names no case.", "Send 1 for a fact or 2 for an approval.")),
+            Self::SentDecisionUnknown => Said::Own(Words::new("An approval sent carries a decision number that names no decision.", "Send 1 for approved or 2 for rejected.")),
+            Self::SentBeginningWithoutMember => Said::Own(Words::new("A node sent to begin names no member.", "Send the node with at least one member.")),
+            Self::OperationNotInRole => Said::Own(Words::new("The acting key's role does not permit an operation the act calls.", "Use a key whose role permits every operation the act calls, or change the key's role.")),
         }
     }
 }

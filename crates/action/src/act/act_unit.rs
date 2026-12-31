@@ -20,7 +20,7 @@ use trigger::Trigger;
 pub struct Act<C, F> {
     pub(super) trigger: Trigger,
     pub(super) node: Node<F>,
-    pub(super) act_node: NodeRow<C>,
+    pub(super) record: NodeRow<C>,
     pub(super) action: Action,
     pub(super) transaction: Transaction<C>,
     pub(super) linked: Parts<F>,
@@ -43,7 +43,7 @@ impl<C: Cause, F: Checked> Act<C, F> {
     /// The act node's record: the operation it called and the level it entered by.
     #[must_use]
     pub const fn record(&self) -> &NodeRow<C> {
-        &self.act_node
+        &self.record
     }
 
     /// The members of the act's node, derived from the act and written as no row: its trigger, its action, its transaction

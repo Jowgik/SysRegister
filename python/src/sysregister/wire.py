@@ -1,7 +1,7 @@
 """The wire form of every request this SDK makes (crates/front/src/wire.rs, route.rs): the paths, the hashes a proof signs, and the proof's body.
 
 The routes are made from docs/contract.json (`routes.py`, sdk/python/scripts/routes.py) and held here under their names; the client
-builds every path from them.
+builds every path from them. The bodies' types are made from it too (`bodies.py`).
 """
 
 from __future__ import annotations
@@ -12,13 +12,14 @@ from typing import Literal
 from urllib.parse import quote
 
 from .base import SregError
+from .bodies import ProofBody, Target
 from .claim import CustomKey, Received
 from .ids import Id
 from .leaf import Domain, f_bytes, f_id, f_int, f_text, leaf
 from .octets import to_base64
 from .routes import *  # every route, made from docs/contract.json, under the name callers import from here
 
-CONTRACT_VERSION = 28
+CONTRACT_VERSION = 33
 """The version of the routes' contract this SDK is written against (crates/contract/src/lib.rs `CONTRACT_VERSION`): the SDK's one place for it."""
 
 
@@ -61,9 +62,6 @@ PLATFORM_TAG = "jowgik.front.platform.1"
 ORGANIZATION_QUERY = "organization"
 """The one query of the products listing: the organization whose products are listed."""
 
-Target = Literal["sandbox", "production"]
-"""The environment a deploy moves, as the developer names it: the sandbox wall or the product's live wall."""
-
 
 class Asked(IntEnum):
     """What a signed read asks, each by its own number in the read's hash."""
@@ -88,11 +86,45 @@ class Asked(IntEnum):
     READINESS_RUNS = 18
     EXPORTS = 19
     VERIFY = 20
+    TELEMETRY = 21
+    UNIT_COUNTS = 22
+    UNIT_NODES = 24
+    GRANTS = 25
+    KIND_VERSIONS = 26
+    STATEMENT = 27
+    AS_OF = 28
+    DATED = 29
+    AGENT_KEYS = 34
+    TOKEN_KEYS = 35
+    GRAPH = 36
+    EFFECT_RESERVE = 37
+    EFFECT_CONFIRM = 38
+    EFFECT_RELEASE = 39
+    EFFECT_RECONCILE = 40
 
 
-
-
-OperationsAsked = Literal[Asked.ACTS, Asked.WEBHOOKS, Asked.READINESS_RUNS, Asked.EXPORTS, Asked.VERIFY]
+OperationsAsked = Literal[
+    Asked.ACTS,
+    Asked.WEBHOOKS,
+    Asked.READINESS_RUNS,
+    Asked.EXPORTS,
+    Asked.VERIFY,
+    Asked.TELEMETRY,
+    Asked.UNIT_COUNTS,
+    Asked.UNIT_NODES,
+    Asked.GRANTS,
+    Asked.KIND_VERSIONS,
+    Asked.STATEMENT,
+    Asked.AS_OF,
+    Asked.DATED,
+    Asked.AGENT_KEYS,
+    Asked.TOKEN_KEYS,
+    Asked.GRAPH,
+    Asked.EFFECT_RESERVE,
+    Asked.EFFECT_CONFIRM,
+    Asked.EFFECT_RELEASE,
+    Asked.EFFECT_RECONCILE,
+]
 """What a wall operation asks in its proof's hash (contract 16)."""
 
 
@@ -112,6 +144,27 @@ OP_READINESS_RUNS = WallOperation(READINESS_RUNS, Asked.READINESS_RUNS)
 OP_ADD_READINESS_RUN = WallOperation(ADD_READINESS_RUN, Asked.READINESS_RUNS)
 OP_EXPORTS = WallOperation(EXPORTS, Asked.EXPORTS)
 OP_VERIFY = WallOperation(VERIFY, Asked.VERIFY)
+OP_ACT_COUNTS = WallOperation(ACT_COUNTS, Asked.ACTS)
+OP_DEPLOYS = WallOperation(DEPLOYS, Asked.ACTS)
+OP_ENABLE_WEBHOOK = WallOperation(ENABLE_WEBHOOK, Asked.WEBHOOKS)
+OP_EXPORT_DUMP = WallOperation(EXPORT_DUMP, Asked.EXPORTS)
+OP_TELEMETRY = WallOperation(TELEMETRY, Asked.TELEMETRY)
+OP_UNIT_COUNTS = WallOperation(UNIT_COUNTS, Asked.UNIT_COUNTS)
+OP_UNIT_NODES = WallOperation(UNIT_NODES, Asked.UNIT_NODES)
+OP_GRANTS = WallOperation(GRANTS, Asked.GRANTS)
+OP_KIND_VERSIONS = WallOperation(KIND_VERSIONS, Asked.KIND_VERSIONS)
+OP_STATEMENT = WallOperation(STATEMENT, Asked.STATEMENT)
+OP_AS_OF = WallOperation(AS_OF, Asked.AS_OF)
+OP_DATED = WallOperation(DATED, Asked.DATED)
+OP_AGENT_KEYS = WallOperation(AGENT_KEYS, Asked.AGENT_KEYS)
+OP_ADD_TOKEN_KEY = WallOperation(ADD_TOKEN_KEY, Asked.TOKEN_KEYS)
+OP_TOKEN_KEYS = WallOperation(TOKEN_KEYS, Asked.TOKEN_KEYS)
+OP_TOKEN_KEY_SETTINGS = WallOperation(TOKEN_KEY_SETTINGS, Asked.TOKEN_KEYS)
+OP_GRAPH = WallOperation(GRAPH, Asked.GRAPH)
+OP_RESERVE_EFFECT =WallOperation(RESERVE_EFFECT, Asked.EFFECT_RESERVE)
+OP_CONFIRM_EFFECT = WallOperation(CONFIRM_EFFECT, Asked.EFFECT_CONFIRM)
+OP_RELEASE_EFFECT = WallOperation(RELEASE_EFFECT, Asked.EFFECT_RELEASE)
+OP_RECONCILE_EFFECT = WallOperation(RECONCILE_EFFECT, Asked.EFFECT_RECONCILE)
 
 
 def path_of(route: Route, ids: dict[str, str]) -> str:
@@ -178,9 +231,9 @@ def query_value(text: str) -> str:
     return quote(text, safe="")
 
 
-def proof_body(received: Received) -> dict[str, str]:
-    """A read's or an act's proof on the wire: the claim's ids, the key, the signature and the claim's custom key when it names one (`ProofBody`). Its wall is the path's."""
-    body = {
+def proof_body(received: Received) -> ProofBody:
+    """The proof of `received` as a body or the proof header carries it, its fields in the one order the SDK sends them."""
+    body: ProofBody = {
         "id": received.claim.id,
         "origin": received.claim.origin,
         "agent": received.claim.agent,

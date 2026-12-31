@@ -2,7 +2,6 @@
 
 use super::applying::Applying;
 use crate::refusal::Refusal;
-use crate::store::Work;
 use action::operation::Operation;
 use base::id::Uuid;
 
@@ -22,8 +21,7 @@ impl Applying {
             return Err(Refusal::EraseNotGranted);
         }
         let erasure = erasure.sensitive(&self.memory.kinds().sensitive_attributes())?;
-        let mut work = Work::begin(&self.pool, self.wall, &self.keys).await?;
-        let rows = Self::erased_rows(&mut work, self.wall, &erasure).await?;
-        self.destroy(&erasure, rows).await
+        let values = self.owned_by(&erasure).await?;
+        self.destroy_values(values).await
     }
 }

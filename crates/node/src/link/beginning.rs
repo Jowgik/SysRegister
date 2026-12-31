@@ -42,6 +42,15 @@ impl Beginning {
         id::derived(BEGUN_TAG, &[Field::Id(wall), Field::Id(tx), Field::count(position)?], id::micros(tx)?)
     }
 
+    /// The id this node takes when the transaction `tx` begins it at the same wall and position: what a retry's node is named by
+    /// under the first attempt's transaction (founder-rulings.md#transaction, answer 4).
+    ///
+    /// # Errors
+    /// The abstract unit's refusal of the leaf or the id.
+    pub fn id_under(&self, tx: Uuid) -> Result<Uuid, Refusal> {
+        Ok(Self::derived(self.wall, tx, self.position)?)
+    }
+
     /// A node begun by `first`, which joins it, as the node at `position` (from 0, in the order asked) among those the
     /// transaction `tx` of `wall` begins. Its id is derived from the three (`derived`), never chosen: the engine refuses a
     /// node whose id is not the one its wall, transaction and position give (`Asked::admit`).
@@ -98,6 +107,13 @@ impl Beginning {
     /// The position, among the nodes the transaction begins, the id is derived for.
     #[must_use]
     pub const fn position(&self) -> usize {
+        self.position
+    }
+
+    /// The position, among the nodes the transaction begins, the id is derived for, under a name the engine's stored form calls
+    /// without the finder method name ban 19 refuses.
+    #[must_use]
+    pub const fn ordinal(&self) -> usize {
         self.position
     }
 

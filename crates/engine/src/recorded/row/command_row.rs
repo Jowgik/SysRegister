@@ -10,8 +10,10 @@ use base::id::Uuid;
 use base::refusal::Refusal as UnitRefusal;
 use store::stored::{Cell, Cells, Kind, Stored};
 use store::transaction::Column as TransactionColumn;
+use crate::cause::Cause;
 use crate::command::{Command, Sent};
 use sea_query::{ForeignKey, Iden, Index, Table, TableCreateStatement};
+use transaction::Header;
 
 /// One stored command: the wall, the transaction its act made and the command's bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,12 +26,12 @@ pub struct CommandRow<M = Lent> {
 
 impl CommandRow {
     /// The one way a command row is made (founder, 2026-12-17: "yes"): the row of `command`, its personal values sealed before it is written, so the stored command holds no plaintext
-    /// (design.md section 10).
+    /// (design.md section 10). The wall and the transaction are those of `header`, the transaction the command's act made.
     ///
     /// # Errors
     /// The refusal of `Command::encode_sealed`.
-    pub fn of_sealed(wall: Uuid, tx: Uuid, command: &Command, wrap: &crate::keys::WrapKey, marks: &crate::command::bytes::Marks<'_>) -> Result<Self, Refusal> {
-        Ok(Self { wall, tx, command: command.encode_sealed(wall, wrap, marks)?, mark: PhantomData })
+    pub fn of_sealed<M>(header: &Header<Cause, M>, command: &Command, wrap: &crate::keys::WrapKey, marks: &crate::command::bytes::Marks<'_>) -> Result<Self, Refusal> {
+        Ok(Self { wall: header.wall(), tx: header.id(), command: command.encode_sealed(wrap, marks)?, mark: PhantomData })
     }
 
     /// The insert of the row.
@@ -96,7 +98,7 @@ impl<M> Stored for CommandRow<M> {
                 .from(CommandColumn::Table, (CommandColumn::Wall, CommandColumn::Tx))
                 .to(TransactionColumn::Table, (TransactionColumn::Wall, TransactionColumn::Id)),
         );
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<CommandColumn> {

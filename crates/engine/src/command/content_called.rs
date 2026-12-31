@@ -7,9 +7,11 @@ use crate::command::founds::Founds;
 use crate::command::keying::Keying;
 use crate::command::realized::Realized;
 use crate::grant;
-use crate::kind_rules::kinds::WallKinds;
+use crate::kind_rules::kinds::{HeldKind, WallKinds};
+use crate::kind_rules::refusal::Rule;
 use action::operation::{Called, Operation};
 use record::fact::Stance;
+use record::start::Under;
 use std::collections::BTreeSet;
 
 impl Content {
@@ -41,8 +43,37 @@ impl Content {
     /// The grants the data step of a move needs beside the move's own (founder, 2026-11-27: a move may carry acts on the wall's own
     /// units, judged and written with it as one act): the primitives its changes use, none for an act that carries no kind version,
     /// whose changes are its own primitives (`used`).
-    pub(crate) fn data_step(&self) -> BTreeSet<Operation> {
+    fn data_step(&self) -> BTreeSet<Operation> {
         if self.carries_kind() { self.changed_by() } else { BTreeSet::new() }
+    }
+
+    /// Every grant the act needs beside the grant of the operation it calls: those of a move's data step, and those of a call whose
+    /// expansion varies, which needs the grant of each primitive it expands to and of each operation kind it reaches (ADR 0018, Grants;
+    /// `Flat::grants`). The gate reads them beside the called operation's own (`Decision::decide`), so none stands in for another and
+    /// each one used is recorded with the act.
+    pub(crate) fn needed(&self, kinds: &WallKinds) -> BTreeSet<Operation> {
+        let mut needed = self.data_step();
+        if let Realized::Kind(naming) = &self.calling {
+            match naming.flat(kinds) {
+                Ok(flat) => needed.extend(flat.grants().iter().cloned()),
+                // The call names nothing the wall can expand: `called_under` gives the same refusal, whole, as `Called::Unheld`, and the
+                // gate withholds that whatever is needed.
+                Err(_unheld) => {}
+            }
+        }
+        needed
+    }
+
+    /// The operation kinds a call reaches below the one it names, each at the version in force, in the order of their names; none for a
+    /// content that calls no kind.
+    ///
+    /// # Errors
+    /// The refusal of a call that cannot be expanded (`Naming::flat`); `OperationNotHeld` for a kind the wall does not hold.
+    pub(crate) fn called_below(&self, kinds: &WallKinds) -> Result<Vec<Under>, Rule> {
+        match &self.calling {
+            Realized::Kind(naming) => naming.flat(kinds)?.nested().iter().map(|name| kinds.in_force(name).ok_or(Rule::OperationNotHeld)?.under()).collect(),
+            Realized::Generic => Ok(Vec::new()),
+        }
     }
 
     /// The unit primitives the content uses, derived from the content and stated by no caller.
@@ -86,7 +117,7 @@ impl Content {
         }
         for keying in &self.keyings {
             let _new = used.insert(match keying {
-                Keying::Begin(_public) => Operation::BeginKey,
+                Keying::Begin(_public) | Keying::Named { public: _public, meta: _ } => Operation::BeginKey,
                 Keying::End(_key) => Operation::EndKey,
             });
         }
@@ -100,14 +131,14 @@ impl Content {
     pub(crate) fn called(&self) -> Called<Cause> {
         match self.founds {
             Founds::Wall | Founds::Automated(_) => return Called::One(Operation::Found),
-            Founds::Not => {}
+            Founds::Not | Founds::Administers(_) => {}
         }
         if !self.grants.is_empty() {
             return self.grant_call();
         }
         match &self.calling {
             Realized::Kind(naming) => Called::One(naming.claimed()),
-            Realized::Generic => self.called_by(Realized::Generic),
+            Realized::Generic => self.called_by(&Realized::Generic),
         }
     }
 
@@ -120,25 +151,25 @@ impl Content {
     pub(crate) fn called_under(&self, kinds: &WallKinds) -> Called<Cause> {
         match self.founds {
             Founds::Wall | Founds::Automated(_) => return Called::One(Operation::Found),
-            Founds::Not => {}
+            Founds::Not | Founds::Administers(_) => {}
         }
         if !self.grants.is_empty() {
             return self.grant_call();
         }
         match &self.calling {
             Realized::Kind(naming) => match naming.resolve(kinds) {
-                Ok(held) => self.called_by(Realized::Kind(&held)),
+                Ok(held) => self.called_by(&Realized::Kind(&held)),
                 // The call's own refusal is kept whole with what the act called; the record stores it as it stores every cause.
                 Err(unheld) => Called::Unheld(Cause::Kind(unheld)),
             },
-            Realized::Generic => self.called_by(Realized::Generic),
+            Realized::Generic => self.called_by(&Realized::Generic),
         }
     }
 
     /// What the act calls from the primitives its content uses and the kind it calls, if any: the one method both kinds of call are
     /// decided by, so a primitive call and a kind's call take the one gate (`Decision::decide`). A call of no kind is the one
     /// primitive used, a mixed set when it uses more than one, and none when it uses none.
-    fn called_by(&self, calling: Realized<&grant::Calling>) -> Called<Cause> {
+    fn called_by(&self, calling: &Realized<&grant::Calling>) -> Called<Cause> {
         let used = self.used();
         match calling {
             Realized::Kind(kind) => kind.called(&used),

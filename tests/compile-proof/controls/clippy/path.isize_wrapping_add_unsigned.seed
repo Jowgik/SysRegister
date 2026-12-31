@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: isize::wrapping_add_unsigned
+pub fn f(x: isize, y: usize) {
+    let _value = x.wrapping_add_unsigned(y);
+}

@@ -11,10 +11,10 @@ impl SignedHead {
     /// # Errors
     /// `PublishRefused` when the number is past the one after the latest (or past 1 for a wall with none); the sequence's
     /// refusal when the latest is not a number a head can hold.
-    pub fn placed(&self, latest: Latest) -> Result<Placed, Refusal> {
+    pub fn placed(&self, latest: &Latest) -> Result<Placed, Refusal> {
         let next = match latest {
             Latest::Nothing => sequence::FIRST,
-            Latest::At(last) => sequence::following(last)?,
+            Latest::At(last) => sequence::following(*last)?,
         };
         match self.head.sequence.cmp(&next) {
             std::cmp::Ordering::Less => Ok(Placed::Written),

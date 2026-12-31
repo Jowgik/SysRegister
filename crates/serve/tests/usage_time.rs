@@ -1,29 +1,30 @@
 //! The UTC time formatter and the answer builder of the usage route (ADR 0008): microseconds since the epoch to `YYYY-MM-DDTHH:MM:SSZ`
 //! and the start of its UTC calendar month, by integer arithmetic alone, and the answer's camelCase keys. Tests use no assert macro
-//! (clippy.toml): each returns `Result<(), String>`.
+//! (clippy.toml): each returns `Result<(), Failure>`.
 
 use contract::answer::{UsageAnswer, month_start_text, utc_text};
 use contract::refusal::Refusal;
 use serde_json::Value;
+use support::failure::Failure;
 
-fn text(when: i64) -> Result<String, String> {
-    utc_text(when).map_err(|refusal| format!("utc_text({when}) refused with {refusal:?}"))
+fn text(when: i64) -> Result<String, Failure> {
+    utc_text(when).map_err(|refusal| Failure::from(refusal).within(&("utc_text", when)))
 }
 
-fn month_start(when: i64) -> Result<String, String> {
-    month_start_text(when).map_err(|refusal| format!("month_start_text({when}) refused with {refusal:?}"))
+fn month_start(when: i64) -> Result<String, Failure> {
+    month_start_text(when).map_err(|refusal| Failure::from(refusal).within(&("month_start_text", when)))
 }
 
-fn field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, String> {
-    value.get(name).ok_or_else(|| format!("no {name} in {value:?}"))
+fn field<'a>(value: &'a Value, name: &'static str) -> Result<&'a Value, Failure> {
+    value.get(name).ok_or_else(|| Failure::missing(name, value))
 }
 
-fn held_text<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
-    field(value, name)?.as_str().ok_or_else(|| format!("{name} is no text in {value:?}"))
+fn held_text<'a>(value: &'a Value, name: &'static str) -> Result<&'a str, Failure> {
+    field(value, name)?.as_str().ok_or_else(|| Failure::missing("text", value).within(name))
 }
 
 #[test]
-fn correct_utc_times_are_written_from_their_microseconds() -> Result<(), String> {
+fn correct_utc_times_are_written_from_their_microseconds() -> Result<(), Failure> {
     let cases: [(i64, &str); 12] = [
         (0, "1970-01-01T00:00:00Z"),
         (999_999, "1970-01-01T00:00:00Z"),
@@ -41,14 +42,14 @@ fn correct_utc_times_are_written_from_their_microseconds() -> Result<(), String>
     for (when, wanted) in cases {
         let shown = text(when)?;
         if shown != wanted {
-            return Err(format!("utc_text({when}): want {wanted}, got {shown}"));
+            return Err(Failure::unequal("utc_text", wanted, &shown).within(&when));
         }
     }
     Ok(())
 }
 
 #[test]
-fn correct_every_month_of_2026_starts_at_its_first_utc_day() -> Result<(), String> {
+fn correct_every_month_of_2026_starts_at_its_first_utc_day() -> Result<(), Failure> {
     let months: [(i64, &str, &str); 12] = [
         (1_767_225_600_000_000, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
         (1_769_904_000_000_000, "2026-02-01T00:00:00Z", "2026-02-01T00:00:00Z"),
@@ -65,36 +66,36 @@ fn correct_every_month_of_2026_starts_at_its_first_utc_day() -> Result<(), Strin
     ];
     for (when, wanted, start) in months {
         if text(when)? != wanted || month_start(when)? != start {
-            return Err(format!("month start at {when}: want {wanted} and {start}, got {} and {}", text(when)?, month_start(when)?));
+            return Err(Failure::unequal("the time and its month's start", &(wanted, start), &(text(when)?, month_start(when)?)).within(&when));
         }
     }
     for (when, start) in [(0, "1970-01-01T00:00:00Z"), (1_769_903_999_000_000, "2026-01-01T00:00:00Z")] {
         let shown = month_start(when)?;
         if shown != start {
-            return Err(format!("month_start_text({when}): want {start}, got {shown}"));
+            return Err(Failure::unequal("month_start_text", start, &shown).within(&when));
         }
     }
     Ok(())
 }
 
 #[test]
-fn connected_a_time_outside_the_four_digit_years_is_refused_time_beyond_range() -> Result<(), String> {
+fn connected_a_time_outside_the_four_digit_years_is_refused_time_beyond_range() -> Result<(), Failure> {
     for when in [-1_i64, -1_000_000_i64, i64::MIN, 253_402_300_800_000_000_i64, i64::MAX] {
         if !matches!(utc_text(when), Err(Refusal::TimeBeyondRange)) || !matches!(month_start_text(when), Err(Refusal::TimeBeyondRange)) {
-            return Err(format!("utc_text({when}) and month_start_text({when}): want TimeBeyondRange"));
+            return Err(Failure::unequal("utc_text and month_start_text", &Refusal::TimeBeyondRange, &(utc_text(when), month_start_text(when))).within(&when));
         }
     }
     Ok(())
 }
 
 #[test]
-fn compatible_the_usage_answer_writes_its_camel_case_keys_and_every_meter() -> Result<(), String> {
+fn compatible_the_usage_answer_writes_its_camel_case_keys_and_every_meter() -> Result<(), Failure> {
     let now = 1_797_292_800_000_000_i64;
-    let answer = UsageAnswer::of(48_234_496, now).map_err(|refusal| format!("UsageAnswer::of refused with {refusal:?}"))?;
-    let shown = serde_json::to_value(&answer).map_err(|why| format!("the usage answer is no JSON: {why}"))?;
+    let answer = UsageAnswer::of(48_234_496, now)?;
+    let shown = serde_json::to_value(&answer)?;
     let period = field(&shown, "period")?;
     if held_text(period, "start")? != "2026-12-01T00:00:00Z" || held_text(period, "end")? != "2026-12-15T00:00:00Z" {
-        return Err(format!("the period: want December 2026 up to the read, got {period:?}"));
+        return Err(Failure::unequal("the period, December 2026 up to the read", &("2026-12-01T00:00:00Z", "2026-12-15T00:00:00Z"), period));
     }
     let database = field(&shown, "databaseBytes")?;
     if field(database, "value")?.as_u64() != Some(48_234_496)
@@ -103,7 +104,7 @@ fn compatible_the_usage_answer_writes_its_camel_case_keys_and_every_meter() -> R
         || held_text(database, "source")? != "postgres:pg_database_size"
         || held_text(database, "measuredAt")? != "2026-12-15T00:00:00Z"
     {
-        return Err(format!("databaseBytes: got {database:?}"));
+        return Err(Failure::unequal("databaseBytes", &(48_234_496, "bytes", "measured", "postgres:pg_database_size", "2026-12-15T00:00:00Z"), database));
     }
     let unknown = [
         ("awakeSeconds", "seconds", "host:awake-ledger"),
@@ -125,7 +126,7 @@ fn compatible_the_usage_answer_writes_its_camel_case_keys_and_every_meter() -> R
             || held_text(meter, "source")? != source
             || held_text(meter, "measuredAt")? != "2026-12-15T00:00:00Z"
         {
-            return Err(format!("{name}: got {meter:?}"));
+            return Err(Failure::unequal(name, &(Value::Null, unit, "unknown", source, "2026-12-15T00:00:00Z"), meter));
         }
     }
     Ok(())

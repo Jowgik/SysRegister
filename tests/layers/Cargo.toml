@@ -9,6 +9,8 @@ publish.workspace = true
 # The layer check: every crate under crates/ is assigned a level here, and no crate may depend on a
 # crate above it. Reads each crate's own Cargo.toml; refuses a crate this table does not name.
 [dependencies]
+# The one failure type of the tests (tests/support/src/failure.rs).
+support = { path = "../support" }
 
 [lints]
 workspace = true

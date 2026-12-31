@@ -12,14 +12,14 @@ impl Prepared {
     /// # Errors
     /// The unit's refusal when the row cannot be built into a statement, or a value that cannot be bound.
     pub(crate) fn row<S: Lends>(row: &S) -> Result<Self, Refusal> {
-        Self::inserted(row.insert()?)
+        Self::inserted(&row.insert()?)
     }
 
     /// The insert of rows a unit built, each tag's slot where the insert states it (`store::stored::Insert::slots`).
     ///
     /// # Errors
     /// `StatementTooWide` past `PARAMETERS` values; `ValueNotBound` or `ValueOutOfRange` for a value the contract does not bind.
-    fn inserted(insert: stored::Insert) -> Result<Self, Refusal> {
+    fn inserted(insert: &stored::Insert) -> Result<Self, Refusal> {
         if insert.values().len() > Self::PARAMETERS {
             return Err(Refusal::StatementTooWide);
         }
@@ -45,7 +45,7 @@ impl Prepared {
     pub(crate) fn rows<S: Lends>(rows: &[S], per_statement: usize) -> Result<Vec<Self>, Refusal> {
         let mut statements = Vec::new();
         for part in rows.chunks(std::num::NonZeroUsize::new(per_statement).ok_or(Refusal::StatementTooWide)?.get()) {
-            statements.push(Self::inserted(S::batch(part)?)?);
+            statements.push(Self::inserted(&S::batch(part)?)?);
         }
         Ok(statements)
     }

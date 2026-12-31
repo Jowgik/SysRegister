@@ -21,9 +21,9 @@ impl Front {
     /// # Errors
     /// The node unit's `NotGranted` when the reader's grant does not reach the unit; `UnitUnknown` when the wall holds no such unit; the
     /// page's refusals; the refusals of the reads.
-    pub(crate) async fn unit_nodes(&self, wall: Uuid, unit: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn unit_nodes(&self, wall: Uuid, unit: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, &received).await?;
+        let reader = self.proven(&opened, received, &action::operation::Operation::Read).await?;
         let page = PageAsked::parse(query)?;
         if !reader.scope(vec![unit]).await?.reaches(unit) {
             return Err(Refusal::Node(node::refusal::Refusal::NotGranted));

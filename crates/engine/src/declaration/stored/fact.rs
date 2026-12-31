@@ -93,7 +93,7 @@ impl Reads for FactDeclarationRow<Read> {
                 if format.is_some() || choices.is_some() {
                     return Err(FactRefusal::LimitNotOfType);
                 }
-                StatedLimits::spanned(fact_type, low, high)?
+                StatedLimits::spanned(&fact_type, low, high)?
             }
         };
         let stated = stated.needing(Need::from_number(cells.int(&FactDeclarationColumn::Required)?)?);

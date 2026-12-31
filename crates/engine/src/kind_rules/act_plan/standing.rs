@@ -5,13 +5,18 @@ use crate::kind_rules::act_plan::blocks::Blocks;
 use crate::kind_rules::act_plan::declarer::Declarer;
 use crate::kind_rules::act_plan::in_measure::InMeasure;
 use crate::kind_rules::act_plan::indexed::Indexed;
+use crate::kind_rules::act_plan::parts::ActPlan;
 use crate::kind_rules::act_plan::pinning::Pinning;
 use crate::kind_rules::act_plan::stated::Stated;
 use crate::kind_rules::act_plan::unopened::Unopened;
+use crate::cause::Cause;
+use crate::kind_rules::kinds::JudgedUnder;
+use crate::kind_rules::refusal::Rule;
 use base::fact::Fact;
 use base::id::Uuid;
+use operators::rule::Headcount;
 use std::collections::{BTreeMap, BTreeSet};
-use unit::unique::Comparison;
+use unit::unique::{Comparison, UniqueKey};
 
 /// What the writer holds that the plan reads, in its turn: the current facts of units and the nodes of each membership kind.
 /// The writer's `Memory` is one; a test is another.
@@ -48,14 +53,63 @@ pub trait Standing {
     /// The units the kind named `kind` pins: each one whose current pin names it.
     fn units_pinned(&self, kind: &str) -> Vec<Uuid>;
 
+    /// The attributes whose declarations stand and require their fact at a start and after (`Memory::required_facts`). A standing
+    /// that holds no declarations answers none.
+    ///
+    /// # Errors
+    /// The refusal of the declarations read from memory.
+    fn required_attributes(&self) -> Result<Vec<Uuid>, Cause> {
+        Ok(Vec::new())
+    }
+
     /// The units of the mark `declarer` puts on `attribute`, compared by `comparison`, by the value each states. A standing that holds
     /// no such index says so, and every unit is read (`Indexed::EveryUnit`); the writer's memory holds one.
     fn indexed(&self, _declarer: &Declarer, _attribute: Uuid, _comparison: &Comparison) -> Indexed<'_> {
         Indexed::EveryUnit
     }
 
+    /// The units of the key `key` the declaration `declarer` holds, by the tuple each states. A standing that holds no such index
+    /// says so, and every unit is read (`Indexed::EveryUnit`); the writer's memory holds one. A standing holding only a single
+    /// fact's index answers a key of one fact through `indexed`, and every longer key reads every unit.
+    fn indexed_key(&self, declarer: &Declarer, key: &UniqueKey) -> Indexed<'_> {
+        let mut parts = key.parts();
+        let Some(first) = parts.next() else { return Indexed::EveryUnit };
+        if parts.next().is_some() { return Indexed::EveryUnit; }
+        self.indexed(declarer, first.attribute(), first.comparison())
+    }
+
     /// The nodes `unit` is a member of now.
     fn nodes_holding(&self, unit: Uuid) -> BTreeSet<Uuid>;
+
+    /// Whether `node` holds `member` now.
+    fn is_member(&self, node: Uuid, member: Uuid) -> bool {
+        self.nodes_holding(member).contains(&node)
+    }
+
+    /// How many members `node`, a node the kind named `kind` pins, holds of each kind, in each state, those of `without` left out: what
+    /// the count rules and the node rules judge (ADR 0020, decision 5). The writer's memory answers from the count it keeps of the
+    /// node, by the node's key, when `judged` states the kinds in force, and reads each member for others; a standing that keeps none reads
+    /// each member.
+    ///
+    /// # Errors
+    /// The refusal of a member's state that cannot be read (`ActPlan::stands`); `CountOverflows`, as the kinds pass it up.
+    fn members_counted(&self, judged: &JudgedUnder<'_>, node: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule>
+    where
+        Self: Sized,
+    {
+        ActPlan::members_read(self, judged.kinds(), node, kind, without)
+    }
+
+    /// How many nodes of the kind named `kind` `member` is in, in each state, those of `without` left out: as `members_counted`.
+    ///
+    /// # Errors
+    /// As `members_counted`.
+    fn nodes_counted(&self, judged: &JudgedUnder<'_>, member: Uuid, kind: &str, without: &BTreeSet<Uuid>) -> Result<Headcount, Rule>
+    where
+        Self: Sized,
+    {
+        ActPlan::nodes_read(self, judged.kinds(), member, kind, without)
+    }
 
     /// The agent of the act that last asserted `attribute` of `unit` before the act being judged: the agent of the trigger of that
     /// act, read through it and never copied onto the fact.

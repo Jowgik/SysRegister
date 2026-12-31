@@ -15,14 +15,14 @@ impl Last {
     /// The version `changes` make at `time` after this last version: the unit's first when it has none.
     pub(super) fn made_after<M, C>(&self, changes: &Changes<C>, time: i64) -> Result<VersionRow<M>, Refusal> {
         match self {
-            Self::Never => VersionRow::made(Before::<Lent>::First, changes, time),
-            Self::Was(was) => VersionRow::made(Before::After(&was.row()), changes, time),
+            Self::Never => VersionRow::made(&Before::<Lent>::First, changes, time),
+            Self::Was(was) => VersionRow::made(&Before::After(&was.row()), changes, time),
         }
     }
 }
 
 impl<M> VersionRow<M> {
-    pub(super) fn made<B, C>(before: Before<'_, B>, changes: &Changes<C>, time: i64) -> Result<Self, Refusal> {
+    pub(super) fn made<B, C>(before: &Before<'_, B>, changes: &Changes<C>, time: i64) -> Result<Self, Refusal> {
         let (wall, unit, tx) = (changes.wall, changes.unit, changes.tx);
         let (version, previous) = match before {
             Before::First => (version::FIRST, Field::Absent),
@@ -39,7 +39,7 @@ impl<M> VersionRow<M> {
         };
         let [unit_field, under_name, under_version, mod_class, mod_body] = changes.under.identity(unit, version);
         let mut fields = vec![previous, unit_field, under_name, under_version, mod_class, mod_body, Field::Int(version), Field::Id(tx), Field::Time(time)];
-        for change in &changes.changes {
+        for change in &changes.rows {
             fields.extend(change.fields());
         }
         let leaf = Domain::Record.leaf(&fields)?;

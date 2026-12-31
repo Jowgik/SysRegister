@@ -4,8 +4,8 @@ use super::heads::S3Heads;
 use super::unwritten::Unwritten;
 use aws_sdk_s3::primitives::{ByteStream, DateTime};
 use aws_sdk_s3::types::ObjectLockMode;
+use base::time::{Clock as _, System};
 use seal::refusal::Refusal;
-use std::time::SystemTime;
 
 impl S3Heads {
     /// `body` written at `key` once: the store refuses a key that exists (`If-None-Match: *`), and the object carries Object Lock in
@@ -16,7 +16,7 @@ impl S3Heads {
     /// `KeyTaken` when the key exists or another put for it is in flight; `Refused` with `CountBeyondRange` when the retention or the
     /// count does not fit, or with the store's own refusal.
     pub(crate) async fn written_once(&self, key: String, body: Vec<u8>) -> Result<(), Unwritten> {
-        let retain_until = DateTime::from(SystemTime::now().checked_add(self.retention).ok_or(Unwritten::Refused(Refusal::CountBeyondRange))?);
+        let retain_until = DateTime::from(System::of().now().checked_add(self.retention).ok_or(Unwritten::Refused(Refusal::CountBeyondRange))?);
         let written = u64::try_from(body.len()).map_err(|_beyond| Unwritten::Refused(Refusal::CountBeyondRange))?;
         let sent = self
             .client

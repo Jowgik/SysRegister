@@ -21,7 +21,7 @@ impl ProductWalls {
 
     /// Each wall in `standings` as the product stands, `standing`; a removed member's closed.
     pub(super) fn stand(&self, standings: &mut BTreeMap<Uuid, Standing>, standing: &Standing) {
-        stand(standings, &self.held, standing.clone());
-        stand(standings, &self.removed, Standing::Closed);
+        stand(standings, &self.held, standing);
+        stand(standings, &self.removed, &Standing::Closed);
     }
 }

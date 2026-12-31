@@ -1,13 +1,13 @@
 //! The money of the definitions file read into the engine's own bodies: an account kind's sides and measures, a transaction kind's effects,
 //! and every refusal on the line and the field the file names.
 
-use crate::harness::shown;
 use base::id;
 use engine::kind_rules::kinds::{Held, HeldKind};
 use contract::definitions::{Compiled, Definitions, Fault, Refused};
 use contract::names::Names;
 use record::value::Permit;
 use serde_json::{Value, json};
+use support::failure::Failure;
 use unit::records::Valued;
 use unit::refusal::Refusal as KindRefusal;
 use unit::shelf::Class;
@@ -80,96 +80,96 @@ pub(crate) fn bank() -> String {
 }
 
 /// The compiled definitions of `text` for the project `names` names.
-fn compiled(text: &str, names: &Names) -> Result<Compiled, String> {
-    Definitions::parse(text).map_err(|refused| format!("parse: {refused:?}"))?.compile(names, text).map_err(|refused| format!("compile: {refused:?}"))
+fn compiled(text: &str, names: &Names) -> Result<Compiled, Failure> {
+    Definitions::parse(text).map_err(|refused| Failure::from(refused).within("parse"))?.compile(names, text).map_err(|refused| Failure::from(refused).within("compile"))
 }
 
 /// The refusal of the parse of `text`.
-fn refused_parse(text: &str) -> Result<Refused, String> {
+fn refused_parse(text: &str) -> Result<Refused, Failure> {
     match Definitions::parse(text) {
-        Ok(_parsed) => Err(String::from("the text parsed, want a refusal")),
+        Ok(_parsed) => Err(Failure::missing("refusal of the parse", text)),
         Err(refused) => Ok(refused),
     }
 }
 
 /// The refusal of the compile of `text`, which parses.
-fn refused_compile(text: &str) -> Result<Refused, String> {
-    let parsed = Definitions::parse(text).map_err(|refused| format!("parse: {refused:?}"))?;
+fn refused_compile(text: &str) -> Result<Refused, Failure> {
+    let parsed = Definitions::parse(text)?;
     match parsed.compile(&Names::of(id::issue()), text) {
-        Ok(_compiled) => Err(String::from("the text compiled, want a refusal")),
+        Ok(_compiled) => Err(Failure::missing("refusal of the compile", text)),
         Err(refused) => Ok(refused),
     }
 }
 
 /// The line of the text that holds `needle`, counted from 1.
-fn line_of(text: &str, needle: &str) -> Result<usize, String> {
-    let at = text.lines().position(|line| line.contains(needle)).ok_or_else(|| format!("{needle} is not in the text"))?;
-    at.checked_add(1).ok_or_else(|| String::from("a line beyond range"))
+fn line_of(text: &str, needle: &str) -> Result<usize, Failure> {
+    let at = text.lines().position(|line| line.contains(needle)).ok_or_else(|| Failure::missing("line of the needle", text).within(needle))?;
+    at.checked_add(1).ok_or_else(|| Failure::overflow("a line's number"))
 }
 
 /// The refusal is `fault`, with its code, on `line`, naming `field`.
-fn want(refused: &Refused, fault: Fault, code: &str, line: usize, field: &str) -> Result<(), String> {
+fn want(refused: &Refused, fault: Fault, code: &str, line: usize, field: &str) -> Result<(), Failure> {
     if refused.fault() == fault && refused.code() == code && refused.line() == line && refused.field() == field {
         Ok(())
     } else {
-        Err(format!("want {fault:?} {code} on line {line} naming {field}, got {refused:?}"))
+        Err(Failure::unequal("the fault, its code, its line and its field", &(fault, code, line, field), refused))
     }
 }
 
 /// The kind version the compiled kind named `name` holds, read back by its class's own body.
-fn held(compiled: &Compiled, name: &str) -> Result<Held, String> {
-    let kind = compiled.kinds().iter().find(|each| each.name() == name).ok_or_else(|| format!("no kind {name}"))?;
-    Held::stored(kind.class().number(), kind.name(), 1, kind.body()).map_err(|rule| format!("{rule:?}"))
+fn held(compiled: &Compiled, name: &str) -> Result<Held, Failure> {
+    let kind = compiled.kinds().iter().find(|each| each.name() == name).ok_or_else(|| Failure::missing("kind", name))?;
+    Ok(Held::stored(kind.class().number(), kind.name(), 1, kind.body())?)
 }
 
 /// An account kind reads back as an entity that declares the value the file wrote: its measures are the ids the project's naming gives the
 /// currencies, its sides the file's, and a kind that writes no value declares none.
 #[test]
-fn correct_an_account_kind_reads_back_with_its_sides_and_measures() -> Result<(), String> {
+fn correct_an_account_kind_reads_back_with_its_sides_and_measures() -> Result<(), Failure> {
     let names = Names::of(id::issue());
     let made = compiled(&bank(), &names)?;
-    let (won, dollar) = (names.measure("KRW").map_err(shown)?, names.measure("USD").map_err(shown)?);
+    let (won, dollar) = (names.measure("KRW")?, names.measure("USD")?);
     match held(&made, "Account")? {
         Held::Entity(version) => {
             let body = version.body();
             let sides = body.sides();
             if !body.measured(won) || !body.measured(dollar) || sides.owe() != &Permit::Refused || sides.hold() != &Permit::Allowed {
-                return Err(format!("want an account that holds KRW and USD, may not owe, may hold; got {body:?}"));
+                return Err(Failure::unequal("an account", "one that holds KRW and USD, may not owe, may hold", body));
             }
         }
-        Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Err(String::from("want an entity")),
+        Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Err(Failure::missing("entity", "Account")),
     }
     match held(&made, "Source")? {
         Held::Entity(version) if version.body().sides().owe() == &Permit::Allowed && version.body().sides().hold() == &Permit::Refused => {}
-        Held::Entity(_) | Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Err(String::from("want a source that may owe and may not hold")),
+        Held::Entity(_) | Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Err(Failure::missing("entity that may owe and may not hold", "Source")),
     }
     match held(&made, "WonOnly")? {
         Held::Entity(version) if version.body().measured(won) && !version.body().measured(dollar) => {}
-        Held::Entity(_) | Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Err(String::from("want an account that holds won only")),
+        Held::Entity(_) | Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => return Err(Failure::missing("entity that holds won only", "WonOnly")),
     }
     match held(&made, "Plain")? {
         Held::Entity(version) if *version.body().value() == Valued::Undeclared => Ok(()),
-        Held::Entity(_) | Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => Err(String::from("want a kind that declares no value")),
+        Held::Entity(_) | Held::Agent(_) | Held::Membership(_) | Held::Operation(_) | Held::Transaction(_) | Held::Trigger(_) => Err(Failure::missing("entity that declares no value", "Plain")),
     }
 }
 
 /// The measures the file names are each once, in the order the file first names them, and each kind lists the ids of its own.
 #[test]
-fn correct_the_measures_of_the_file_are_each_once_and_each_kind_lists_its_own() -> Result<(), String> {
+fn correct_the_measures_of_the_file_are_each_once_and_each_kind_lists_its_own() -> Result<(), Failure> {
     let names = Names::of(id::issue());
     let made = compiled(&bank(), &names)?;
     let listed: Vec<&str> = made.measures().iter().map(|(_measure, name)| name.as_str()).collect();
     if listed != ["KRW", "USD"] {
-        return Err(format!("want KRW and USD once each, got {listed:?}"));
+        return Err(Failure::unequal("the measures, once each", &["KRW", "USD"], &listed));
     }
     for (measure, name) in made.measures() {
-        if *measure != names.measure(name).map_err(shown)? {
-            return Err(format!("{name}: want the project's id, got {measure}"));
+        if *measure != names.measure(name)? {
+            return Err(Failure::unequal("the project's id of a measure", &names.measure(name)?, measure).within(name));
         }
     }
     let own: Vec<(&str, usize)> = made.kinds().iter().map(|each| (each.name(), each.measures().len())).collect();
     if own != [("Account", 2), ("Source", 2), ("WonOnly", 1), ("Plain", 0), ("Entry", 0)] {
-        return Err(format!("want each kind's measures counted, got {own:?}"));
+        return Err(Failure::unequal("each kind's measures, counted", &[("Account", 2), ("Source", 2), ("WonOnly", 1), ("Plain", 0), ("Entry", 0)], &own));
     }
     Ok(())
 }
@@ -177,21 +177,21 @@ fn correct_the_measures_of_the_file_are_each_once_and_each_kind_lists_its_own() 
 /// A currency's name is the project's alone: the same name in one project is one id, in another project another, and a fact of the same
 /// letters is never the measure.
 #[test]
-fn deterministic_a_measure_is_one_id_in_a_project_and_never_a_fact() -> Result<(), String> {
+fn deterministic_a_measure_is_one_id_in_a_project_and_never_a_fact() -> Result<(), Failure> {
     let (one, other) = (Names::of(id::issue()), Names::of(id::issue()));
-    let again = one.measure("KRW").map_err(shown)? == one.measure("KRW").map_err(shown)?;
-    let apart = one.measure("KRW").map_err(shown)? != other.measure("KRW").map_err(shown)?;
-    let never_fact = one.measure("KRW").map_err(shown)? != one.attribute("krw").map_err(shown)?;
+    let again = one.measure("KRW")? == one.measure("KRW")?;
+    let apart = one.measure("KRW")? != other.measure("KRW")?;
+    let never_fact = one.measure("KRW")? != one.attribute("krw")?;
     if !(again && apart && never_fact) {
-        return Err(format!("want one id a project, another in another, never a fact's: {again} {apart} {never_fact}"));
+        return Err(Failure::unequal("one id a project, another in another, never a fact's", &(true, true, true), &(again, apart, never_fact)));
     }
     // The vectors the SDKs hold (sdk/python/tests/test_money.py, sdk/typescript/test/money.test.ts): the front's ids are theirs.
-    let project = id::parse("01950000-0000-7000-8000-000000000a11").map_err(shown)?;
+    let project = id::parse("01950000-0000-7000-8000-000000000a11")?;
     let vectors = [("KRW", "00000000-0000-7d15-90ab-633aa7c2a891"), ("USD", "00000000-0000-7299-810f-5d52022ccda7")];
     for (name, want) in vectors {
-        let got = Names::of(project).measure(name).map_err(shown)?;
+        let got = Names::of(project).measure(name)?;
         if got.to_string() != want {
-            return Err(format!("{name}: want {want}, got {got}"));
+            return Err(Failure::unequal("the id of a measure", want, &got).within(name));
         }
     }
     Ok(())
@@ -200,32 +200,32 @@ fn deterministic_a_measure_is_one_id_in_a_project_and_never_a_fact() -> Result<(
 /// A transaction kind reads back through the transaction unit's own door: the effects the file wrote, and the facts it may state but its
 /// state.
 #[test]
-fn correct_a_transaction_kind_reads_back_with_its_effects_and_facts() -> Result<(), String> {
+fn correct_a_transaction_kind_reads_back_with_its_effects_and_facts() -> Result<(), Failure> {
     let names = Names::of(id::issue());
     let made = compiled(&bank(), &names)?;
-    let entry = made.kinds().iter().find(|each| each.name() == "Entry").ok_or_else(|| String::from("no kind Entry"))?;
+    let entry = made.kinds().iter().find(|each| each.name() == "Entry").ok_or_else(|| Failure::missing("kind", "Entry"))?;
     if entry.class() != Class::Transaction {
-        return Err(format!("want the transaction class, got {:?}", entry.class()));
+        return Err(Failure::unequal("the class of Entry", &Class::Transaction, &entry.class()));
     }
     let kind = held(&made, "Entry")?;
     match &kind {
         Held::Transaction(version) => {
             let body = version.body();
-            let (memo, status) = (names.attribute("memo").map_err(shown)?, names.attribute("status").map_err(shown)?);
-            let named = kind.named_attributes();
-            if !body.allows(Effect::Value) || body.allows(Effect::Fact) || body.allows(Effect::Membership) || !named.contains(&memo) || named.contains(&status) {
-                return Err(format!("want value alone allowed and the memo stated, not the state; got {body:?}"));
+            let (memo, status) = (names.attribute("memo")?, names.attribute("status")?);
+            let stated = kind.named_attributes();
+            if !body.allows(&Effect::Value) || body.allows(&Effect::Fact) || body.allows(&Effect::Membership) || !stated.contains(&memo) || stated.contains(&status) {
+                return Err(Failure::unequal("the transaction kind", "value alone allowed and the memo stated, not the state", body));
             }
             Ok(())
         }
-        Held::Agent(_) | Held::Entity(_) | Held::Membership(_) | Held::Operation(_) | Held::Trigger(_) => Err(String::from("want a transaction kind")),
+        Held::Agent(_) | Held::Entity(_) | Held::Membership(_) | Held::Operation(_) | Held::Trigger(_) => Err(Failure::missing("transaction kind", "Entry")),
     }
 }
 
 /// A transaction kind with no effects written, an entity that writes effects, and a transaction that writes value are each refused
 /// `ShapeWrong` (JG1541) on the kind's field, at the line of the field where the kind writes it, at the kind's name where it writes none.
 #[test]
-fn correct_a_part_of_another_atom_is_refused_on_its_field() -> Result<(), String> {
+fn correct_a_part_of_another_atom_is_refused_on_its_field() -> Result<(), Failure> {
     let missing = file(&[Kind::of("Entry", "transaction")]);
     want(&refused_parse(&missing)?, Fault::ShapeWrong, "JG1541", line_of(&missing, "\"Entry\"")?, "kinds.Entry.effects")?;
     let misplaced = file(&[Kind::of("Account", "entity").with("effects", json!(["value"]))]);
@@ -236,7 +236,7 @@ fn correct_a_part_of_another_atom_is_refused_on_its_field() -> Result<(), String
 
 /// A currency written in lowercase is refused `MeasureNameMalformed` (JG1557), on the kind's value.
 #[test]
-fn correct_a_currency_named_in_lowercase_is_refused() -> Result<(), String> {
+fn correct_a_currency_named_in_lowercase_is_refused() -> Result<(), Failure> {
     let text = file(&[Kind::of("Account", "entity").valued(false, true, &["krw"])]);
     want(&refused_compile(&text)?, Fault::MeasureNameMalformed, "JG1557", line_of(&text, "\"value\"")?, "kinds.Account.value")
 }
@@ -244,7 +244,7 @@ fn correct_a_currency_named_in_lowercase_is_refused() -> Result<(), String> {
 /// Measures that the kind's sides cannot hold, a measure named twice, and a transaction kind that allows nothing are each the kind unit's
 /// own refusal, passed whole.
 #[test]
-fn correct_the_kind_unit_refuses_what_its_sides_cannot_hold() -> Result<(), String> {
+fn correct_the_kind_unit_refuses_what_its_sides_cannot_hold() -> Result<(), Failure> {
     for (text, want) in [
         (file(&[Kind::of("Account", "entity").valued(false, false, &["KRW"])]), KindRefusal::Unsatisfiable),
         (file(&[Kind::of("Account", "entity").valued(false, true, &[])]), KindRefusal::Unsatisfiable),
@@ -253,7 +253,7 @@ fn correct_the_kind_unit_refuses_what_its_sides_cannot_hold() -> Result<(), Stri
     ] {
         let refused = refused_compile(&text)?;
         if refused.fault() != Fault::Kind(want.clone()) {
-            return Err(format!("want the kind unit's {want:?}, got {refused:?}"));
+            return Err(Failure::unequal("the kind unit's refusal", &want, &refused));
         }
     }
     Ok(())
@@ -261,8 +261,8 @@ fn correct_the_kind_unit_refuses_what_its_sides_cannot_hold() -> Result<(), Stri
 
 /// A value that names a part the file does not take is refused `ShapeWrong`: no field is guessed.
 #[test]
-fn correct_a_value_with_a_part_the_file_does_not_take_is_refused() -> Result<(), String> {
-    let text = file(&[Kind::of("Account", "entity").with("value", json!({"owe": false, "hold": true, "measures": ["KRW"], "rate": 2}))]);
+fn correct_a_value_with_a_part_the_file_does_not_take_is_refused() -> Result<(), Failure> {
+    let text = file(&[Kind::of("Account", "entity").with("value", json!({"owe": false, "hold": true, "measures": ["KRW"], "rate": 2_i64}))]);
     let refused = refused_parse(&text)?;
-    if refused.fault() == Fault::ShapeWrong { Ok(()) } else { Err(format!("want ShapeWrong, got {refused:?}")) }
+    if refused.fault() == Fault::ShapeWrong { Ok(()) } else { Err(Failure::unequal("the fault", &Fault::ShapeWrong, &refused)) }
 }

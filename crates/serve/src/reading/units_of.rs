@@ -17,7 +17,7 @@ impl Front {
     /// read from the units' start rows by the kind's name.
     pub(crate) async fn units_of(&self, wall: Uuid, asked: KindRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, asked.read().received()).await?;
+        let reader = self.proven(&opened, asked.read().received(), &action::operation::Operation::Read).await?;
         let carriages = self.carriages(&opened).await?;
         if !carriages.names().contains(asked.kind()) {
             return Err(Refusal::KindUnknown);

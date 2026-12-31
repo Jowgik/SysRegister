@@ -20,12 +20,6 @@ impl ReadScope {
         Self { opens, owns }
     }
 
-    /// The scope of every one of `attributes` over the whole wall.
-    #[must_use]
-    pub(crate) fn whole(attributes: BTreeSet<Uuid>) -> Self {
-        Self { opens: attributes.into_iter().map(|attribute| (attribute, Reach::Wall)).collect(), owns: BTreeSet::new() }
-    }
-
     /// Whether the agent holds a read grant at all.
     #[must_use]
     pub fn holds(&self) -> bool {

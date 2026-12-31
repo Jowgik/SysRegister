@@ -7,9 +7,9 @@ use std::io::{Error, ErrorKind};
 /// What the front answered in one span: every request counted, and of them those answered 4xx and those answered 5xx.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
-    pub(super) requests: u64,
-    pub(super) client_errors: u64,
-    pub(super) server_errors: u64,
+    pub(crate) requests: u64,
+    pub(crate) client_errors: u64,
+    pub(crate) server_errors: u64,
 }
 
 /// One more of `count`.
@@ -33,7 +33,8 @@ pub(super) fn fold_answered(lines: &[Line], start_micros: i64, end_micros: i64) 
             | Entry::Reads(_)
             | Entry::Acts(_)
             | Entry::Writes(_)
-            | Entry::HeadStoreBytes(_) => {
+            | Entry::HeadStoreBytes(_)
+            | Entry::GateTimeouts(_) => {
                 return Err(Error::new(ErrorKind::InvalidData, "a usage entry is not an answered request"));
             }
         };

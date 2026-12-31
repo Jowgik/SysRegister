@@ -3,6 +3,7 @@
 use crate::usage::entry::Entry;
 use crate::usage::line::Line;
 use std::io::{Error, ErrorKind};
+use std::time::Duration;
 
 /// The state a wake or pause event leaves the product in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,9 +14,29 @@ pub enum WakeState {
     Paused,
 }
 
-/// Folds the awake ledger: awake seconds, paused seconds, latest wake and latest pause. The spans are summed in the ledger's
+/// How a product spent one span, each time in whole seconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spent {
+    /// How long the product was awake.
+    pub(crate) awake: Duration,
+    /// How long the product was paused.
+    pub(crate) paused: Duration,
+}
+
+/// What the awake ledger folds to over one span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AwakeFold {
+    /// How the product spent the span.
+    pub(super) spent: Spent,
+    /// The latest wake at or before the span's end, in the ledger's microseconds.
+    pub(super) last_wake: Option<i64>,
+    /// The latest pause at or before the span's end, in the ledger's microseconds.
+    pub(super) last_pause: Option<i64>,
+}
+
+/// Folds the awake ledger: time awake, time paused, latest wake and latest pause. The spans are summed in the ledger's
 /// microseconds and each total is answered in whole seconds, the part below a second left out.
-pub(super) fn fold_awake(lines: &[Line], start_micros: i64, end_micros: i64) -> Result<(u64, u64, Option<i64>, Option<i64>), Error> {
+pub(super) fn fold_awake(lines: &[Line], start_micros: i64, end_micros: i64) -> Result<AwakeFold, Error> {
     let mut events: Vec<(i64, WakeState)> = Vec::new();
     for parsed in lines {
         let state = match parsed.entry {
@@ -27,7 +48,8 @@ pub(super) fn fold_awake(lines: &[Line], start_micros: i64, end_micros: i64) -> 
             | Entry::Reads(_value)
             | Entry::Acts(_value)
             | Entry::Writes(_value)
-            | Entry::HeadStoreBytes(_value) => {
+            | Entry::HeadStoreBytes(_value)
+            | Entry::GateTimeouts(_value) => {
                 return Err(Error::new(ErrorKind::InvalidData, "a usage entry is not a wake or a pause"));
             }
             Entry::Answered(_status) => {
@@ -70,12 +92,12 @@ pub(super) fn fold_awake(lines: &[Line], start_micros: i64, end_micros: i64) -> 
         Some(WakeState::Paused) => add_elapsed(&mut paused, since, end_micros)?,
         None => {}
     }
-    Ok((whole_seconds(awake), whole_seconds(paused), last_wake, last_pause))
+    Ok(AwakeFold { spent: Spent { awake: whole_seconds(awake), paused: whole_seconds(paused) }, last_wake, last_pause })
 }
 
 /// The whole seconds in `micros` microseconds.
-fn whole_seconds(micros: u64) -> u64 {
-    std::time::Duration::from_micros(micros).as_secs()
+const fn whole_seconds(micros: u64) -> Duration {
+    Duration::from_secs(Duration::from_micros(micros).as_secs())
 }
 
 /// Adds the span from `from` to `to` to `total`.

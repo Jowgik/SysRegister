@@ -1,7 +1,8 @@
 //! What a read request carries, held as data.
 
 use crate::listing::Listing;
-use crate::{app_users, byname, deploy, keys, query};
+use crate::route::{Sent, body};
+use crate::{app_users, byname, deploy, effects, keys, query};
 use base::id::Uuid;
 use contract::wire::{self, Environment, Read as SignedRead};
 
@@ -50,14 +51,14 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Developer>,
     },
     /// A product's addition, its body unread until its proof is proven.
     Products {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Products>,
     },
     /// The products of an organization, its query unread until its proof is proven.
     ProductsOf {
@@ -73,7 +74,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Members>,
     },
     /// A product's live wall, its body unread until its proof is proven.
     Live {
@@ -82,7 +83,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Live>,
     },
     /// A new key of a product, its body unread until its proof is proven.
     NewKey {
@@ -91,7 +92,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::NewKey>,
     },
     /// The keys of a product.
     KeysOf {
@@ -109,7 +110,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::EndKey>,
     },
     /// A product's delete, its body unread until its proof is proven (ADR 0011).
     Delete {
@@ -118,7 +119,18 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Delete>,
+    },
+    /// A typed effect act on a wall.
+    Effect {
+        /// The wall acted on.
+        wall: Uuid,
+        /// Which effect act.
+        action: effects::EffectRoute,
+        /// The signed proof of the wall's key.
+        received: trigger::claim::Received,
+        /// The body, unread until its proof is proven.
+        body: Sent<body::EffectReserve>,
     },
     /// An act by names.
     NamedAct {
@@ -266,7 +278,18 @@ pub enum Parsed {
         /// The proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::WebhookAdd>,
+    },
+    /// An endpoint of a wall enabled again.
+    WebhookEnable {
+        /// The wall changed.
+        wall: Uuid,
+        /// The endpoint enabled.
+        endpoint: Uuid,
+        /// The proof.
+        received: trigger::claim::Received,
+        /// The body.
+        body: Sent<body::WebhookEnable>,
     },
     /// A wall's readiness runs.
     ReadinessList {
@@ -282,7 +305,7 @@ pub enum Parsed {
         /// The proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::ReadinessAdd>,
     },
     /// An export asked for.
     ExportAdd {
@@ -291,7 +314,7 @@ pub enum Parsed {
         /// The proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::ExportAdd>,
     },
     /// A wall's dump to plain Postgres through one act of its sequence.
     ExportDump {
@@ -311,7 +334,7 @@ pub enum Parsed {
         /// The proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::VerifyAdd>,
     },
     /// A wall's request telemetry.
     Telemetry {
@@ -332,7 +355,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Invited>,
     },
     /// A product's rename, its body unread until its proof is proven.
     Rename {
@@ -341,7 +364,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Rename>,
     },
     /// A product's stop, its body unread until its proof is proven (ADR 0017).
     Stop {
@@ -350,7 +373,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Stop>,
     },
     /// A stopped product's restore, its body unread until its proof is proven (ADR 0017).
     Restore {
@@ -359,7 +382,43 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::Restore>,
+    },
+    /// A product's stop on the order of the platform's administration, its body unread until its proof is proven (ADR 0017).
+    AdminStop {
+        /// The product.
+        product: Uuid,
+        /// The portal's proof.
+        received: trigger::claim::Received,
+        /// The body.
+        body: Sent<body::AdminStop>,
+    },
+    /// A stopped product's restore on the order of the platform's administration, its body unread until its proof is proven (ADR 0017).
+    AdminRestore {
+        /// The product.
+        product: Uuid,
+        /// The portal's proof.
+        received: trigger::claim::Received,
+        /// The body.
+        body: Sent<body::AdminRestore>,
+    },
+    /// A product's delete on the order of the platform's administration, its body unread until its proof is proven.
+    AdminDelete {
+        /// The product.
+        product: Uuid,
+        /// The portal's proof.
+        received: trigger::claim::Received,
+        /// The body.
+        body: Sent<body::AdminDelete>,
+    },
+    /// A product's definitions rollback on the order of the platform's administration.
+    AdminRollback {
+        /// The product.
+        product: Uuid,
+        /// The portal's proof.
+        received: trigger::claim::Received,
+        /// The body.
+        body: Sent<body::AdminRollback>,
     },
     /// A member's removal from a product, its body unread until its proof is proven.
     RemoveMember {
@@ -370,7 +429,7 @@ pub enum Parsed {
         /// The portal's proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::RemoveMember>,
     },
     /// The keys of an agent and the grants it was given.
     AgentKeys {
@@ -445,6 +504,15 @@ pub enum Parsed {
         /// The raw query.
         query: Option<String>,
     },
+    /// A graph read: one query tree over the wall (ADR 0019).
+    Graph {
+        /// The wall read.
+        wall: Uuid,
+        /// The proof, over the body's exact bytes.
+        received: trigger::claim::Received,
+        /// The body, the query tree, unread until the proof is proven.
+        body: Sent<body::Graph>,
+    },
     /// The acts of one page of the environments over a window, on the portal's order.
     Operations {
         /// The portal's proof.
@@ -459,7 +527,7 @@ pub enum Parsed {
         /// The proof.
         received: trigger::claim::Received,
         /// The body.
-        body: Vec<u8>,
+        body: Sent<body::TokenKeyAdd>,
     },
     /// A wall's token keys.
     TokenKeys {
@@ -467,6 +535,17 @@ pub enum Parsed {
         wall: Uuid,
         /// The proof.
         received: trigger::claim::Received,
+    },
+    /// New settings asked for a wall's token key, its body unread until its proof is proven.
+    TokenKeySettings {
+        /// The wall the token key is of.
+        wall: Uuid,
+        /// The token key's publishable id.
+        publishable: Uuid,
+        /// The proof.
+        received: trigger::claim::Received,
+        /// The body.
+        body: Sent<body::TokenKeySettings>,
     },
     /// An app user's sign-in, whose proof is its ID token.
     SignIn {

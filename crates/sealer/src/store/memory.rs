@@ -34,15 +34,15 @@ impl MemoryHeads {
 
 impl HeadSource for MemoryHeads {
     // In memory the answer is at hand: the future is ready when made.
-    fn latest(&self, wall: Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<seal::head::Anchored, seal::refusal::Refusal>> + Send + '_>> {
-        let anchored = match self.walls.get(&wall).and_then(|held| held.last_key_value()) {
+    fn latest(&self, wall: Uuid) -> Pin<Box<dyn Future<Output = Result<Anchored, Refusal>> + Send + '_>> {
+        let anchored = match self.walls.get(&wall).and_then(BTreeMap::last_key_value) {
             None => Anchored::Nothing,
             Some((_number, head)) => Anchored::Latest(head.clone()),
         };
         Box::pin(std::future::ready(Ok(anchored)))
     }
 
-    fn at(&self, wall: Uuid, number: i64) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<seal::head::Anchored, seal::refusal::Refusal>> + Send + '_>> {
+    fn at(&self, wall: Uuid, number: i64) -> Pin<Box<dyn Future<Output = Result<Anchored, Refusal>> + Send + '_>> {
         let anchored = match self.walls.get(&wall).and_then(|held| held.get(&number)) {
             None => Anchored::Nothing,
             Some(head) => Anchored::Latest(head.clone()),
@@ -59,18 +59,18 @@ impl MemoryHeads {
     pub fn write(&mut self, head: SignedHead) -> Result<(), Refusal> {
         let _published = head.published(&self.key)?;
         let number = head.head().sequence();
-        let held = self.wall_mut(head.head().wall());
-        let latest = match held.last_key_value() {
+        let by_number = self.wall_mut(head.head().wall());
+        let latest = match by_number.last_key_value() {
             Some((last, _head)) => Latest::At(*last),
             None => Latest::Nothing,
         };
-        match head.placed(latest)? {
-            Placed::Written => match held.get(&number) {
-                Some(written) => head.settled(Stands::Present(written)),
-                None => head.settled(Stands::Absent),
+        match head.placed(&latest)? {
+            Placed::Written => match by_number.get(&number) {
+                Some(written) => head.settled(&Stands::Present(written)),
+                None => head.settled(&Stands::Absent),
             },
             Placed::Next => {
-                let _new = held.insert(number, head);
+                let _new = by_number.insert(number, head);
                 Ok(())
             }
         }

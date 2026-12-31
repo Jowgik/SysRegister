@@ -1,24 +1,27 @@
 //! The serving of one connection over HTTP.
 
 use super::limits::Limits;
+use super::taking::Taking;
 use super::unread::Unread;
 use super::unserved::Unserved;
 use super::whole::whole;
+use contract::refusal::Refusal;
 use hyper::body::Incoming;
 use hyper::header::{CONNECTION, HeaderValue};
 use hyper::http::request::Parts;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper::{Request, Response, StatusCode};
+use hyper::{Request, Response};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::convert::Infallible;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::net::TcpStream;
 
 /// The answer to a request whose body was not sent within the read deadline, of a server that has none of its own: a bare 408.
 pub(super) fn slow() -> Response<String> {
     let mut response = Response::new(String::new());
-    *response.status_mut() = StatusCode::REQUEST_TIMEOUT;
+    *response.status_mut() = Refusal::BodySlow.status();
     response
 }
 
@@ -29,7 +32,7 @@ fn closing(mut response: Response<String>) -> Response<String> {
 }
 
 /// One connection served over HTTP/1.1 until it ends: its first byte within the read deadline, each head within the idle time, each body,
-/// of at most `longest` bytes, within the read deadline. `answer` is given the request with its body, and takes the time it takes; `late`
+/// of at most `longest` bytes, within the read deadline, and each write of an answer taken within the idle time. `answer` is given the request with its body, and takes the time it takes; `late`
 /// is given the head of a request whose body did not come within the deadline, and its connection is closed after the answer.
 pub(super) async fn connection<A, F, L, G>(stream: TcpStream, limits: Limits, longest: usize, answer: A, late: L) -> Result<(), Unserved>
 where
@@ -49,5 +52,8 @@ where
             })
         }
     });
-    http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(limits.idle).serve_connection(TokioIo::new(stream), service).await.map_err(Unserved::Failed)
+    let untaken = AtomicBool::new(false);
+    let taking = TokioIo::new(Taking::new(stream, limits.idle, &untaken));
+    let served = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(limits.idle).serve_connection(taking, service).await;
+    served.map_err(|failed| if untaken.load(Ordering::Relaxed) { Unserved::Untaken } else { Unserved::Failed(failed) })
 }

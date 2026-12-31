@@ -4,6 +4,7 @@
 use crate::cause::Cause;
 use crate::command::{Content, Keying};
 use crate::halt::Halt;
+use crate::key_meta::KeyMetaRow;
 use crate::kind_rules::kinds::Held;
 use crate::memory::Memory;
 use base::id::Uuid;
@@ -19,6 +20,7 @@ use trigger::refusal::Refusal as TriggerRefusal;
 #[derive(Debug, Clone)]
 pub struct Keyed {
     begun: Vec<KeyRow>,
+    metas: Vec<KeyMetaRow>,
     ended: Vec<KeyEndRow>,
 }
 
@@ -31,7 +33,7 @@ impl Keyed {
     /// `Halt::Rule` with the trigger unit's refusal (`KeyIdAmbiguous`, `KeyUnknown`, `KeyEnded`, `KeyEndsBeforeStart`); the
     /// engine's failure when the rows memory holds do not fold to a set of keys.
     pub(crate) fn of(by: &Header<Cause, base::mark::Lent>, content: &Content, memory: &Memory) -> Result<Self, Halt> {
-        let mut made = Self { begun: Vec::new(), ended: Vec::new() };
+        let mut made = Self { begun: Vec::new(), metas: Vec::new(), ended: Vec::new() };
         if content.keyings().is_empty() {
             return Ok(made);
         }
@@ -48,7 +50,23 @@ impl Keyed {
                     if held.holds(public.id()) || !begun.insert(public.id()) {
                         return Err(Halt::Rule(Cause::Trigger(TriggerRefusal::KeyIdAmbiguous)));
                     }
+                    if held.holds_public_for_another(public) {
+                        return Err(Halt::Rule(Cause::Trigger(TriggerRefusal::KeyPublicKeyHeld)));
+                    }
                     made.begun.push(KeyRow::new(wall, tx, (**public).clone(), at).map_err(|refused| Halt::Rule(Cause::Trigger(refused)))?);
+                }
+                Keying::Named { public, meta } => {
+                    if !Self::started_agent(memory, public.agent()) {
+                        return Err(Halt::Rule(Cause::Trigger(TriggerRefusal::KeyAgentNotStarted)));
+                    }
+                    if held.holds(public.id()) || !begun.insert(public.id()) {
+                        return Err(Halt::Rule(Cause::Trigger(TriggerRefusal::KeyIdAmbiguous)));
+                    }
+                    if held.holds_public_for_another(public) {
+                        return Err(Halt::Rule(Cause::Trigger(TriggerRefusal::KeyPublicKeyHeld)));
+                    }
+                    made.begun.push(KeyRow::named(wall, tx, (**public).clone(), at, (**meta).clone()));
+                    made.metas.push(KeyMetaRow::new(wall, public.id(), (**meta).clone()));
                 }
                 Keying::End(id) => {
                     let key = held.named(*id).map_err(|unknown| Halt::Rule(Cause::Trigger(unknown)))?;
@@ -92,8 +110,11 @@ impl Keyed {
     /// # Errors
     /// The sink's refusal of a row.
     pub(crate) fn put_into<K: Sink>(&self, sink: &mut K) -> Result<(), K::Refusal> {
-        let Self { begun, ended } = self;
+        let Self { begun, metas, ended } = self;
         for row in begun {
+            sink.put(row)?;
+        }
+        for row in metas {
             sink.put(row)?;
         }
         for row in ended {

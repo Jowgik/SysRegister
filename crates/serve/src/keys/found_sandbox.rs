@@ -8,6 +8,7 @@ use base::id::Uuid;
 use contract::refusal::Refusal;
 use contract::wire::Environment;
 use serde_json::Value;
+use trigger::key::KeyMeta;
 
 impl Front {
     /// The sandbox wall `wall` of `developer` on `product`, founded by the product's keeper under its project. The developer who holds
@@ -19,7 +20,7 @@ impl Front {
     ///
     /// # Errors
     /// `ProductKeysUnheld` when the front made no keys of the product; the refusals of `ground`, `raised`, `begun` and `keys_stated`.
-    pub(crate) async fn found_sandbox(&self, product: Uuid, developer: Uuid, wall: Uuid) -> Result<(Uuid, Option<Value>), Refusal> {
+    pub(crate) async fn found_sandbox(&self, product: Uuid, developer: Uuid, wall: Uuid) -> Result<FoundedSandbox, Refusal> {
         let keeper = self.keeper_of(product).await?.ok_or(Refusal::ProductKeysUnheld)?;
         let ground = self.ground(wall, Environment::Sandbox, Some(&keeper)).await?;
         let (halves, made) = if keeper.holder() == developer {
@@ -28,18 +29,27 @@ impl Front {
             match ground {
                 Ground::Founded { .. } => (Vec::new(), None),
                 Ground::Issued => {
-                    let made = Made::drawn(Target::Sandbox)?;
+                    let made = Made::drawn(&Target::Sandbox, KeyMeta::new(developer, "sandbox key", "joins a product's sandbox wall", "person", "read-write")?)?;
                     self.keys_stated(product, &[(Target::Sandbox, made.half().key())]).await?;
                     self.begun(&self.opened(keeper.project()).await?, &keeper, &[made.half()]).await?;
                     (vec![made.half()], Some(made))
                 }
             }
         };
-        let founding = self.raised(wall, ground, Under::Project(keeper.project()), &keeper, &halves).await?;
+        let founding = Box::pin(self.raised(wall, ground, Under::Project(keeper.project()), &keeper, &halves)).await?;
         let key = match made {
             Some(made) => Some(made.shown(keeper.project())?),
             None => None,
         };
-        Ok((founding, key))
+        Ok(FoundedSandbox { founding, key })
     }
+}
+
+/// A developer's sandbox wall founded (`Front::found_sandbox`).
+#[derive(Debug)]
+pub struct FoundedSandbox {
+    /// Its founding act's transaction.
+    pub(crate) founding: Uuid,
+    /// The Sandbox key drawn for a developer who joins, as the reply shows it.
+    pub(crate) key: Option<Value>,
 }

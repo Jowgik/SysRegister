@@ -74,7 +74,7 @@ pub trait Ranged: Equatable + Clone {
         ordered.sort_by_key(|span| (span.start(), span.end()));
         for pair in ordered.windows(2) {
             if let [first, second] = pair
-                && let Outcome::Holds = first.overlaps(second)
+                && !matches!(first.overlaps(second), Outcome::Holds)
             {
                 return Outcome::Refused(Refusal::MembersOverlap);
             }

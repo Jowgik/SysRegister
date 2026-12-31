@@ -112,7 +112,12 @@ async function developer(): Promise<Developer> {
   const [project, wall] = [issueId(), issueId()];
   const bytes = Uint8Array.from([...file.key.exportSecret(), ...idBytes(project), ...idBytes(file.origin), ...idBytes(file.id)]);
   const text = `${SECRET_PREFIX}${toBase64(bytes).split("+").join("-").split("/").join("_").split("=").join("")}`;
-  const place = JSON.stringify({ key: file.id, name: keyNameOf("sandbox", file.id), environment: "sandbox", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } });
+  const place = JSON.stringify({ key: file.id, name: "dev service",
+    key_name: keyNameOf("sandbox", file.id),
+    reason: "a test key",
+    developer: issueId(),
+    tag: "service",
+    role: "read-write", environment: "sandbox", origin: file.origin, project: { wall: project, agent: issueId() }, environment_wall: { wall, agent: issueId() } });
   return { file, text, place, wall };
 }
 
@@ -165,7 +170,7 @@ function applied(seen: Seen, dev: Developer): Answer {
   if (seen.method === "GET" && seen.path === `/v1/walls/${dev.wall}/kinds`) {
     return { status: 200, body: kindsAnswer(dev, HELD) };
   }
-  return { status: 200, body: JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1 }) };
+  return { status: 200, body: JSON.stringify({ outcome: "applied", transaction: issueId(), time: 1, units: [], started: [] }) };
 }
 
 test("a call is one signed command to the acts route, at the version the wall holds, with the payment inside it and no body", async () => {

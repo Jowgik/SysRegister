@@ -7,7 +7,7 @@ use sea_query::{DynIden, Expr, ExprTrait, Func, SimpleExpr};
 
 /// Whether a fact type's value is at most 8 bytes: a time, an amount, a yes or no and a number are; text, bytes and a decimal are
 /// not.
-const fn bounded(fact_type: FactType) -> bool {
+const fn bounded(fact_type: &FactType) -> bool {
     match fact_type {
         FactType::Time | FactType::Amount | FactType::YesNo | FactType::Number => true,
         FactType::Text | FactType::Bytes | FactType::Decimal => false,
@@ -17,7 +17,7 @@ const fn bounded(fact_type: FactType) -> bool {
 /// Whether the number is the number of a type whose value is at most 8 bytes.
 fn bounded_number(number: i64) -> bool {
     match FactType::from_number(number) {
-        Ok(fact_type) => bounded(fact_type),
+        Ok(fact_type) => bounded(&fact_type),
         Err(_unnumbered) => false,
     }
 }

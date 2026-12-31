@@ -23,8 +23,8 @@ pub(super) fn describes(attributes: &BTreeMap<Uuid, Sensitivity>, operand: &Oper
         Operand::Present { holder: Holder::Member, .. }
         | Operand::AgentOfEarlier { holder: Holder::Member, .. }
         | Operand::ActAgent
-        | Operand::Holding { .. } => true,
-        Operand::Fact { holder: Holder::Member, .. }
+        | Operand::Holding { .. }
+        | Operand::Fact { holder: Holder::Member, .. }
         | Operand::Span { holder: Holder::Member, .. }
         | Operand::Identity(_)
         | Operand::ActTime

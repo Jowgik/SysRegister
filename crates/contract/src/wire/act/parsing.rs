@@ -17,7 +17,15 @@ impl Act {
     /// # Errors
     /// `BodyNotJson` (a first key included too); `NotBase64`; the engine's refusal of the bytes as a command; a proof's refusals.
     pub fn parse(body: &[u8], wall: Uuid, platform: Uuid) -> Result<Self, Refusal> {
-        match json(body)? {
+        Self::of(json(body)?, wall, platform)
+    }
+
+    /// The act of a body read, as `parse` reads one from its bytes.
+    ///
+    /// # Errors
+    /// As `parse`, but for `BodyNotJson`: the body is read.
+    pub fn of(body: ActBody, wall: Uuid, platform: Uuid) -> Result<Self, Refusal> {
+        match body {
             ActBody::Command(old) => Ok(Self { command: Sent::from(command(&old.command)?), factor: Self::second(old.second_factor, wall, platform)? }),
             ActBody::Body(written) => {
                 // The claim signs the hash its sender names; the engine's writer holds that hash to the body's own (`Written::hash`), so a

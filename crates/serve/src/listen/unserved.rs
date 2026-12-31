@@ -5,7 +5,7 @@
 pub enum Unserved {
     /// The client sent no byte within the read deadline.
     Silent,
-    /// The client took no byte of its answer within the read deadline.
+    /// The client took no byte of its answer: within the read deadline when it was turned away, for the idle time when it was served.
     Untaken,
     /// The socket failed.
     Socket(std::io::Error),

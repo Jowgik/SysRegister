@@ -12,14 +12,14 @@ use seal::publish::Published;
 /// # Errors
 /// `VerifyFileUnread` when it cannot be read.
 pub(super) fn file(path: &str) -> Result<Vec<u8>, Failure> {
-    std::fs::read(path).map_err(|_unread| Failure::VerifyFileUnread)
+    std::fs::read(path).map_err(|unread| Failure::VerifyFileUnread(unread.kind()))
 }
 
 /// The sealer's public key the file at `path` holds: its 32 bytes.
 ///
 /// # Errors
 /// `VerifyFileUnread`; the seal's `SealerKeyNotValid` for bytes that are no Ed25519 public key.
-pub(super) fn sealer(path: &str) -> Result<VerifyingKey, Failure> {
+pub fn sealer(path: &str) -> Result<VerifyingKey, Failure> {
     seal::head::sealer_key(&file(path)?).map_err(sealed)
 }
 
@@ -28,7 +28,7 @@ pub(super) fn sealer(path: &str) -> Result<VerifyingKey, Failure> {
 /// # Errors
 /// `VerifyFileUnread`; the wire's refusal of a file that is not the head's JSON; the refusals of `HeadAnswer::signed`; the seal's
 /// `HeadSignatureRefused` when the signature is not the sealer's.
-pub(super) fn published(key: &VerifyingKey, path: &str) -> Result<Published, Failure> {
+pub fn published(key: &VerifyingKey, path: &str) -> Result<Published, Failure> {
     let answer: HeadAnswer = wire::json(&file(path)?).map_err(Failure::refused)?;
     answer.signed().map_err(Failure::refused)?.published(key).map_err(sealed)
 }

@@ -159,8 +159,8 @@ impl Declared {
         let attributes: BTreeSet<Uuid> = attributes.iter().copied().collect();
         let measures: BTreeSet<Uuid> = measures.iter().copied().collect();
         let facts = attributes.iter().flat_map(|attribute| self.facts.of(*attribute).chain(built_in.get(attribute))).cloned().collect();
-        let measured = measures.iter().flat_map(|measure| self.measures.of(*measure)).cloned().collect();
-        Terms::of(wall, facts, &self.fact_ends, measured, &self.measure_ends)
+        let held_in = measures.iter().flat_map(|measure| self.measures.of(*measure)).cloned().collect();
+        Terms::of(wall, facts, &self.fact_ends, held_in,&self.measure_ends)
     }
 
     /// The attributes whose declarations stand and require their fact at a start (JG314).

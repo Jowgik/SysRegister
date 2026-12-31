@@ -21,7 +21,7 @@ impl Memory {
         };
         // A node is a unit of its Membership kind (design.md section 3): it is in a pool as a node member.
         // A member that never joined a node meets none.
-        let meets = |member: Member| match self.roster.nodes_of(member) {
+        let meets = |member: Member| match self.roster.nodes_of(&member) {
             Joined::Ever(nodes) => nodes.clone(),
             Joined::Never => BTreeSet::new(),
         };

@@ -28,7 +28,18 @@ impl Flight {
     }
 
     /// The batch that did not commit, taken apart for its recovery: how it ended, the decider's state before it and its commands.
-    pub(in crate::writer) fn unwound(self) -> (Refusal, Snap, Vec<Pending>) {
-        (self.cause(), self.snap, self.commands)
+    pub(in crate::writer) fn unwound(self) -> Unwound {
+        Unwound { cause: self.cause(), snap: self.snap, commands: self.commands }
     }
+}
+
+/// A batch that did not commit, taken apart (`Flight::unwound`).
+#[derive(Debug)]
+pub struct Unwound {
+    /// How it ended.
+    pub(in crate::writer) cause: Refusal,
+    /// The decider's state before it.
+    pub(in crate::writer) snap: Snap,
+    /// Its commands, in their order.
+    pub(in crate::writer) commands: Vec<Pending>,
 }

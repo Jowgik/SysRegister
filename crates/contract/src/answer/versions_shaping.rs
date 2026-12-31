@@ -4,6 +4,7 @@ use crate::answer::versions::{VersionAnswer, VersionFactAnswer, VersionsAnswer};
 use crate::names::name_of;
 use crate::refusal::Refusal;
 use crate::wire::base64;
+use base::fact::FactValue;
 use base::id::Uuid;
 use base::mark::Read as Marked;
 use engine::opening::Revealed;
@@ -25,7 +26,17 @@ impl VersionFactAnswer {
             Some(opened) => opened,
             None => row.value(),
         };
-        Self { attribute: row.attribute().to_string(), name, value_type: shown.fact_type().number(), value: base64(&shown.encode()), stance: row.stance().number(), line: row.line() }
+        Self::showing(row, name, shown)
+    }
+
+    /// The fact row `row` named by `labels`, its value as its row holds it: what a graph read shows.
+    pub(crate) fn stored(row: &FactRow<Marked>, labels: &BTreeMap<Uuid, String>) -> Self {
+        Self::showing(row, name_of(labels, row.attribute()).map(String::from), row.value())
+    }
+
+    /// The fact row `row` under `name`, its value shown as `value`: the one shaping of a fact row of a unit's version.
+    fn showing(row: &FactRow<Marked>, name: Option<String>, value: &FactValue) -> Self {
+        Self { attribute: row.attribute().to_string(), name, value_type: value.fact_type().number(), value: base64(&value.encode()), stance: row.stance().number(), line: row.line() }
     }
 }
 

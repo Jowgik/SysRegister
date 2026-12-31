@@ -344,6 +344,15 @@ def declaration_of(defined: Defined, attribute: Id) -> FactDeclaration | None:
     return None
 
 
+def fact_name_of(defined: Defined, attribute: Id) -> str | None:
+    """The fact name the definitions give `attribute`, or None when no kind of the file lists it."""
+    for kind in defined.kinds:
+        for fact in kind.facts:
+            if fact.attribute == attribute:
+                return fact.name
+    return None
+
+
 def kind_of(defined: Defined, name: str) -> DefinedKind | None:
     """The kind named `name` among the definitions, or None when the file holds none."""
     for each in defined.kinds:

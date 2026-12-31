@@ -27,7 +27,7 @@ mod rebuilt_holdings;
 mod repeat_touches;
 mod scan;
 pub mod tags;
-mod telling;
+pub mod telling;
 pub mod told;
 mod units_of;
 pub mod why;

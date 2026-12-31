@@ -18,9 +18,9 @@ impl Usher {
         Ok(TokenKeyAnswer {
             publishable: publishable.to_string(),
             settings: Terms::read(&self.terms.written()?, publishable)?.settings,
-            agent: self.ids.named(KeyNamed::Agent).to_string(),
-            origin: self.ids.named(KeyNamed::Origin).to_string(),
-            key: self.ids.named(KeyNamed::Id).to_string(),
+            agent: self.ids.named(&KeyNamed::Agent).to_string(),
+            origin: self.ids.named(&KeyNamed::Origin).to_string(),
+            key: self.ids.named(&KeyNamed::Id).to_string(),
             public: STANDARD.encode(self.public()?),
             standing,
         })

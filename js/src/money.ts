@@ -16,17 +16,18 @@
 // JG1236 for an account whose kind declares no value, JG068 for a measure the wall does not declare. Several moves in one act are applied whole or refused whole. The SDK states no rate, rounds nothing and exchanges nothing (design-gates.md,
 // gate 2): the caller states every amount.
 
-import { fetchWithWake, Applied, Front } from "./client.js";
+import { Holding, holdingOf } from "./answers.js";
+import { answerHeld, fetchWithWake, Applied, Front, refusalOf } from "./client.js";
 import { Signer } from "./claim.js";
 import { Content, emptyContent, signCommand, Transfer } from "./command.js";
-import { lookedHash, NamedReadRequest } from "./developer.js";
-import { SregRefusal, checkedCode } from "./errors.js";
-import { Exact, parseExact } from "./exactjson.js";
-import { ExactMembers, exactWhole, isExactList, isExactObject, NUMBER_NOT_EXACT } from "./exactshape.js";
+import type { NamedReadRequest } from "./bodies.js";
+import { lookedHash } from "./developer.js";
+import { Held } from "./exactjson.js";
+import { exactWhole, NUMBER_NOT_EXACT } from "./exactshape.js";
 import { HEADER, JSON_MEDIA, STATUS } from "./http.js";
-import { Id, issueId, parseId } from "./id.js";
+import { Id, issueId } from "./id.js";
 import { SregOptions, Why } from "./jowgik.js";
-import { WireError } from "./json.js";
+import { Fields } from "./json.js";
 import { I64_LEAST, I64_MOST } from "./limits.js";
 import { measureOf } from "./measures.js";
 import { EnvironmentWallNotFounded, KeyPlace } from "./place.js";
@@ -43,13 +44,6 @@ export interface Move {
   readonly amount: bigint | number;
   readonly from: Id;
   readonly to: Id;
-}
-
-/** What an account holds in one currency now: its balance in whole minor units after the last transaction that moved value in it. */
-export interface Holding {
-  readonly measure: Id;
-  readonly balance: bigint;
-  readonly transaction: Id;
 }
 
 /** An entry with no move: an act that moves nothing is no entry. */
@@ -92,38 +86,9 @@ export function entryContent(reason: string, project: Id, moves: readonly Move[]
   return { ...emptyContent(reason), transfers };
 }
 
-/** The members of a JSON object read exactly, or that the value is no object. */
-function membersOf(value: Exact, where: string): ExactMembers {
-  if (!isExactObject(value)) {
-    throw new WireError(where, "not a JSON object");
-  }
-  return value;
-}
-
-/** The holdings of an unit's read: the answer's `holdings`, each balance read as the exact whole number it is. */
-export function holdingsOf(answer: Exact): readonly Holding[] {
-  const held = membersOf(answer, "a unit's read")["holdings"];
-  if (held === undefined || !isExactList(held)) {
-    throw new WireError("a unit's read", "no list holdings");
-  }
-  return held.map((each, at): Holding => {
-    const where = `holdings[${at}]`;
-    const row = membersOf(each, where);
-    const [measure, balance, transaction] = [row["measure"], row["balance"], row["transaction"]];
-    if (typeof measure !== "string" || typeof balance !== "bigint" || typeof transaction !== "string") {
-      throw new WireError(where, "wants a measure and a transaction as text and a balance as a whole number");
-    }
-    return { measure: parseId(measure), balance, transaction: parseId(transaction) };
-  });
-}
-
-/** The refusal a non-200 answer is: its code and the HTTP status of the code's class. */
-function refusalOf(status: number, answer: Exact, where: string): SregRefusal {
-  const code = membersOf(answer, where)["code"];
-  if (typeof code !== "string") {
-    throw new WireError(where, "a refusal with no code");
-  }
-  return new SregRefusal(checkedCode(code, where), status, { case: "front" });
+/** The holdings of a unit's read: the answer's `holdings`, each balance the exact whole number it is. */
+export function holdingsOf(answer: Held): readonly Holding[] {
+  return new Fields("a unit's read", answer).list("holdings").map((each) => holdingOf(each));
 }
 
 /** Where the key signs, and the environment's signer: read once, on the first call that needs them. */
@@ -181,11 +146,11 @@ export class Ledger {
     const route = routes.namedUnit;
     const target = pathOf(route, { wall, unit });
     const body: NamedReadRequest = { project: place.project.wall, names: [], proof: proofBody(environment.proof(lookedHash(unit, []))) };
-    const init: RequestInit = { method: route.method, headers: { [HEADER.contentType]: JSON_MEDIA }, body: JSON.stringify(body) };
+    const init: RequestInit = { method: route.method, redirect: "manual", headers: { [HEADER.contentType]: JSON_MEDIA }, body: JSON.stringify(body) };
     const reply = await fetchWithWake(`${this.#base}${target}`, init, route.method, target, true, this.#coldStartMs);
-    const answer = parseExact(reply.text);
+    const answer = answerHeld(route.method, target, reply.status, reply.text);
     if (reply.status !== STATUS.ok) {
-      throw refusalOf(reply.status, answer, `${route.method} ${target}`);
+      throw refusalOf({ status: reply.status, fields: new Fields(`${route.method} ${target}`, answer) });
     }
     return holdingsOf(answer);
   }

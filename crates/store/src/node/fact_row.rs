@@ -75,7 +75,7 @@ impl Reads for FactRow<Read> {
         use FactColumn as C;
         let (wall, node, version, attribute) = (cells.id(&C::Wall)?, cells.id(&C::Node)?, cells.int(&C::Version)?, cells.id(&C::Attribute)?);
         let fact_type = Refusal::fact_tag(cells.int(&C::FactType)?)?;
-        let fact = Fact::stored(attribute, fact_type, cells.bytes(&C::Value)?)?;
+        let fact = Fact::stored(attribute, &fact_type, cells.bytes(&C::Value)?)?;
         let stance = Stance::from_number(cells.int(&C::Stance)?)?;
         Self::stored(wall, node, version, cells.id(&C::Tx)?, fact, stance)
     }

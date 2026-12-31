@@ -4,7 +4,8 @@ use crate::command::initiated::Initiated;
 use crate::command::written::Written;
 use base::id::Uuid;
 use std::sync::Arc;
-use trigger::claim::{Received, Signer};
+use trigger::claim::{OperationKey, Received, Signer};
+use trigger::refusal::Refusal as TriggerRefusal;
 
 /// Where a command's trigger comes from (design.md E1, section 6 step 1): the origin's own signer, which signs the hash of the
 /// command as it stands when the command is sent, so it signs what it is shown; or a trigger delivered with its proof, signed
@@ -51,6 +52,19 @@ impl Origination {
             Self::Delivered(received) => received.claim().wall(),
             Self::Initiated(initiated) => initiated.wall,
             Self::Written(written) => written.received.claim().wall(),
+        }
+    }
+
+    /// The typed engine operation identity the command's trigger carries, or none when it names no key.
+    ///
+    /// # Errors
+    /// The trigger unit's refusal of the custom key's text.
+    pub(super) fn operation_key(&self) -> Result<Option<OperationKey>, TriggerRefusal> {
+        match self {
+            Self::Signs(signer) => signer.operation_key(),
+            Self::Delivered(received) => received.operation_key(),
+            Self::Initiated(initiated) => initiated.operation_key().map(Some),
+            Self::Written(written) => written.received().operation_key(),
         }
     }
 }

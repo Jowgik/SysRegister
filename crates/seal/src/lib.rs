@@ -12,6 +12,7 @@ pub mod head;
 pub mod leaves;
 pub mod publish;
 pub mod refusal;
+pub mod refusal_log;
 pub mod row;
 pub mod sequence;
 pub mod table;

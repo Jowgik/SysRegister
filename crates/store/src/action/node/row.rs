@@ -92,8 +92,15 @@ fn encode_grants(grants: &BTreeSet<Uuid>) -> Vec<u8> {
     out
 }
 
+/// What the combined payload of a mixed act holds.
+#[derive(Debug)]
+pub struct MixedSet {
+    operations: BTreeSet<Operation>,
+    grants: BTreeSet<Uuid>,
+}
+
 /// A combined mixed payload read back: its operations and its grants.
-fn decode_set(bytes: &[u8]) -> Result<(BTreeSet<Operation>, BTreeSet<Uuid>), Refusal> {
+fn decode_set(bytes: &[u8]) -> Result<MixedSet, Refusal> {
     let mut input = bytes;
     if input.number().map_err(Refusal::Unit)? != SET_CASE {
         return Err(Refusal::Unit(UnitRefusal::BodyMalformed));
@@ -101,7 +108,7 @@ fn decode_set(bytes: &[u8]) -> Result<(BTreeSet<Operation>, BTreeSet<Uuid>), Ref
     let operations = take_operations(&mut input)?;
     let grants = take_grants(&mut input)?;
     input.end().map_err(Refusal::Unit)?;
-    Ok((operations, grants))
+    Ok(MixedSet { operations, grants })
 }
 
 /// A single operation's grants payload read back.
@@ -160,7 +167,7 @@ impl<C: Cause, M> Stored for Row<C, M> {
                 .from(Column::Table, (Column::Wall, Column::Grant))
                 .to(GrantColumn::Table, (GrantColumn::Wall, GrantColumn::Node)),
         );
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<Column> {
@@ -248,7 +255,7 @@ impl<C: Cause> Reads for Row<C, Read> {
                 if grant.is_some() {
                     return Err(Refusal::UsedMalformed);
                 }
-                let (operations, grants) = decode_set(bytes)?;
+                let MixedSet { operations, grants } = decode_set(bytes)?;
                 let used = if grants.is_empty() { Used::Nothing } else { Used::Grants(grants) };
                 (Called::Many(operations), used)
             }

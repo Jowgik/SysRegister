@@ -10,6 +10,8 @@ pub struct Written {
     pub(super) received: Received,
     pub(super) body: Vec<u8>,
     ids: Vec<Uuid>,
+    /// The stored envelope this written command came from, none for a fresh body.
+    pub(super) stored: Option<crate::command::Stored>,
 }
 
 impl Written {
@@ -30,6 +32,6 @@ impl Written {
 
     /// This trigger as a parse that handed out `ids`, in order, makes it.
     pub(crate) const fn parsed(received: Received, body: Vec<u8>, ids: Vec<Uuid>) -> Self {
-        Self { received, body, ids }
+        Self { received, body, ids, stored: None }
     }
 }

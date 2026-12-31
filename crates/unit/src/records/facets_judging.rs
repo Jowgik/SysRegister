@@ -22,7 +22,7 @@ impl Facets {
     /// # Errors
     /// `TransitionRefused`.
     pub fn moves(&self, from: &str, to: &str) -> Result<(), Refusal> {
-        if self.steps_to(from, to) { Ok(()) } else { Err(Refusal::TransitionRefused) }
+        if self.final_states.contains(from) || !self.steps_to(from, to) { Err(Refusal::TransitionRefused) } else { Ok(()) }
     }
 
     /// The facts a unit starts with are the kind's: each attribute is one the kind describes, and the state fact is the first

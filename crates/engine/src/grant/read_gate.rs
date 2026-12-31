@@ -49,69 +49,45 @@ mod tests {
     use super::decide_read;
     use crate::grant::{ReadGrant, ReadScope, Reach};
     use base::id::{self, Uuid};
+    use node::refusal::Refusal as NodeRefusal;
     use std::collections::BTreeSet;
+    use support::failure::{Failure, same};
 
     #[test]
-    fn correct_a_read_gate_returns_only_covered_attributes_and_honours_reach() -> Result<(), String> {
+    fn correct_a_read_gate_returns_only_covered_attributes_and_honours_reach() -> Result<(), Failure> {
         let (walled, owned, other) = (id::issue(), id::issue(), id::issue());
         let wide = ReadGrant::of(id::issue(), vec![walled], Reach::Wall);
         let narrow = ReadGrant::of(id::issue(), vec![owned], Reach::Units);
         let held = [wide, narrow];
-        let opens = decide_read(&held, &[]).map_err(|_withheld| String::from("a reader holding grants was withheld"))?;
+        let opens = decide_read(&held, &[])?;
         let stranger = ReadScope::of(opens.clone(), BTreeSet::new());
-        if !stranger.reads(walled, other) {
-            return Err(String::from("a wall-wide grant did not open its attribute on a unit the reader does not own"));
-        }
-        if stranger.reads(owned, other) {
-            return Err(String::from("a units grant opened its attribute on a unit the reader does not own"));
-        }
-        let owner = ReadScope::of(opens, BTreeSet::from([owned]));
-        if !owner.reads(owned, owned) {
-            return Err(String::from("a units grant did not open its attribute on a unit the reader owns"));
-        }
-        if owner.reads(other, owned) {
-            return Err(String::from("a read returned an attribute no grant opens"));
-        }
-        if decide_read(&[], &[]).is_ok() {
-            return Err(String::from("an agent holding no grant was cleared"));
-        }
-        if decide_read(&held, &[other]).is_ok() {
-            return Err(String::from("a read of an attribute no grant opens was cleared"));
-        }
-        Ok(())
+        same("a wall-wide grant opens its attribute on a unit the reader does not own", &stranger.reads(walled, other), &true)?;
+        same("a units grant opens its attribute on a unit the reader does not own", &stranger.reads(owned, other), &false)?;
+        let holder = ReadScope::of(opens, BTreeSet::from([owned]));
+        same("a units grant opens its attribute on a unit the reader owns", &holder.reads(owned, owned), &true)?;
+        same("a read returns an attribute no grant opens", &holder.reads(other, owned), &false)?;
+        same("an agent holding no grant", &decide_read(&[], &[]).err(), &Some(NodeRefusal::NotGranted))?;
+        same("a read of an attribute no grant opens", &decide_read(&held, &[other]).err(), &Some(NodeRefusal::NotGranted))
     }
 
     #[test]
-    fn correct_a_narrow_grant_lists_only_reachable_units_and_only_its_attribute() -> Result<(), String> {
+    fn correct_a_narrow_grant_lists_only_reachable_units_and_only_its_attribute() -> Result<(), Failure> {
         // One read grant, one narrow: it opens one attribute over the units the reader owns, and the list holds units it owns and
         // units it does not.
         let (opened, closed, mine, theirs) = (id::issue(), id::issue(), id::issue(), id::issue());
         let narrow = ReadGrant::of(id::issue(), vec![opened], Reach::Units);
-        let opens = decide_read(&[narrow], &[]).map_err(|_withheld| String::from("a reader holding a narrow grant was withheld"))?;
+        let opens = decide_read(&[narrow], &[])?;
         let scope = ReadScope::of(opens, BTreeSet::from([mine]));
         let listed: Vec<Uuid> = [mine, theirs].into_iter().filter(|unit| scope.reaches(*unit)).collect();
-        if listed != vec![mine] {
-            return Err(format!("a narrow grant listed {listed:?}, want only the owned unit {mine}"));
-        }
-        if !scope.reads(opened, mine) {
-            return Err(String::from("a narrow grant did not open its one attribute on the unit it reaches"));
-        }
-        if scope.reads(closed, mine) {
-            return Err(String::from("a narrow grant opened an attribute it does not name"));
-        }
-        if scope.reads(opened, theirs) {
-            return Err(String::from("a narrow grant opened its attribute on a unit it does not reach"));
-        }
+        same("the units a narrow grant lists, only the owned one", &listed, &vec![mine])?;
+        same("a narrow grant opens its one attribute on the unit it reaches", &scope.reads(opened, mine), &true)?;
+        same("a narrow grant opens an attribute it does not name", &scope.reads(closed, mine), &false)?;
+        same("a narrow grant opens its attribute on a unit it does not reach", &scope.reads(opened, theirs), &false)?;
         // A wall-wide grant reaches every unit; a units grant that owns none reaches none.
         let wide = ReadGrant::of(id::issue(), vec![opened], Reach::Wall);
-        let everywhere = ReadScope::of(decide_read(&[wide], &[]).map_err(|_withheld| String::from("a wall-wide grant was withheld"))?, BTreeSet::new());
-        if !everywhere.reaches(theirs) || !everywhere.reads(opened, theirs) {
-            return Err(String::from("a wall-wide grant did not reach a unit the reader does not own"));
-        }
-        let nowhere = ReadScope::of(decide_read(&[ReadGrant::of(id::issue(), vec![opened], Reach::Units)], &[]).map_err(|_withheld| String::from("a units grant was withheld"))?, BTreeSet::new());
-        if nowhere.reaches(mine) || nowhere.reads(opened, mine) {
-            return Err(String::from("a units grant reached a unit the reader owns none of"));
-        }
-        Ok(())
+        let everywhere = ReadScope::of(decide_read(&[wide], &[])?, BTreeSet::new());
+        same("a wall-wide grant reaches and reads a unit the reader does not own", &(everywhere.reaches(theirs), everywhere.reads(opened, theirs)), &(true, true))?;
+        let nowhere = ReadScope::of(decide_read(&[ReadGrant::of(id::issue(), vec![opened], Reach::Units)], &[])?, BTreeSet::new());
+        same("a units grant reaches or reads a unit the reader owns none of", &(nowhere.reaches(mine), nowhere.reads(opened, mine)), &(false, false))
     }
 }

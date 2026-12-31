@@ -37,7 +37,7 @@ impl Walls {
         let rows: Vec<CommandRow<base::mark::Read>> = self.select(by, &asked).await?;
         let mut calls = BTreeMap::new();
         for row in &rows {
-            let call = match row.sent().and_then(|sent| sent.parsed(kinds)) {
+            let call = match row.sent().and_then(|sent| sent.replayed(kinds)) {
                 Ok(command) => match command.call_shown(kinds) {
                     Realized::Kind(shown) => Call::Kind(shown),
                     Realized::Generic => Call::Generic,

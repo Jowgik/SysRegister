@@ -16,6 +16,7 @@ pub struct Ledger {
     transaction: PathBuf,
     head: PathBuf,
     answer: PathBuf,
+    timeouts: PathBuf,
 }
 
 impl Ledger {
@@ -30,11 +31,12 @@ impl Ledger {
         let transaction = dir.join("transaction-ledger.seg");
         let head = dir.join("head-store.seg");
         let answer = dir.join("answer-ledger.seg");
-        Self { dir, awake, cpu, egress, ingress, request, transaction, head, answer }
+        let timeouts = dir.join("gate-timeouts.seg");
+        Self { dir, awake, cpu, egress, ingress, request, transaction, head, answer, timeouts }
     }
 
     /// The segment file of `source` under the ledger's directory.
-    pub(super) fn segment(&self, source: Source) -> &Path {
+    pub(super) fn segment(&self, source: &Source) -> &Path {
         match source {
             Source::AwakeLedger => &self.awake,
             Source::CgroupCpu => &self.cpu,
@@ -44,6 +46,7 @@ impl Ledger {
             Source::TransactionLedger => &self.transaction,
             Source::HeadStore => &self.head,
             Source::AnswerLedger => &self.answer,
+            Source::GateTimeouts => &self.timeouts,
         }
     }
 }

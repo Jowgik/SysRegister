@@ -1,12 +1,12 @@
 //! The custom key of an act.
 
+use super::operation_key::checked;
 use crate::refusal::Refusal;
-use base::blank;
 use base::id::Uuid;
 use base::leaf::Field;
 
 /// The longest custom key, in bytes: the one number of the rule, also the bound of the table's check.
-pub const CUSTOM_LONGEST: u8 = 255;
+pub const CUSTOM_LONGEST: u8 = base::limits::CUSTOM_KEY_BYTES;
 
 /// The custom key of an act: the origin's own key for one act, so a retry with it is the same trigger, or that it has none.
 /// A key is held to its one check (`checked`) at every door of a claim and a signer: 1 to 255 bytes, not blank, holding no NUL.
@@ -27,10 +27,8 @@ impl Custom {
     pub(super) fn checked(self) -> Result<Self, Refusal> {
         match self {
             Self::Absent => Ok(Self::Absent),
-            Self::Key(text) if !(1..=usize::from(CUSTOM_LONGEST)).contains(&text.len()) => Err(Refusal::CustomKeyLength),
-            Self::Key(text) if blank::is_blank(&text) => Err(Refusal::CustomKeyBlank),
             Self::Key(text) => {
-                let _column = base::text::column(&text)?;
+                checked(&text)?;
                 Ok(Self::Key(text))
             }
         }
@@ -63,4 +61,4 @@ impl Custom {
 }
 
 // Each custom key case's number, as a stored command holds it: given once, read back by `CustomCase::from_number`.
-base::numbered!(data Custom, number, CustomCase, Refusal::CustomUnknown, Custom::Absent = 1 as Absent, Custom::Key(_) = 2 as Key);
+base::numbered!(data Custom, number, CustomCase, Refusal::CustomUnknown | SentCustomUnknown, Custom::Absent = 1 as Absent, Custom::Key(_) = 2 as Key);

@@ -1,17 +1,27 @@
 //! The head store's credential.
 
+use super::credential_lines::CredentialLines;
+use super::settings::Setting;
 use super::unconfigured::Unconfigured;
-use std::path::Path;
+use aws_credential_types::Credentials;
+use aws_credential_types::provider::error::CredentialsError;
+use aws_credential_types::provider::future::ProvideCredentials as CredentialFuture;
+use aws_credential_types::provider::{self, ProvideCredentials};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use zeroize::Zeroizing;
 
 /// The head store's credential, read from the file `HEAD_STORE_CREDENTIAL_FILE` names. Neither the process's environment nor
 /// the SDK's default chain supplies a key, so a profile, a web identity or the container's metadata reaches no store. `Debug`
-/// names none of its bytes.
+/// names none of its bytes, and its key and its session are wiped when it is dropped.
 pub struct HeadCredential {
-    pub(super) access: String,
-    pub(super) secret: String,
-    pub(super) session: Option<String>,
+    pub(super) access: Zeroizing<String>,
+    pub(super) secret: Zeroizing<String>,
+    pub(super) session: Option<Zeroizing<String>>,
     pub(super) region: String,
     pub(super) endpoint: Option<String>,
+    pub(super) expiration: Option<i64>,
+    path: PathBuf,
 }
 
 impl std::fmt::Debug for HeadCredential {
@@ -22,52 +32,28 @@ impl std::fmt::Debug for HeadCredential {
 
 impl HeadCredential {
     /// The credential the file at `path` names: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` required,
-    /// `AWS_SESSION_TOKEN` and `AWS_ENDPOINT_URL` optional, each name at most once, its value not empty and its text to the
-    /// line's end.
+    /// `AWS_SESSION_TOKEN`, `AWS_ENDPOINT_URL` and `AWS_CREDENTIAL_EXPIRATION` optional, each name at most once, its value not empty
+    /// and its text to the line's end.
     ///
     /// # Errors
-    /// `CredentialFileUnreadable` when the file cannot be read; `CredentialFileMalformed` for a line that is no `name=value`
-    /// under these names, a name given twice or a value that is empty; `AccessKeyId`, `SecretAccessKey` or `Region` for a
-    /// required name it lacks.
+    /// `Unreadable` when the file cannot be read; `CredentialFileMalformed` for a line that is no `name=value`
+    /// under these names, a name given twice or a value that is empty; `CredentialExpirationNotANumber` for an expiration that
+    /// is not a whole number; `AccessKeyId`, `SecretAccessKey` or `Region` for a required name it lacks.
     pub fn read(path: &Path) -> Result<Self, Unconfigured> {
-        let text = std::fs::read_to_string(path).map_err(|_unreadable| Unconfigured::CredentialFileUnreadable)?;
-        Self::parse(&text)
+        let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|why| Unconfigured::Unreadable(Setting::CredentialFile, why.kind()))?);
+        Self::parse(&text, path)
     }
 
-    fn parse(text: &str) -> Result<Self, Unconfigured> {
-        let mut access = None;
-        let mut secret = None;
-        let mut region = None;
-        let mut session = None;
-        let mut endpoint = None;
-        for line in text.lines() {
-            let (name, value) = line.split_once('=').ok_or(Unconfigured::CredentialFileMalformed)?;
-            if value.is_empty() {
-                return Err(Unconfigured::CredentialFileMalformed);
-            }
-            let place = if name == "AWS_ACCESS_KEY_ID" {
-                &mut access
-            } else if name == "AWS_SECRET_ACCESS_KEY" {
-                &mut secret
-            } else if name == "AWS_REGION" {
-                &mut region
-            } else if name == "AWS_SESSION_TOKEN" {
-                &mut session
-            } else if name == "AWS_ENDPOINT_URL" {
-                &mut endpoint
-            } else {
-                return Err(Unconfigured::CredentialFileMalformed);
-            };
-            if place.replace(value.to_owned()).is_some() {
-                return Err(Unconfigured::CredentialFileMalformed);
-            }
-        }
+    fn parse(text: &str, path: &Path) -> Result<Self, Unconfigured> {
+        let lines = CredentialLines::parse(text)?;
         Ok(Self {
-            access: access.ok_or(Unconfigured::AccessKeyId)?,
-            secret: secret.ok_or(Unconfigured::SecretAccessKey)?,
-            region: region.ok_or(Unconfigured::Region)?,
-            session,
-            endpoint,
+            access: lines.access.ok_or(Unconfigured::AccessKeyId)?,
+            secret: lines.secret.ok_or(Unconfigured::SecretAccessKey)?,
+            region: lines.region.ok_or(Unconfigured::Region)?,
+            session: lines.session,
+            endpoint: lines.endpoint,
+            expiration: lines.expiration,
+            path: path.to_path_buf(),
         })
     }
 
@@ -87,5 +73,37 @@ impl HeadCredential {
     #[must_use]
     pub fn region(&self) -> &str {
         &self.region
+    }
+}
+
+impl ProvideCredentials for HeadCredential {
+    fn provide_credentials<'a>(&'a self) -> CredentialFuture<'a>
+    where
+        Self: 'a,
+    {
+        CredentialFuture::ready(self.read_now())
+    }
+}
+
+impl HeadCredential {
+    fn read_now(&self) -> provider::Result {
+        let credential = HeadCredential::read(&self.path)
+            .map_err(|unconfigured| CredentialsError::provider_error(std::io::Error::other(format!("{unconfigured:?}"))))?;
+        let expiration = match credential.expiration {
+            Some(seconds) => {
+                let seconds = u64::try_from(seconds)
+                    .map_err(|_negative| CredentialsError::provider_error(std::io::Error::other("credential expiration is before 1970")))?;
+                let at = UNIX_EPOCH
+                    .checked_add(Duration::from_secs(seconds))
+                    .ok_or_else(|| CredentialsError::provider_error(std::io::Error::other("credential expiration is beyond a system time")))?;
+                if at <= SystemTime::now() {
+                    return Err(CredentialsError::provider_error(std::io::Error::other("head store session has expired")));
+                }
+                Some(at)
+            }
+            None => None,
+        };
+        // The SDK's own `Credentials` wipes the copies it is given when it is dropped.
+        Ok(Credentials::new(credential.access.as_str(), credential.secret.as_str(), credential.session.as_deref().cloned(), expiration, "head-store"))
     }
 }

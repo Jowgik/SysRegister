@@ -21,7 +21,8 @@ use base::id::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Carried {
     pub(super) source: Source,
-    /// The declaring act a move carries, the project's act that declared the version; none for the project's own declaration.
+    /// The declaring act a move carries, the project's act that declared the version, or a rollback's declaration, the project's act that
+    /// declared the version restored; none for the project's declaration of a new version.
     pub(super) declaring: Option<Declaring>,
     pub(super) project: Uuid,
     pub(super) held: Held,

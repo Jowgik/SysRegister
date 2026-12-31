@@ -1,10 +1,17 @@
-//! The front's binary: builds the runtime the server process runs on and calls the process entry in this crate's library
-//! (`front::run`), which reads its settings, resumes against its head store, opens its two databases, prints the address it listens
-//! on, and serves every connection through the engine's one listen owner (`serve::listen`).
+//! The front's binary: calls the process entry in this crate's library (`front::run`) on the engine's one runtime (`serve::runtime`), its
+//! threads with the front's own stack. The entry reads its settings, resumes against its head store, opens its two databases, prints the
+//! address it listens on, and serves every connection through the engine's one listen owner (`serve::listen`).
 
-use serve::Stopped;
+use base::ended::ended;
+use serve::runtime::run_to_end;
+use serve::{FRONT_STACK, Stopped};
+use std::process::ExitCode;
 
-fn main() -> Result<(), Stopped> {
-    let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(32 * 1024 * 1024).enable_all().build().map_err(Stopped::Runtime)?;
-    runtime.block_on(front::run())
+fn main() -> ExitCode {
+    ended(served(), &mut std::io::stderr().lock())
+}
+
+/// The front run until it stops.
+fn served() -> Result<(), Stopped> {
+    run_to_end(Some(FRONT_STACK), front::run(), Stopped::Runtime)
 }

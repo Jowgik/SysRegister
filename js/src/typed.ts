@@ -8,11 +8,12 @@
 //   await app.kind(Note).change(note.unit, { status: "published" });
 //   const notes = await app.kind(Note).list({ facts: ["status", "price"] });
 
+import { NamedUnit } from "./answers.js";
 import { Applied } from "./client.js";
 import { AnyFact, Facts, Given, Kind, ValueOf } from "./define.js";
 import { Id } from "./id.js";
 import { ListedUnit, StartedUnit, Why } from "./jowgik.js";
-import { amount, decimal, FactInput, NamedUnit, time } from "./named.js";
+import { amount, decimal, FactInput, time } from "./named.js";
 
 /** A fact named in a call is not one of the kind's: a call that did not go through the types. */
 export class FactNotOfKind extends Error {

@@ -2,6 +2,7 @@
 
 use crate::keys::columns::ValueKeyColumn;
 use crate::keys::identity::ValueId;
+use crate::keys::identity::owner::Owner;
 use crate::keys::key_store::KeyStore;
 use crate::keys::opened::Opened;
 use crate::keys::service::KeyService;
@@ -50,17 +51,16 @@ impl KeyService for KeyStore {
                     .columns([ValueKeyColumn::Wall, ValueKeyColumn::Value, ValueKeyColumn::Wrapped])
                     .values([Expr::val(Cell::Id(value.wall()).value()), Expr::val(Cell::Bytes(value.encode()).value()), Expr::val(Cell::Bytes(wrapped.clone()).value())])
                     .map_err(|_mismatch| UnitRefusal::StatementMismatch)?;
-                let sent = Prepared::insert(&insert)?.bound().execute(&self.pool).await;
-                match sent {
-                    Ok(_written) => {}
+                match Prepared::insert(&insert)?.one_written(&self.pool).await {
+                    Ok(()) => {}
                     // A key this service drew on an earlier attempt is already written; the row is the same. Another writer's
                     // key is not: two writers sealed one value, and this batch cannot open its own bytes.
-                    Err(sqlx::Error::Database(used)) if used.is_unique_violation() => {
+                    Err(Refusal::UniqueViolation(_used)) => {
                         if self.written_key(value).await?.as_deref() != Some(wrapped.as_slice()) {
                             return Err(Refusal::ValueKeyConflict);
                         }
                     }
-                    Err(other) => return Err(other.into()),
+                    Err(other) => return Err(other),
                 }
             }
             let ids: Vec<ValueId> = pending.iter().map(|(value, _wrapped)| value.clone()).collect();
@@ -75,7 +75,8 @@ impl KeyService for KeyStore {
             let _from = delete.from_table(ValueKeyColumn::Table);
             let _held = delete.and_where(wall::holds(wall, ValueKeyColumn::Wall));
             let _named = delete.and_where(Expr::col(ValueKeyColumn::Value).eq(Expr::val(Cell::Bytes(value.encode()).value())));
-            let _sent = Prepared::delete(&delete)?.bound().execute(&self.pool).await?;
+            // The count is not checked: no row is the answer to a destruction repeated from the record (`KeyService::erase`).
+            let _deleted = Prepared::delete(&delete)?.bound().execute(&self.pool).await?;
             let mut held = self.values.lock().map_err(|_poisoned| Refusal::WallKeyUnavailable)?;
             let _gone = held.keys.remove(&value);
             let _pending = held.pending.remove(&value);
@@ -83,10 +84,18 @@ impl KeyService for KeyStore {
         })
     }
 
+    fn owned(&self, wall: Uuid, holder: Uuid, attribute: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<ValueId>, Refusal>> + Send + '_>> {
+        Box::pin(self.owned_values(wall, holder, attribute))
+    }
+
+    fn standing(&self, wall: Uuid) -> Pin<Box<dyn Future<Output = Result<BTreeSet<Owner>, Refusal>> + Send + '_>> {
+        Box::pin(self.owners(wall))
+    }
+
     fn open_value(&self, wall: Uuid, value: ValueId, blob: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<Opened, Refusal>> + Send + '_>> {
         Box::pin(async move {
             let wrap = self.wrapper(wall).await?;
-            let data = if let Some(data) = wrap.cached(&value) {
+            let data = if let Some(data) = wrap.cached(&value)? {
                 data
             } else {
                 let select = Query::select()

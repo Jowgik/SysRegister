@@ -4,7 +4,7 @@ use super::attributes::OPERATOR_SECRET;
 use super::closes::CLOSES;
 use super::declarations::declarations;
 use super::kinds::Kinds;
-use super::token_keys_taken::TOKEN_KEYS;
+use super::token_keys_taken::{ADMINISTRATIONS, READINESS_RUNS, TOKEN_KEYS, WALL_ISSUES, WEBHOOK_ENDPOINTS};
 use super::wall::Platform;
 use crate::Opened;
 use base::fact::FactValue;
@@ -52,6 +52,10 @@ impl Platform {
             ("moves to the Keeper kind", Carried::moved_own(wall, &kinds.keeper, &every).map_err(EngineRefusal::Carry)?),
             ("moves to the Key kind", Carried::moved_own(wall, &kinds.key, &every).map_err(EngineRefusal::Carry)?),
             (TOKEN_KEYS, Carried::moved_own(wall, &kinds.token_key, &every).map_err(EngineRefusal::Carry)?),
+            (ADMINISTRATIONS, Carried::moved_own(wall, &kinds.administration, &every).map_err(EngineRefusal::Carry)?),
+            (WEBHOOK_ENDPOINTS, Carried::moved_own(wall, &kinds.webhook_endpoint, &every).map_err(EngineRefusal::Carry)?),
+            (READINESS_RUNS, Carried::moved_own(wall, &kinds.readiness_run, &every).map_err(EngineRefusal::Carry)?),
+            (WALL_ISSUES, Carried::moved_own(wall, &kinds.wall_issue, &every).map_err(EngineRefusal::Carry)?),
         ];
         for (reason, version) in carried {
             let _moved = Refusal::applied(&opened.writer.apply(platform.moving(reason, &version)?).await?)?;

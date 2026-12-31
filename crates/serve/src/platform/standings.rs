@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 // `admit` reads it.
 
 /// Each of `walls` standing as `standing` in `standings`.
-pub(super) fn stand(standings: &mut BTreeMap<Uuid, Standing>, walls: &[Uuid], standing: Standing) {
+pub(super) fn stand(standings: &mut BTreeMap<Uuid, Standing>, walls: &[Uuid], standing: &Standing) {
     for wall in walls {
         let _before = standings.insert(*wall, standing.clone());
     }

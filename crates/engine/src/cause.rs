@@ -11,6 +11,7 @@ use crate::words::{Said, Words};
 use crate::command::refusal::ReadRefusal;
 use crate::grant::refusal::ScopeRefusal;
 use crate::keys::refusal::EraseRefusal;
+use crate::kind_rules::ending::refusal::EndRefusal;
 use crate::kind_rules::refusal::Rule as KindRule;
 use node::refusal::Refusal as NodeRefusal;
 use record::refusal::Refusal as RecordRefusal;
@@ -47,6 +48,8 @@ pub enum Cause {
     Scope(ScopeRefusal),
     /// The act's erasure is refused (ADR 0012 step 2): JG814.
     Erase(EraseRefusal),
+    /// The act meets the end of a kind (design.md 4.7): JG1292, JG1297 to JG1299.
+    Ended(EndRefusal),
 }
 
 /// A refusal the wall gives of a command whose trigger is proven: its units are held out (design.md section 11).
@@ -72,25 +75,45 @@ pub enum Held {
 
 base::coded! {
     Held passes []
-    UnitHeldOut = "JG660",
-    ValueErased = "JG698",
-    ValueUnreadable = "JG699",
-    StoreRolledBack = "JG743",
-    TagOrHeadMismatch = "JG666",
+    UnitHeldOut = base::Code::UnitHeldOut,
+    ValueErased = base::Code::HeldValueErased,
+    ValueUnreadable = base::Code::ValueUnreadable,
+    StoreRolledBack = base::Code::StoreRolledBack,
+    TagOrHeadMismatch = base::Code::TagOrHeadMismatch,
 }
 
 impl Held {
     /// What the refusal says and the next step, beside its code, where it has words.
     #[must_use]
-    pub const fn words(&self) -> Option<Said> {
+    pub const fn words(&self) -> Said {
         match self {
-            Self::ValueErased => Some(Said::Own(Words::new("The sensitive value needed is sealed and its key was destroyed by erasure; the value cannot be opened.", "Change the act so it does not read the erased value."))),
-            Self::UnitHeldOut | Self::ValueUnreadable | Self::StoreRolledBack | Self::TagOrHeadMismatch => None,
+            Self::ValueErased => Said::Own(Words::new("The sensitive value needed is sealed and its key was destroyed by erasure; the value cannot be opened.", "Change the act so it does not read the erased value.")),
+            Self::UnitHeldOut | Self::ValueUnreadable | Self::StoreRolledBack | Self::TagOrHeadMismatch => Said::Unsaid,
         }
     }
 }
 
 impl Cause {
+    /// What the cause says and the next step: the words of the refusal it holds, as the unit that owns its code writes them.
+    #[must_use]
+    pub const fn words(&self) -> Said {
+        match self {
+            Self::Unit(refusal) => refusal.words(),
+            Self::Trigger(refusal) => refusal.words(),
+            Self::Transaction(refusal) => refusal.words(),
+            Self::Record(refusal) => refusal.words(),
+            Self::Declaration(refusal) => refusal.words(),
+            Self::Fact(refusal) => refusal.words(),
+            Self::Node(refusal) => refusal.words(),
+            Self::Held(refusal) => refusal.words(),
+            Self::Kind(refusal) => refusal.words(),
+            Self::Read(refusal) => refusal.words(),
+            Self::Scope(refusal) => refusal.words(),
+            Self::Erase(refusal) => refusal.words(),
+            Self::Ended(refusal) => refusal.words(),
+        }
+    }
+
     /// The cause's code.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -107,6 +130,27 @@ impl Cause {
             Self::Read(refusal) => refusal.code(),
             Self::Scope(refusal) => refusal.code(),
             Self::Erase(refusal) => refusal.code(),
+            Self::Ended(refusal) => refusal.code(),
+        }
+    }
+
+    /// The cause's class: its code's own, as the table of codes names it.
+    #[must_use]
+    pub const fn class(&self) -> base::RefusalClass {
+        match self {
+            Self::Unit(refusal) => refusal.class(),
+            Self::Trigger(refusal) => refusal.class(),
+            Self::Transaction(refusal) => refusal.class(),
+            Self::Record(refusal) => refusal.class(),
+            Self::Declaration(refusal) => refusal.class(),
+            Self::Fact(refusal) => refusal.class(),
+            Self::Node(refusal) => refusal.class(),
+            Self::Held(refusal) => refusal.class(),
+            Self::Kind(refusal) => refusal.class(),
+            Self::Read(refusal) => refusal.class(),
+            Self::Scope(refusal) => refusal.class(),
+            Self::Erase(refusal) => refusal.class(),
+            Self::Ended(refusal) => refusal.class(),
         }
     }
 
@@ -127,6 +171,7 @@ impl Cause {
             Self::Read(refusal) => refusal.number(),
             Self::Scope(refusal) => refusal.number(),
             Self::Erase(refusal) => refusal.number(),
+            Self::Ended(refusal) => refusal.number(),
         }
     }
 
@@ -217,6 +262,11 @@ impl Cause {
             | NodeRefusal::AskUnknown
             | NodeRefusal::DecisionUnknown
             | NodeRefusal::BeginningWithoutMember
+            | NodeRefusal::SentAtomUnknown
+            | NodeRefusal::SentStepUnknown
+            | NodeRefusal::SentAskUnknown
+            | NodeRefusal::SentDecisionUnknown
+            | NodeRefusal::SentBeginningWithoutMember
             | NodeRefusal::MemberUnknown
             | NodeRefusal::ActNodeTakesNoRequest
             | NodeRefusal::MembershipsOutOfStep
@@ -230,7 +280,8 @@ impl Cause {
             | NodeRefusal::GrantCreatedNotHeld
             | NodeRefusal::NodeIdHeld
             | NodeRefusal::NodeIdNotIssued
-            | NodeRefusal::NodeNotYours => Self::Node(refusal),
+            | NodeRefusal::NodeNotYours
+            | NodeRefusal::OperationNotInRole => Self::Node(refusal),
         }
     }
 
@@ -268,7 +319,7 @@ impl Cause {
 // path, so a stored cause reads back from its path and number by one match per step. Every cause holds a unit's refusal, so
 // its path is never empty: the empty path is refused.
 base::passed! {
-    Cause passes [Unit = 1, Trigger = 2, Transaction = 3, Record = 4, Declaration = 5, Fact = 6, Node = 7, Held = 8, Kind = 9, Read = 10, Scope = 11, Erase = 12]
+    Cause passes [Unit = 1, Trigger = 2, Transaction = 3, Record = 4, Declaration = 5, Fact = 6, Node = 7, Held = 8, Kind = 9, Read = 10, Scope = 11, Erase = 12, Ended = 13]
     carries []
     own []
 }

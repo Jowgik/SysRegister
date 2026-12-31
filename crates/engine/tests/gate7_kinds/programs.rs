@@ -5,15 +5,16 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 /// Every program of `named`, each compiled alone by the one driver (`compile_proof::alone`): `("own", file)` of this target's own
 /// programs, `(crate, file)` of the workspace's.
-fn all(item: &str, named: &[(&str, &str)]) -> Result<(), String> {
+fn all(item: &str, named: &[(&str, &str)]) -> Result<(), Failure> {
     alone::all(item, &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gate7_kinds/programs"), &Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate7-kinds-programs"), named, &alone::ENGINE)
 }
 
 #[test]
-fn compile_proof_i1_the_generic_classes_are_closed_and_an_agent_is_one_kind_of_every_actor() -> Result<(), String> {
+fn compile_proof_i1_the_generic_classes_are_closed_and_an_agent_is_one_kind_of_every_actor() -> Result<(), Failure> {
     all(
         "i1",
         &[
@@ -29,7 +30,7 @@ fn compile_proof_i1_the_generic_classes_are_closed_and_an_agent_is_one_kind_of_e
 }
 
 #[test]
-fn compile_proof_i2_a_start_with_no_kind_does_not_compile() -> Result<(), String> {
+fn compile_proof_i2_a_start_with_no_kind_does_not_compile() -> Result<(), Failure> {
     all(
         "i2",
         &[
@@ -44,7 +45,7 @@ fn compile_proof_i2_a_start_with_no_kind_does_not_compile() -> Result<(), String
 }
 
 #[test]
-fn compile_proof_i3_the_kind_and_version_of_a_unit_are_made_once_by_their_constructor() -> Result<(), String> {
+fn compile_proof_i3_the_kind_and_version_of_a_unit_are_made_once_by_their_constructor() -> Result<(), Failure> {
     all(
         "i3",
         &[
@@ -58,7 +59,7 @@ fn compile_proof_i3_the_kind_and_version_of_a_unit_are_made_once_by_their_constr
 }
 
 #[test]
-fn compile_proof_i4_the_door_of_a_kinds_checks_names_every_class_and_a_call_is_made_from_its_kind() -> Result<(), String> {
+fn compile_proof_i4_the_door_of_a_kinds_checks_names_every_class_and_a_call_is_made_from_its_kind() -> Result<(), Failure> {
     all(
         "i4",
         &[

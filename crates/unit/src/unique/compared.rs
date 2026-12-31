@@ -27,20 +27,17 @@ impl Comparison {
 mod tests {
     use crate::unique::{Comparison, FoldTable};
     use base::fact::FactValue;
-
-    fn text(stated: &str) -> Result<FactValue, String> {
-        FactValue::text(stated).map_err(|refusal| format!("{refusal:?}"))
-    }
+    use support::failure::{Failure, same};
 
     /// `A-1` and `a-1` are one value ignoring case and two exact; the ASCII table and the Latin-1 table each fold their own letters.
     #[test]
-    fn correct_an_ignoring_case_comparison_folds_and_exact_does_not() -> Result<(), String> {
-        let (upper, lower) = (text("A-1")?, text("a-1")?);
-        let (accented, small) = (text("À")?, text("à")?);
+    fn correct_an_ignoring_case_comparison_folds_and_exact_does_not() -> Result<(), Failure> {
+        let (upper, lower) = (FactValue::text("A-1")?, FactValue::text("a-1")?);
+        let (accented, small) = (FactValue::text("À")?, FactValue::text("à")?);
         let mut body = Vec::new();
         Comparison::ignoring_case().put(&mut body);
         let mut take: &[u8] = &body;
-        let back = Comparison::get(&mut take).map_err(|refusal| format!("{refusal:?}"))?;
+        let back = Comparison::get(&mut take)?;
         let results = (
             Comparison::exact().compared(&upper) == Comparison::exact().compared(&lower),
             Comparison::ignoring_case().compared(&upper) == Comparison::ignoring_case().compared(&lower),
@@ -48,10 +45,6 @@ mod tests {
             Comparison::IgnoringCase(FoldTable::Latin1).compared(&accented) == Comparison::IgnoringCase(FoldTable::Latin1).compared(&small),
             back,
         );
-        if results == (false, true, false, true, Comparison::ignoring_case()) {
-            Ok(())
-        } else {
-            Err(format!("exact, ignoring case, and the pinned tables compared: got {results:?}"))
-        }
+        same("exact, ignoring case, and the pinned tables compared", &results, &(false, true, false, true, Comparison::ignoring_case()))
     }
 }

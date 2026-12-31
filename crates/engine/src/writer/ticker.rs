@@ -1,8 +1,8 @@
 //! A clock as a writer holds it.
 
 use super::clock::Clock;
+use super::recording::Replayed;
 use super::time::Time;
-use crate::outcome::Outcome;
 use crate::refusal::Refusal;
 use sqlx::postgres::PgPool;
 use std::collections::VecDeque;
@@ -12,8 +12,8 @@ use std::collections::VecDeque;
 pub enum Ticker {
     /// The database's clock, read ahead of the batches (`Time`).
     System(Time),
-    /// The times left to give.
-    Replay(VecDeque<i64>),
+    /// The acts left to replay, each with the time to give and how its refusal was recorded.
+    Replay(VecDeque<Replayed>),
 }
 
 impl Ticker {
@@ -26,7 +26,7 @@ impl Ticker {
             Clock::System => Ok(Self::System(Time::start(pool.clone()))),
             #[cfg(feature = "hand-clock")]
             Clock::Hand => Ok(Self::System(Time::start(pool.clone()))),
-            Clock::Replay(outcomes) => Ok(Self::Replay(outcomes.iter().map(Outcome::time).collect::<Result<_, _>>()?)),
+            Clock::Replay(outcomes) => Ok(Self::Replay(outcomes.iter().map(Replayed::of).collect::<Result<_, _>>()?)),
         }
     }
 }

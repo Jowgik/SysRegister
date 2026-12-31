@@ -82,12 +82,12 @@ impl<M> Stored for Change<M> {
         let _from_one = table.check((Constraint::LineFromOne, from_first(Column::Line, record::line::FIRST)));
         let _sequence = table.check((Constraint::SequenceFromOne, from_first(Column::Sequence, record::line::FIRST)));
         let _place = table.check((Constraint::PlaceFromOne, from_first(Column::Place, record::line::FIRST)));
-        let _count = table.check((Constraint::CountNotBelowZero, Expr::col(Column::CountAfter).gte(0)));
+        let _count = table.check((Constraint::CountNotBelowZero, Expr::col(Column::CountAfter).gte(0_i32)));
         let set = Atom::each().fold(Expr::val(0_i64), |sum, atom| {
             sum.add(Expr::case(Expr::col(Column::Reference(atom)).is_not_null(), 1_i64).finally(0_i64))
         });
         let _one = table.check((Constraint::OneMember, set.eq(1_i64)));
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<Column> {
@@ -122,7 +122,7 @@ impl Reads for Change<Read> {
         let mut named = Vec::with_capacity(1);
         for atom in Atom::each() {
             if let Some(id) = cells.id_or_absent(&Column::Reference(atom.clone()))? {
-                named.push(Member::of(atom, id));
+                named.push(Member::of(&atom, id));
             }
         }
         let (Some(member), None) = (named.first().cloned(), named.get(1)) else {

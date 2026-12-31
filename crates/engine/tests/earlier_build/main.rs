@@ -1,19 +1,19 @@
 //! The earlier build (docs/engine-architecture.md:87, "the previous engine keeps working on the new schema"; core-rules.md bar 12): a
 //! database a later build moved by one more step is started by this build, which does not hold that step. Each check runs on a real
 //! Postgres (`DATABASE_URL`, a database of its own, `support::database`), through the engine's own migrators, and returns
-//! `Result<(), String>` (no assert macro, clippy.toml).
+//! `Result<(), Failure>` (no assert macro, clippy.toml).
 
 use engine::keys::KeyStore;
 use engine::refusal::Refusal;
-use engine::{migrate::Compat, schema::{Number, Step}};
+use engine::{migrate::{Compat, migrator_of}, schema::{Number, Past, Step}};
 use engine::seeds;
 use engine::walls::Walls;
-use fixture::{outside_count, run, shown, unsigned};
+use fixture::{outside_count, run, unsigned};
 use sea_query::{Alias, ColumnDef, ForeignKey, Iden, PostgresQueryBuilder, Table};
 use sqlx::PgPool;
 use sqlx::migrate::{Migration, Migrator};
-use std::borrow::Cow;
 use support::database::Database;
+use support::failure::Failure;
 
 /// The tables and the column of the steps these checks add beyond this build's.
 #[derive(Debug, Clone)]
@@ -57,97 +57,115 @@ fn added(number: i64, description: &'static str, sql: String) -> Migration {
     Compat::Compatible.recorded_from(number, description, sql, Step::VerdictColumn.number())
 }
 
+/// The engine's migrator of `steps`, refusing a step the database holds and `steps` does not.
+fn strict(steps: Vec<Migration>) -> Migrator {
+    let mut migrator = migrator_of(steps);
+    let _strict = migrator.set_ignore_missing(false);
+    migrator
+}
+
 /// The migrator of a later build: every step of this build, then `extra`.
 fn later(extra: Vec<Migration>) -> Migrator {
-    Migrator { migrations: Cow::Owned(Step::migrations().into_iter().chain(extra).collect()), ignore_missing: false, locking: true, no_tx: false }
+    strict(Step::migrations().into_iter().chain(extra).collect())
 }
 
 /// An engine over the database at `url`.
-async fn engine_at(url: &str) -> Result<Walls, String> {
-    Walls::connect(url, 2, engine::keys::empty(), unsigned()).await.map_err(shown)
+async fn engine_at(url: &str) -> Result<Walls, Failure> {
+    Ok(Walls::connect(url, 2, engine::keys::empty(), unsigned()).await?)
 }
 
 /// How many steps the database at `url` has recorded.
-async fn recorded_steps(url: &str) -> Result<i64, String> {
+async fn recorded_steps(url: &str) -> Result<i64, Failure> {
     outside_count(url, Alias::new("_sqlx_migrations")).await
 }
 
 /// How many steps this build holds.
-fn held() -> Result<i64, String> {
-    i64::try_from(Step::each().count()).map_err(shown)
+fn held() -> Result<i64, Failure> {
+    Ok(i64::try_from(Step::each().count())?)
+}
+
+/// The number of a later build's step `after` places past this build's last step, as `Step::migrations()` gives it (as
+/// `crates/store/tests/keyed_indexes.rs` numbers its steps), so a step this build adds never collides with a simulated one.
+fn past_last(after: i64) -> Result<i64, Failure> {
+    let last = Step::migrations().iter().map(|migration| migration.version).max().ok_or_else(|| Failure::missing("schema step", "this build"))?;
+    last.checked_add(after).ok_or(Failure::overflow("a later build's step number past the last step"))
 }
 
 #[test]
-fn compatibility_a_step_this_build_does_not_hold_is_worked_beside() -> Result<(), String> {
+fn compatibility_a_step_this_build_does_not_hold_is_worked_beside() -> Result<(), Failure> {
     let database = Database::create("earlier_added")?;
     run(async {
         let url = database.url();
-        engine_at(url).await?.apply(&later(vec![added(57, "added first", made(Added::First))])).await.map_err(shown)?;
+        engine_at(url).await?.apply(&later(vec![added(past_last(1)?, "added first", made(Added::First))])).await?;
         let before = recorded_steps(url).await?;
-        engine_at(url).await?.migrate().await.map_err(|refusal| format!("this build, on a database one step ahead: {refusal:?}"))?;
+        engine_at(url).await?.migrate().await.map_err(|refusal| Failure::from(refusal).within("this build, on a database one step ahead"))?;
         let after = recorded_steps(url).await?;
-        if before != held()?.saturating_add(1) || after != before {
-            return Err(format!("steps recorded {before} then {after}, the database being one ahead of {}", held()?));
+        if before != held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))? || after != before {
+            return Err(Failure::unequal("the steps recorded before and after, the database being one ahead of this build's", &held()?, &(before, after)));
         }
         Ok(())
     })
 }
 
 #[test]
-fn compatibility_a_step_edited_in_place_is_still_refused() -> Result<(), String> {
+fn compatibility_a_step_edited_in_place_is_still_refused() -> Result<(), Failure> {
     let database = Database::create("earlier_edited")?;
     run(async {
-        let url = database.url();
-        engine_at(url).await?.apply(&later(vec![added(57, "added first", made(Added::First))])).await.map_err(shown)?;
-        match engine_at(url).await?.apply(&later(vec![added(57, "added first", made(Added::Second))])).await {
-            Err(Refusal::MigrationMismatch(57)) => Ok(()),
-            other => Err(format!("a step edited after it was applied: want MigrationMismatch(57), got {other:?}")),
+        let (url, first) = (database.url(), past_last(1)?);
+        engine_at(url).await?.apply(&later(vec![added(first, "added first", made(Added::First))])).await?;
+        match engine_at(url).await?.apply(&later(vec![added(first, "added first", made(Added::Second))])).await {
+            Err(Refusal::MigrationMismatch(number)) if number == first => Ok(()),
+            other => Err(Failure::unrefused(&Refusal::MigrationMismatch(first), &other).within("a step edited after it was applied")),
         }
     })
 }
 
 #[test]
-fn compatibility_a_database_stopped_halfway_is_opened_by_the_earlier_build() -> Result<(), String> {
+fn compatibility_a_database_stopped_halfway_is_opened_by_the_earlier_build() -> Result<(), Failure> {
     let (stopped_at, half_way) = (Database::create("earlier_stopped")?, Database::create("earlier_half")?);
     run(async {
-        // The later build's step 57 applied; its step 58 refused by the database, so its transaction left nothing.
-        let url = stopped_at.url();
-        let stopped = later(vec![added(57, "added first", made(Added::First)), added(58, "added second", refused())]);
+        // The later build's first step past this build's last applied; its second refused by the database, so its transaction left
+        // nothing.
+        let (url, first) = (stopped_at.url(), past_last(1)?);
+        let stopped = later(vec![added(first, "added first", made(Added::First)), added(past_last(2)?, "added second", refused())]);
         match engine_at(url).await?.apply(&stopped).await {
             Err(Refusal::DatabaseOther(_state)) => {}
-            other => return Err(format!("a step the database refuses: want its own refusal, got {other:?}")),
+            other => return Err(Failure::unequal("a step the database refuses, by the database's own refusal", "DatabaseOther", &other)),
         }
-        if recorded_steps(url).await? != held()?.saturating_add(1) {
-            return Err(String::from("the stopped run did not leave exactly the steps before the refused one"));
+        let (left, wanted) = (recorded_steps(url).await?, held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))?);
+        if left != wanted {
+            return Err(Failure::unequal("the steps the stopped run left, exactly those before the refused one", &wanted, &left));
         }
-        engine_at(url).await?.migrate().await.map_err(|refusal| format!("this build, on a database stopped after step 57: {refusal:?}"))?;
+        engine_at(url).await?.migrate().await.map_err(|refusal| Failure::from(refusal).within(&("this build, on a database stopped after the step", first)))?;
         // A database stopped inside this build's own steps is finished by it.
         let url = half_way.url();
         let first: Vec<Migration> = Step::migrations().into_iter().take(20).collect();
-        let partial = Migrator { migrations: Cow::Owned(first), ignore_missing: false, locking: true, no_tx: false };
-        engine_at(url).await?.apply(&partial).await.map_err(shown)?;
-        engine_at(url).await?.migrate().await.map_err(shown)?;
-        if recorded_steps(url).await? == held()? { Ok(()) } else { Err(String::from("a database stopped at step 20 was not finished by this build")) }
+        let partial = strict(first);
+        engine_at(url).await?.apply(&partial).await?;
+        engine_at(url).await?.migrate().await?;
+        let finished = recorded_steps(url).await?;
+        if finished == held()? { Ok(()) } else { Err(Failure::unequal("the steps of a database stopped at step 20, finished by this build", &held()?, &finished)) }
     })
 }
 
 #[test]
-fn compatibility_two_builds_starting_on_one_database_at_once_leave_it_whole() -> Result<(), String> {
-    for round in 0..8 {
+fn compatibility_two_builds_starting_on_one_database_at_once_leave_it_whole() -> Result<(), Failure> {
+    let first = past_last(1)?;
+    for round in 0_i32..8_i32 {
         let database = Database::create(&format!("earlier_race{round}"))?;
         // Each build is a thread of its own with its own runtime and its own connections, as two processes would be.
         let (own, other) = (database.url().to_owned(), database.url().to_owned());
         let later_one = std::thread::spawn(move || {
-            run(async move { Ok(engine_at(&own).await?.apply(&later(vec![added(57, "added first", made(Added::First))])).await) })
+            run(async move { Ok(engine_at(&own).await?.apply(&later(vec![added(first, "added first", made(Added::First))])).await) })
         });
         let earlier_one = std::thread::spawn(move || run(async move { Ok(engine_at(&other).await?.migrate().await) }));
-        let later_got = later_one.join().map_err(|_panicked| String::from("the later build's thread panicked"))??;
-        let earlier_got = earlier_one.join().map_err(|_panicked| String::from("the earlier build's thread panicked"))??;
-        later_got.map_err(|refusal| format!("the later build, started beside the earlier: {refusal:?}"))?;
-        earlier_got.map_err(|refusal| format!("the earlier build, started beside the later: {refusal:?}"))?;
+        let later_got = later_one.join().map_err(|_panicked| Failure::unequal("the end of the later build's thread", "its result", "a panic"))??;
+        let earlier_got = earlier_one.join().map_err(|_panicked| Failure::unequal("the end of the earlier build's thread", "its result", "a panic"))??;
+        later_got.map_err(|refusal| Failure::from(refusal).within("the later build, started beside the earlier"))?;
+        earlier_got.map_err(|refusal| Failure::from(refusal).within("the earlier build, started beside the later"))?;
         let recorded = run(recorded_steps(database.url()))?;
-        if recorded != held()?.saturating_add(1) {
-            return Err(format!("{recorded} steps recorded after both started, not {}", held()?.saturating_add(1)));
+        if recorded != held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))? {
+            return Err(Failure::unequal("the steps recorded after both started", &held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))?, &recorded));
         }
     }
     Ok(())
@@ -160,7 +178,7 @@ fn recorded_now() -> Vec<(&'static str, i64, String)> {
     let mut now = Vec::new();
     for (database, migrations) in [("record", Step::migrations()), ("keys", KeyStore::migrations()), ("secrets", seeds::migrations())] {
         for migration in &migrations {
-            now.push((database, migration.version, migration.checksum.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
+            now.push((database, migration.version, migration.checksum.iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().concat()));
         }
     }
     now
@@ -172,102 +190,108 @@ fn breaking(number: i64, description: &'static str, sql: String, from: i64) -> M
 }
 
 #[test]
-fn compatibility_a_breaking_step_refuses_the_earlier_build_before_it_touches_a_row() -> Result<(), String> {
+fn compatibility_a_breaking_step_refuses_the_earlier_build_before_it_touches_a_row() -> Result<(), Failure> {
     let database = Database::create("earlier_breaking")?;
     run(async {
-        let url = database.url();
-        // A later build that holds every step of this build's and its own breaking step 57.
-        let moved: Vec<Migration> = Step::migrations().into_iter().chain([breaking(57, "added first", made(Added::First), Step::VerdictColumn.number())]).collect();
-        let stopped = Migrator { migrations: Cow::Owned(moved), ignore_missing: false, locking: true, no_tx: false };
-        engine_at(url).await?.apply(&stopped).await.map_err(shown)?;
+        let (url, first) = (database.url(), past_last(1)?);
+        // A later build that holds every step of this build's and its own breaking step past this build's last.
+        let moved: Vec<Migration> = Step::migrations().into_iter().chain([breaking(first, "added first", made(Added::First), Step::VerdictColumn.number())]).collect();
+        let stopped = strict(moved);
+        engine_at(url).await?.apply(&stopped).await?;
         match engine_at(url).await?.migrate().await {
-            Err(Refusal::MigrationBreaking(57)) => {}
-            other => return Err(format!("this build on a database holding a breaking step it lacks: want MigrationBreaking(57), got {other:?}")),
+            Err(Refusal::MigrationBreaking(number)) if number == first => {}
+            other => return Err(Failure::unrefused(&Refusal::MigrationBreaking(first), &other).within("this build on a database holding a breaking step it lacks")),
         }
-        if recorded_steps(url).await? != held()?.saturating_add(1) {
-            return Err(String::from("the refused build applied a step of its own before it was refused"));
+        let wanted = held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))?;
+        let left = recorded_steps(url).await?;
+        if left != wanted {
+            return Err(Failure::unequal("the steps recorded once the build was refused, none of its own", &wanted, &left));
         }
         // The later build, which holds the breaking step, runs on it with no step left to finish.
-        engine_at(url).await?.apply(&later(vec![breaking(57, "added first", made(Added::First), Step::VerdictColumn.number())])).await.map_err(shown)?;
-        if recorded_steps(url).await? == held()?.saturating_add(1) { Ok(()) } else { Err(String::from("the build that holds the breaking step did not finish")) }
+        engine_at(url).await?.apply(&later(vec![breaking(first, "added first", made(Added::First), Step::VerdictColumn.number())])).await?;
+        let finished = recorded_steps(url).await?;
+        if finished == wanted { Ok(()) } else { Err(Failure::unequal("the steps recorded by the build that holds the breaking step", &wanted, &finished)) }
     })
 }
 
 #[test]
-fn compatibility_a_breaking_step_beside_a_compatible_one_is_found() -> Result<(), String> {
+fn compatibility_a_breaking_step_beside_a_compatible_one_is_found() -> Result<(), Failure> {
     let database = Database::create("earlier_second")?;
     run(async {
-        let url = database.url();
-        let migrator = later(vec![added(57, "added first", made(Added::First)), breaking(58, "added second", made(Added::Second), Step::VerdictColumn.number())]);
-        engine_at(url).await?.apply(&migrator).await.map_err(shown)?;
+        let (url, first, second) = (database.url(), past_last(1)?, past_last(2)?);
+        let migrator = later(vec![added(first, "added first", made(Added::First)), breaking(second, "added second", made(Added::Second), Step::VerdictColumn.number())]);
+        engine_at(url).await?.apply(&migrator).await?;
         match engine_at(url).await?.migrate().await {
-            Err(Refusal::MigrationBreaking(58)) => Ok(()),
-            other => Err(format!("a compatible step 57 then a breaking step 58: want MigrationBreaking(58), got {other:?}")),
+            Err(Refusal::MigrationBreaking(number)) if number == second => Ok(()),
+            other => Err(Failure::unrefused(&Refusal::MigrationBreaking(second), &other).within(&("a compatible step then a breaking step", first, second))),
         }
     })
 }
 
 #[test]
-fn compatibility_two_builds_starting_at_once_on_a_breaking_step_never_run_the_earlier_beside_it() -> Result<(), String> {
+fn compatibility_two_builds_starting_at_once_on_a_breaking_step_never_run_the_earlier_beside_it() -> Result<(), Failure> {
     let (mut refused_rounds, mut ran_rounds) = (0_u32, 0_u32);
-    for round in 0..8 {
+    let first = past_last(1)?;
+    for round in 0_i32..8_i32 {
         let database = Database::create(&format!("earlier_breaking_race{round}"))?;
         let (own, other) = (database.url().to_owned(), database.url().to_owned());
         let later_one = std::thread::spawn(move || {
-            run(async move { Ok(engine_at(&own).await?.apply(&later(vec![breaking(57, "added first", made(Added::First), Step::VerdictColumn.number())])).await) })
+            run(async move { Ok(engine_at(&own).await?.apply(&later(vec![breaking(first, "added first", made(Added::First), Step::VerdictColumn.number())])).await) })
         });
         let earlier_one = std::thread::spawn(move || run(async move { Ok(engine_at(&other).await?.migrate().await) }));
-        let later_got = later_one.join().map_err(|_panicked| String::from("the later build's thread panicked"))??;
-        let earlier_got = earlier_one.join().map_err(|_panicked| String::from("the earlier build's thread panicked"))??;
-        later_got.map_err(|refusal| format!("the later build, started beside the earlier: {refusal:?}"))?;
+        let later_got = later_one.join().map_err(|_panicked| Failure::unequal("the end of the later build's thread", "its result", "a panic"))??;
+        let earlier_got = earlier_one.join().map_err(|_panicked| Failure::unequal("the end of the earlier build's thread", "its result", "a panic"))??;
+        later_got.map_err(|refusal| Failure::from(refusal).within("the later build, started beside the earlier"))?;
         match earlier_got {
-            Ok(()) => ran_rounds = ran_rounds.saturating_add(1),
-            Err(Refusal::MigrationBreaking(57)) => refused_rounds = refused_rounds.saturating_add(1),
-            Err(other) => return Err(format!("the earlier build, started beside the later: want its start or MigrationBreaking(57), got {other:?}")),
+            Ok(()) => ran_rounds = ran_rounds.checked_add(1).ok_or(Failure::overflow("a count of steps"))?,
+            Err(Refusal::MigrationBreaking(number)) if number == first => refused_rounds = refused_rounds.checked_add(1).ok_or(Failure::overflow("a count of steps"))?,
+            Err(other) => return Err(Failure::unrefused(&Refusal::MigrationBreaking(first), &other).within("the earlier build, started beside the later, neither started nor so refused")),
         }
         let recorded = run(recorded_steps(database.url()))?;
-        if recorded != held()?.saturating_add(1) {
-            return Err(format!("{recorded} steps recorded after both started, not {}", held()?.saturating_add(1)));
+        if recorded != held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))? {
+            return Err(Failure::unequal("the steps recorded after both started", &held()?.checked_add(1).ok_or(Failure::overflow("a count of steps"))?, &recorded));
         }
         // Whichever started first, the earlier build started after the breaking step is refused and started before it is whole.
         let again = run(async { Ok(engine_at(database.url()).await?.migrate().await) })?;
         match again {
-            Err(Refusal::MigrationBreaking(57)) => {}
-            other => return Err(format!("this build, started once the breaking step is in: want MigrationBreaking(57), got {other:?}")),
+            Err(Refusal::MigrationBreaking(number)) if number == first => {}
+            other => return Err(Failure::unrefused(&Refusal::MigrationBreaking(first), &other).within("this build, started once the breaking step is in")),
         }
     }
-    if refused_rounds.saturating_add(ran_rounds) == 8 { Ok(()) } else { Err(format!("{refused_rounds} refused and {ran_rounds} ran, not eight")) }
+    if refused_rounds.checked_add(ran_rounds) == Some(8) { Ok(()) } else { Err(Failure::unequal("the rounds refused and run, eight in all", &8, &(refused_rounds, ran_rounds))) }
 }
 
 #[test]
-fn compatibility_the_key_service_refuses_a_breaking_step_it_lacks_before_it_touches_a_row() -> Result<(), String> {
+fn compatibility_the_key_service_refuses_a_breaking_step_it_lacks_before_it_touches_a_row() -> Result<(), Failure> {
     let database = Database::create("earlier_keys")?;
     run(async {
         let url = database.url();
         let moved: Vec<Migration> = KeyStore::migrations().into_iter().take(4).chain([breaking(5, "added first", made(Added::First), 4)]).collect();
-        let pool = PgPool::connect(url).await.map_err(shown)?;
-        Migrator { migrations: Cow::Owned(moved), ignore_missing: false, locking: true, no_tx: false }.run(&pool).await.map_err(shown)?;
-        match KeyStore::connect(url, 2).await.map_err(shown)?.migrate().await {
+        let pool = PgPool::connect(url).await?;
+        strict(moved).run(&pool).await?;
+        match KeyStore::connect(url, 2).await?.migrate().await {
             Err(Refusal::MigrationBreaking(5)) => {}
-            other => return Err(format!("the key service on a database holding a breaking step it lacks: want MigrationBreaking(5), got {other:?}")),
+            other => return Err(Failure::unrefused(&Refusal::MigrationBreaking(5), &other).within("the key service on a database holding a breaking step it lacks")),
         }
-        if recorded_steps(url).await? == 5 { Ok(()) } else { Err(String::from("the refused key service applied a step of its own")) }
+        let left = recorded_steps(url).await?;
+        if left == 5 { Ok(()) } else { Err(Failure::unequal("the steps recorded once the key service was refused, none of its own", &5_i32, &left)) }
     })
 }
 
 #[test]
-fn compatibility_the_secrets_database_refuses_a_breaking_step_it_lacks_before_it_touches_a_row() -> Result<(), String> {
+fn compatibility_the_secrets_database_refuses_a_breaking_step_it_lacks_before_it_touches_a_row() -> Result<(), Failure> {
     let database = Database::create("earlier_secrets")?;
     run(async {
         let url = database.url();
-        let moved: Vec<Migration> = seeds::migrations().into_iter().take(4).chain([breaking(5, "added first", made(Added::First), 4)]).collect();
-        let pool = PgPool::connect(url).await.map_err(shown)?;
-        Migrator { migrations: Cow::Owned(moved), ignore_missing: false, locking: true, no_tx: false }.run(&pool).await.map_err(shown)?;
+        let moved: Vec<Migration> = seeds::migrations().into_iter().take(6).chain([breaking(7, "added first", made(Added::First), 6)]).collect();
+        let pool = PgPool::connect(url).await?;
+        strict(moved).run(&pool).await?;
         match seeds::migrate(&pool).await {
-            Err(Refusal::MigrationBreaking(5)) => {}
-            other => return Err(format!("the secrets database holding a breaking step it lacks: want MigrationBreaking(5), got {other:?}")),
+            Err(Refusal::MigrationBreaking(7)) => {}
+            other => return Err(Failure::unrefused(&Refusal::MigrationBreaking(7), &other).within("the secrets database holding a breaking step it lacks")),
         }
-        if recorded_steps(url).await? == 5 { Ok(()) } else { Err(String::from("the refused secrets migrator applied a step of its own")) }
+        let left = recorded_steps(url).await?;
+        if left == 7 { Ok(()) } else { Err(Failure::unequal("the steps recorded once the secrets migrator was refused, none of its own", &7_i32, &left)) }
     })
 }
 
@@ -275,7 +299,7 @@ fn compatibility_the_secrets_database_refuses_a_breaking_step_it_lacks_before_it
 /// edited step is refused by every database that applied the old one (`MigrationMismatch`), so an edit in place fails here first.
 /// A new step is added to this list in the commit that adds the step, with the checksum the failure below prints; no line of it is
 /// ever changed. (The steps of `tests/bars/schema.rs` hold the numbers and names; only this list holds the statements.)
-const RELEASED: [(&str, i64, &str); 56] = [
+const RELEASED: [(&str, i64, &str); 62] = [
     ("record", 1, "9187957fc23073613f7a00b1292a25948323c7809fa0b8849814ef48441e6ccdda8fd9b789bf8caab92b4dbcf8194155"),
     ("record", 2, "8dfb9fe96cfa08201b0e16cf43088b8d0347902a20677dd3f7aa327c1f61e59ef0572fb3814de511c3679c2d666cc1fd"),
     ("record", 3, "987e642a0fd75a1535741575684269b0a2e060e4b766be90554be39b2ed1cce7ab1548d2630065481407609928d35921"),
@@ -324,6 +348,10 @@ const RELEASED: [(&str, i64, &str); 56] = [
     ("record", 54, "cf14173a8aa56c96b75161e26877bb7b6d769c2c97f0c968b4ce54c70834ea6dc7b7fca21f4f5c7802769c050008586f"),
     ("record", 55, "08843dc3e584e45718d79bf11514d2a458cba91204802d054d5f61edbfb913325cb70d59c4495bde9a48826d1f8602f0"),
     ("record", 56, "c11a3c5a12236e634f087f08ae6f60753f46b8b2237612ed44fbfaa05debbe357a3417d53dbed1fa295bbd93dbab08fc"),
+    ("record", 57, "ea6b08b18c0c530b3012cdf5bc3de65eaa575b32e6e3f9df35cd574bc4dc90a7d7809ae48b1637cb1369fd219dc206f5"),
+    ("record", 58, "2a727911343b4010bc99764d47802db09664b5aa363fbe1da04960069ede5c7b27871afa784aad270e640fc42e045f62"),
+    ("record", 59, "2ed1865582df58e7fe8396c4eb059f52825d9c5f0c15dfa93e86bb192a0f51e43d522becc50185dacd307a787ae4a512"),
+    ("record", 60, "adc5993f4a968a620144851528c1127a965674f27d82c4816415ee47c3014ca0e9d9973b97bdac4017516ff7baa84a3c"),
     ("keys", 1, "931d7979689a4adf7e85f417ddd036d57722b98a1ef91b075ffa7f4db0481c63e1a7d027d872f2570177301f47436ba2"),
     ("keys", 2, "77839fb20823c90091d8ed7bc911d40f6043ca224cf14a7792a2fd2dbc159e35d22ce0f4430e09b2a482067c46007258"),
     ("keys", 3, "cc3ab232e957e2c9fa6bdfbf5d6e0098e779f7c13616ba1386291b962ec1040ba7e2c9a58e6c3eda9d05ff586d83ff42"),
@@ -332,15 +360,16 @@ const RELEASED: [(&str, i64, &str); 56] = [
     ("secrets", 2, "da63a65481ab4eadf6ea668afc23ffa1b25aa83ad87bbe4eff7f75dfb57d97104905490a6f51e270888e83f352e7b3cb"),
     ("secrets", 3, "a71ea105d655550db33dca97ee05a18e45f6cda2844b6da54b2ac41faf4b540ac68f1bd6c39efa235fbaf37b8478e55c"),
     ("secrets", 4, "0158217ecf2b61ea788fcc8702cca1ec9ab59fb2ee0aa85f40a915fa69a5aecc3fdaf5f4acc60114e1d5bd10e335f1d3"),
+    ("secrets", 5, "c334e313985cf49c42f8eaa98a1a94fb4aa457e732a83a5933bd0a158133562373d3ab7b0859a36d944345a3ed10ac1e"),
+    ("secrets", 6, "8170fb8364c4c885b66fd79c04e75fcb3737798cdee5280321ecae6042a2f231dd041b042218c79b879871803d4aea6f"),
 ];
 
 #[test]
-fn compatibility_released_steps_are_held_as_they_were_released() -> Result<(), String> {
+fn compatibility_released_steps_are_held_as_they_were_released() -> Result<(), Failure> {
     let now = recorded_now();
     let wanted: Vec<(&str, i64, String)> = RELEASED.iter().map(|(database, number, checksum)| (*database, *number, (*checksum).to_owned())).collect();
     if now != wanted {
-        let printed: Vec<String> = now.iter().map(|(database, number, checksum)| format!("(\"{database}\", {number}, \"{checksum}\"),")).collect();
-        return Err(format!("the steps are not the released steps; the steps now:\n{}", printed.join("\n")));
+        return Err(Failure::unequal("the steps now, each as it was released", &wanted, &now));
     }
     for (database, number, _checksum) in RELEASED {
         if database != "record" {
@@ -349,21 +378,21 @@ fn compatibility_released_steps_are_held_as_they_were_released() -> Result<(), S
         match Step::at(number) {
             Ok(Number::Step(step)) if step.compat() == Compat::Compatible => {}
             Ok(Number::Step(step)) if step == Step::RowSecurity && step.compat() == Compat::Breaking => {}
-            Ok(Number::Step(_step)) => return Err(format!("released step {number} of the {database} database is not compatible")),
-            Ok(Number::Retired(_retired)) => return Err(format!("released number {number} of the {database} database is retired")),
-            Err(past) => return Err(format!("released number {number} of the {database} database is past the end: {past:?}")),
+            Ok(Number::Step(step)) => return Err(Failure::unequal("the verdict of a released step", &Compat::Compatible, &step.compat()).within(&(database, number))),
+            Ok(Number::Retired(retired)) => return Err(Failure::unequal("what a released number names", "a step", &retired).within(&(database, number))),
+            Err(past) => return Err(Failure::unequal("what a released number names", "a step", &past).within(&(database, number))),
         }
     }
     for (database, migrations) in [("keys", KeyStore::migrations()), ("secrets", seeds::migrations())] {
-        for (held, number, _checksum) in RELEASED.iter() {
+        for (held, number, _checksum) in &RELEASED {
             if *held != database {
                 continue;
             }
             let Some(migration) = migrations.iter().find(|migration| migration.version == *number) else {
-                return Err(format!("released {database} step {number} is not in its migrator"));
+                return Err(Failure::missing("released step in its migrator", &(database, number)));
             };
             if migration.description.is_empty() {
-                return Err(format!("released {database} step {number} records no description"));
+                return Err(Failure::missing("description of a released step", &(database, number)));
             }
         }
     }
@@ -372,10 +401,11 @@ fn compatibility_released_steps_are_held_as_they_were_released() -> Result<(), S
 
 /// The numbers the later build simulates must be free: a retired number is never given again (defects.md row 79).
 #[test]
-fn the_later_builds_simulated_numbers_are_not_retired() -> Result<(), String> {
-    for number in [57_i64, 58] {
-        if let Ok(Number::Retired(_retired)) = Step::at(number) {
-            return Err(format!("the later build's simulated step {number} is retired"));
+fn the_later_builds_simulated_numbers_are_not_retired() -> Result<(), Failure> {
+    for number in [past_last(1)?, past_last(2)?] {
+        match Step::at(number) {
+            Err(Past::Last) => {}
+            Ok(named @ (Number::Retired(_) | Number::Step(_))) => return Err(Failure::unequal("what the later build's simulated number names", "a number free to take", &named).within(&number)),
         }
     }
     Ok(())

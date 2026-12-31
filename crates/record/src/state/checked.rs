@@ -19,7 +19,7 @@ impl VersionRow<Read> {
         if self.rebuilt(last, changes)? != *self {
             return Err(Refusal::VersionNotOfItsChain);
         }
-        Ok(Version { wall: self.wall, unit: self.unit, version: self.version, tx: self.tx, time: self.time, leaf: self.leaf })
+        Ok(Version { wall: self.wall, unit: self.unit, number: self.version, tx: self.tx, time: self.time, leaf: self.leaf })
     }
 }
 
@@ -42,7 +42,7 @@ impl<M> VersionRow<M> {
     ///
     /// # Errors
     /// As `rebuilt`.
-    pub fn remade<C>(&self, before: Before<'_, M>, changes: &Changes<C>) -> Result<Self, Refusal> {
+    pub fn remade<C>(&self, before: &Before<'_, M>, changes: &Changes<C>) -> Result<Self, Refusal> {
         if self.wall != changes.wall || self.unit != changes.unit || self.tx != changes.tx {
             return Err(Refusal::RowForeign);
         }

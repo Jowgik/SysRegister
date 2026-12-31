@@ -18,7 +18,7 @@ impl Rows {
     pub(super) fn repeats_unsealed(&self, blocks: &Blocks) -> BTreeSet<Finding<Refusal>> {
         let txs: HashSet<Uuid> = self.headers.iter().map(Header::<crate::cause::Cause, Read>::id).collect();
         let mut found = BTreeSet::new();
-        for (trigger, rows) in self.repeats.iter() {
+        for (trigger, rows) in &self.repeats {
             if !blocks.repeats.contains_key(trigger) {
                 let _new = found.insert(Finding::<Refusal>::RepeatNotSealed { trigger: *trigger });
             }

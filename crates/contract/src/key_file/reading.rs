@@ -14,11 +14,12 @@ impl KeyFile {
     /// The key file at `file`, its text parsed once.
     ///
     /// # Errors
-    /// `Unread` when it cannot be read or is not a key file; the abstract unit's refusal of an id it holds.
+    /// `Unread` when it cannot be read; `NotAKeyFile` when its text is not a key file's; `KeyNotBase64` when a key it holds is not
+    /// base64; the abstract unit's refusal of an id it holds.
     pub fn read(file: &Path) -> Result<Self, Refusal> {
-        let text = Zeroizing::new(std::fs::read_to_string(file).map_err(|_unread| Refusal::Unread)?);
-        let held: KeyText = serde_json::from_str(&text).map_err(|_not_a_key_file| Refusal::Unread)?;
-        let decoded = |text: &str| STANDARD.decode(text).map_err(|_not_base64| Refusal::Unread);
+        let text = Zeroizing::new(std::fs::read_to_string(file).map_err(|unread| Refusal::Unread(unread.kind()))?);
+        let held: KeyText = serde_json::from_str(&text).map_err(|not_a_key_file| Refusal::NotAKeyFile(not_a_key_file.classify()))?;
+        let decoded = |text: &str| STANDARD.decode(text).map_err(|_names_a_key_byte| Refusal::KeyNotBase64);
         let mut walls = BTreeMap::new();
         for (wall, placed) in &held.walls {
             let wall = id::parse(wall).map_err(Refusal::refused)?;

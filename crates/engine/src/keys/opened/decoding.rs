@@ -9,7 +9,7 @@ impl Opened {
     ///
     /// # Errors
     /// `ValueSealFailed` when the plaintext is no value of `fact_type`.
-    pub fn fact(&self, fact_type: FactType) -> Result<FactValue, Refusal> {
+    pub fn fact(&self, fact_type: &FactType) -> Result<FactValue, Refusal> {
         FactValue::decode(fact_type, self.plain()).map_err(|_not_of_type| Refusal::ValueSealFailed)
     }
 }

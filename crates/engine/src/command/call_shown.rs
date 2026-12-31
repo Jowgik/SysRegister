@@ -5,15 +5,17 @@ use crate::command::whole::Command;
 use crate::kind_rules::kinds::WallKinds;
 use base::fact::FactValue;
 use base::id::Uuid;
+use unit::operations::Source;
 
-/// The call a command makes, as a read shows it: the operation kind, the version called, each argument by its parameter, and the
-/// existing units handed in by theirs. Made only by `Command::call_shown`.
+/// The call a command makes, as a read shows it: the operation kind, the version called, each argument by its parameter, the
+/// existing units handed in by theirs and the items of each list by its own. Made only by `Command::call_shown`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallShown {
     name: String,
     version: i64,
     arguments: Vec<(String, Argument)>,
     units: Vec<(String, Uuid)>,
+    lists: Vec<(String, Vec<ItemShown>)>,
 }
 
 /// One argument of a call, as a read shows it (design.md section 10: "Sensitive values are ciphertext under their own key").
@@ -49,6 +51,34 @@ impl CallShown {
     pub fn units(&self) -> &[(String, Uuid)] {
         &self.units
     }
+
+    /// The items the call gave for each list, by the name of its parameter.
+    #[must_use]
+    pub fn lists(&self) -> &[(String, Vec<ItemShown>)] {
+        &self.lists
+    }
+}
+
+/// One item of a list a call gave, as a read shows it: each value by its field, a personal one withheld as an argument is, and each
+/// existing unit by its field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemShown {
+    arguments: Vec<(String, Argument)>,
+    units: Vec<(String, Uuid)>,
+}
+
+impl ItemShown {
+    /// The values, each with the name of its field.
+    #[must_use]
+    pub fn arguments(&self) -> &[(String, Argument)] {
+        &self.arguments
+    }
+
+    /// The existing units, each with the name of its field.
+    #[must_use]
+    pub fn units(&self) -> &[(String, Uuid)] {
+        &self.units
+    }
 }
 
 impl Command {
@@ -58,8 +88,20 @@ impl Command {
         self.content.calling.as_ref().map(|naming| {
             let personal = naming.personal(kinds, &kinds.sensitive_attributes());
             let (name, version, _grant, arguments) = naming.parts();
-            let arguments = arguments.iter().map(|(parameter, value)| (parameter.clone(), if personal.holds(parameter) { Argument::Withheld } else { Argument::Shown(value.clone()) })).collect();
-            CallShown { name: String::from(name), version, arguments, units: naming.handed().to_vec() }
+            let shown = |source: Source<'_>, value: &FactValue| if personal.holds(&source) { Argument::Withheld } else { Argument::Shown(value.clone()) };
+            let arguments = arguments.iter().map(|(parameter, value)| (parameter.clone(), shown(Source::Argument(parameter), value))).collect();
+            let lists = naming
+                .lists()
+                .iter()
+                .map(|(list, items)| {
+                    let items = items.iter().map(|item| ItemShown {
+                        arguments: item.facts().iter().map(|(field, value)| (field.clone(), shown(Source::Field { list, field }, value))).collect(),
+                        units: item.units().to_vec(),
+                    });
+                    (list.clone(), items.collect())
+                })
+                .collect();
+            CallShown { name: String::from(name), version, arguments, units: naming.handed().to_vec(), lists }
         })
     }
 }

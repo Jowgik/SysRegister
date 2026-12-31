@@ -68,6 +68,7 @@ pub trait FactTable: Iden + Clone + PartialEq + 'static {
     }
 
     /// The columns of an atom's facts table, in the order of `cells`.
+    #[must_use]
     fn columns() -> Vec<Self>
         where
             Self: Sized,
@@ -76,6 +77,7 @@ pub trait FactTable: Iden + Clone + PartialEq + 'static {
     }
 
     /// The cells of the fact `fact` of the atom `holder` in `wall`, in the order of `columns`.
+    #[must_use]
     fn cells(wall: Uuid, holder: Uuid, fact: &Fact) -> Vec<Cell>
         where
             Self: Sized,
@@ -94,7 +96,7 @@ pub trait FactTable: Iden + Clone + PartialEq + 'static {
         {
         let (wall, holder, attribute) = (cells.id(&Self::WALL)?, cells.id(&Self::HOLDER)?, cells.id(&Self::ATTRIBUTE)?);
         let fact_type = FactType::from_number(cells.int(&Self::FACT_TYPE)?)?;
-        let fact = Fact::stored(attribute, fact_type, cells.bytes(&Self::VALUE)?)?;
+        let fact = Fact::stored(attribute, &fact_type, cells.bytes(&Self::VALUE)?)?;
         Ok((wall, holder, fact))
     }
 }

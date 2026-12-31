@@ -90,7 +90,7 @@ pub enum Operand {
 
 // An operand's number in a rule's bytes, given once and never moved.
 base::numbered!(
-    data Operand, number, OperandCase, Refusal::OperandUnknown,
+    data Operand, number, OperandCase, Refusal::OperandUnknown | SentOperandUnknown,
     Operand::Fact { .. } = 1 as Fact,
     Operand::Identity(_) = 2 as Identity,
     Operand::ActTime = 3 as ActTime,

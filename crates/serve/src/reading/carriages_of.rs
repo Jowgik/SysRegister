@@ -8,7 +8,7 @@ use base::fact::FactValue;
 use base::id::Uuid;
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
-use engine::kind_rules::carried::Carried;
+use engine::kind_rules::carried::{Carried, Restores};
 use engine::read::Read;
 use engine::walls::Walls;
 use std::collections::BTreeMap;
@@ -44,16 +44,22 @@ pub(crate) async fn carriages_of(walls: &Walls, opened: &Opened) -> Result<Carri
             }
         }
         if by_action.is_empty() {
-            return Ok(Carriages { declarations: Vec::new(), ways: BTreeMap::new() });
+            return Ok(Carriages { declarations: Vec::new(), ways: BTreeMap::new(), restored: BTreeMap::new() });
         }
         let named = Read::<action::Row<Marked>>::of()?.among(store::action::Column::Id, by_action.keys().map(|action| Cell::Id(*action)).collect());
         let actions: Vec<action::Row<Marked>> = walls.select(&opened.writer, &named).await?;
         let transactions: BTreeMap<Uuid, Uuid> = actions.iter().map(|action| (action.id(), action.transaction())).collect();
-        let mut carriages = Carriages { declarations: Vec::with_capacity(by_action.len()), ways: BTreeMap::new() };
+        let mut carriages = Carriages { declarations: Vec::with_capacity(by_action.len()), ways: BTreeMap::new(), restored: BTreeMap::new() };
         for (action, held) in &by_action {
             let restored = Carried::stored(opened.writer.wall(), *action, held.iter().copied()).map_err(engine_rule)?;
             let transaction = *transactions.get(action).ok_or(Refusal::TransactionUnknown)?;
-            let (act, declaration) = (restored.act(), restored.into_row());
+            let (act, earlier, declaration) = (restored.act(), restored.restores().clone(), restored.into_row());
+            match earlier {
+                Restores::Version(version) => {
+                    let _one_a_version = carriages.restored.insert((String::from(declaration.name()), declaration.version()), version);
+                }
+                Restores::Nothing => {}
+            }
             let _earlier = carriages.ways.insert((String::from(declaration.name()), declaration.version()), (transaction, act));
             carriages.declarations.push(declaration);
         }

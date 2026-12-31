@@ -97,7 +97,7 @@ impl StatedLimits {
     ///
     /// # Errors
     /// `LimitsMissing` for a text or a decimal, which take a format or a scale too.
-    pub const fn spanned(fact_type: FactType, low: i64, high: i64) -> Result<Self, Refusal> {
+    pub const fn spanned(fact_type: &FactType, low: i64, high: i64) -> Result<Self, Refusal> {
         match fact_type {
             FactType::Time => Ok(Self::time(low, high)),
             FactType::Amount => Ok(Self::amount(low, high)),

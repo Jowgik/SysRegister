@@ -1,6 +1,7 @@
 //! States what the engine asks of a key service.
 
 use crate::keys::identity::ValueId;
+use crate::keys::identity::owner::Owner;
 use crate::keys::opened::Opened;
 use crate::keys::wrap_key::WrapKey;
 use crate::refusal::Refusal;
@@ -51,11 +52,26 @@ pub trait KeyService: Debug + Send + Sync {
     fn persist<'a>(&'a self, wrap: &'a WrapKey) -> Pin<Box<dyn Future<Output = Result<(), Refusal>> + Send + 'a>>;
 
     /// Delete the key of the personal value `value` of `wall`: erasure (design.md section 10, brief.md promise 11). The record's
-    /// rows and their history stay whole; the key then exists nowhere else, and `open_value` refuses with `ValueErased`.
+    /// rows and their history stay whole; the key then exists nowhere else, and `open_value` refuses with `ValueErased`. A key the
+    /// service no longer holds is no refusal: a destruction is retried from the record and repeats what it did (ADR 0012, Atomicity).
     ///
     /// # Errors
     /// `WallKeyUnavailable` for a wall the service holds no key of; the database library's refusal, typed.
     fn erase(&self, wall: Uuid, value: ValueId) -> Pin<Box<dyn Future<Output = Result<(), Refusal>> + Send + '_>>;
+
+    /// Every personal value of `holder` and `attribute` in `wall`, across its transactions: erasure names all keys owned by the
+    /// erased unit or node and facts, refused acts included.
+    ///
+    /// # Errors
+    /// The database library's refusal, typed; `WallKeyUnavailable` when the service cannot be reached.
+    fn owned(&self, wall: Uuid, holder: Uuid, attribute: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<ValueId>, Refusal>> + Send + '_>>;
+
+    /// The owner of every personal value of `wall` whose key the service holds: the one source of which erasures of the record are not
+    /// yet destroyed (`Applying::destroy_committed`), read once for all of them.
+    ///
+    /// # Errors
+    /// As `owned`.
+    fn standing(&self, wall: Uuid) -> Pin<Box<dyn Future<Output = Result<BTreeSet<Owner>, Refusal>> + Send + '_>>;
 
     /// The plaintext of the personal value `value` sealed as `blob`, or a refusal: no sealed value, a tag that does not hold, or a
     /// value whose key is missing (`ValueErased`): never drawn, or destroyed.

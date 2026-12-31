@@ -23,14 +23,29 @@ pub(crate) fn counted_of(parsed: &Parsed) -> Counted {
         | Parsed::NamedAct { .. }
         | Parsed::Place { .. }
         | Parsed::WebhookAdd { .. }
+        | Parsed::WebhookEnable { .. }
         | Parsed::ReadinessAdd { .. }
         | Parsed::ExportAdd { .. }
-        | Parsed::FrontTelemetry { .. } => Counted::None,
-        Parsed::Invited { .. } | Parsed::Rename { .. } | Parsed::Stop { .. } | Parsed::Restore { .. } | Parsed::RemoveMember { .. } => Counted::None,
-        Parsed::AgentKeys { .. } => Counted::Reads,
-        Parsed::Acts { .. } => Counted::Acts,
-        Parsed::ActsCount { .. } | Parsed::UnitsPage { .. } | Parsed::UnitsCount { .. } => Counted::Reads,
-        Parsed::NamedUnit { .. }
+        | Parsed::FrontTelemetry { .. }
+        | Parsed::Invited { .. }
+        | Parsed::Rename { .. }
+        | Parsed::Stop { .. }
+        | Parsed::Restore { .. }
+        | Parsed::AdminStop { .. }
+        | Parsed::AdminRestore { .. }
+        | Parsed::AdminDelete { .. }
+        | Parsed::AdminRollback { .. }
+        | Parsed::RemoveMember { .. }
+        | Parsed::Operations { .. }
+        | Parsed::TokenKeyAdd { .. }
+        | Parsed::TokenKeySettings { .. }
+        | Parsed::SignIn { .. } => Counted::None,
+        Parsed::Acts { .. } | Parsed::Effect { .. } => Counted::Acts,
+        Parsed::AgentKeys { .. }
+        | Parsed::ActsCount { .. }
+        | Parsed::UnitsPage { .. }
+        | Parsed::UnitsCount { .. }
+        | Parsed::NamedUnit { .. }
         | Parsed::Facts { .. }
         | Parsed::Replay { .. }
         | Parsed::Outcome { .. }
@@ -47,10 +62,14 @@ pub(crate) fn counted_of(parsed: &Parsed) -> Counted {
         | Parsed::ReadinessList { .. }
         | Parsed::ExportDump { .. }
         | Parsed::VerifyAdd { .. }
-        | Parsed::Telemetry { .. } => Counted::Reads,
-        Parsed::UnitNodes { .. } | Parsed::Grants { .. } | Parsed::KindVersions { .. } | Parsed::Statement { .. } | Parsed::AsOf { .. } | Parsed::Dated { .. } => Counted::Reads,
-        Parsed::Operations { .. } => Counted::None,
-        Parsed::TokenKeys { .. } => Counted::Reads,
-        Parsed::TokenKeyAdd { .. } | Parsed::SignIn { .. } => Counted::None,
+        | Parsed::Telemetry { .. }
+        | Parsed::UnitNodes { .. }
+        | Parsed::Grants { .. }
+        | Parsed::KindVersions { .. }
+        | Parsed::Statement { .. }
+        | Parsed::AsOf { .. }
+        | Parsed::Dated { .. }
+        | Parsed::Graph { .. }
+        | Parsed::TokenKeys { .. } => Counted::Reads,
     }
 }

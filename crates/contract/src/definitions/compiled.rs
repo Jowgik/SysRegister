@@ -13,6 +13,9 @@ pub struct Compiled {
     /// the declaration: the one keyed index of the declarations.
     pub(super) places: BTreeMap<Uuid, (usize, String)>,
     pub(super) kinds: Vec<Declared>,
+    /// Each kind's rank in the deploy, in the kinds' order: how many kinds of the file its chain of inner kinds holds, itself included
+    /// (`deploy_order::ranked`), made once from the same kinds by the one door that makes a `Compiled`.
+    pub(super) ranks: Vec<usize>,
     /// Every measure the kinds name, once, each with the name the file gives it, in the order the file first names them.
     pub(super) measures: Vec<(Uuid, String)>,
 }

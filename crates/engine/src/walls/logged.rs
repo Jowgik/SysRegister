@@ -1,4 +1,4 @@
-//! What came of reading one wall's blocks.
+//! What came of reading one chain of a wall.
 
 use crate::refusal::Refusal;
 use base::id::Uuid;

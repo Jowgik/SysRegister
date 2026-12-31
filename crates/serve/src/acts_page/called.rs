@@ -10,12 +10,9 @@ use engine::read::{Call, Read};
 use std::collections::BTreeMap;
 use store::stored::Cell;
 
-/// What one act called: the operations its act node records, the one operation when its content was one, and the operation kind
-/// its stored command names.
+/// What one act called: the operations its act node records and the operation kind its stored command names.
 #[derive(Debug)]
 pub struct ActCalled {
-    /// The operation, when the act's content was one.
-    pub(super) operation: Option<String>,
     /// Every operation the act called, in ascending order.
     pub(super) operations: Vec<String>,
     /// The operation kind, when the act called one and its stored command reads back.
@@ -53,8 +50,7 @@ impl Front {
             if let Some(found) = operations.remove(transaction) {
                 held = found;
             }
-            let operation = if held.len() == 1 { held.first().cloned() } else { None };
-            let _one_an_act = called.insert(*transaction, ActCalled { operation, operations: held, kind });
+            let _one_an_act = called.insert(*transaction, ActCalled { operations: held, kind });
         }
         Ok(called)
     }

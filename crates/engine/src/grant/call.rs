@@ -6,10 +6,11 @@ use crate::command::whole::Command;
 use action::operation::Operation;
 use base::fact::FactValue;
 use base::id::Uuid;
+use unit::operations::Arguments;
 
 /// A call: what a caller sends to call an operation kind. It holds the kind's name and version, the grant its trigger is signed under
 /// and the arguments, and nothing else: it has no way to start a unit, change one, join, leave or move value, so a change set cannot be
-/// put beside it (tests/call_binding/programs: the program that gives a call a start does not compile). The wall writer expands it
+/// put beside it (`tests/call_binding/programs`: the program that gives a call a start does not compile). The wall writer expands it
 /// (`Naming::expand`).
 #[derive(Debug, Clone)]
 pub struct Call {
@@ -51,6 +52,14 @@ impl Call {
     /// As `Call::new`.
     pub fn handing(origination: impl Into<Origination>, reason: String, name: &str, version: i64, grant: Operation, arguments: &[(&str, FactValue)], units: &[(&str, Uuid)]) -> Result<Self, crate::refusal::Refusal> {
         Ok(Command::new(origination, reason, Vec::new())?.calling_handing(name, version, grant, arguments, units).map_err(crate::kind_rules::refusal::Rule::Unit)?.into_call())
+    }
+
+    /// A call as `Call::handing`, giving `arguments` whole, the items of each list parameter among them (`Command::calling_giving`).
+    ///
+    /// # Errors
+    /// As `Call::new`.
+    pub fn giving(origination: impl Into<Origination>, reason: String, name: &str, version: i64, grant: Operation, arguments: Arguments) -> Result<Self, crate::refusal::Refusal> {
+        Ok(Command::new(origination, reason, Vec::new())?.calling_giving(name, version, grant, arguments).map_err(crate::kind_rules::refusal::Rule::Unit)?.into_call())
     }
 }
 

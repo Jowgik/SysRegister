@@ -20,13 +20,14 @@ impl Pipe {
     /// The refusal of reading the sheet's references; `WriterCrashed` when the writer's task is gone.
     pub(in crate::writer) async fn send(&mut self, writer: usize, commands: Vec<Pending>, outcomes: Vec<Outcome>, snap: Snap, sheet: Sheet) -> Result<(), Refusal> {
         let id = self.next;
-        self.next = id.checked_add(1).ok_or(Refusal::WriterCrashed)?;
         let sheet = Arc::new(sheet);
+        // In flight before anything can fail, so a writer that stops here still holds the callers to tell (`Pipe::unanswered`).
+        let _new = self.flight.insert(id, Flight { id, commands, outcomes, snap, sheet: Arc::clone(&sheet), marks: Marked::Unread, finished: Ended::Flying });
+        self.next = id.checked_add(1).ok_or(Refusal::WriterCrashed)?;
         let mut after = Waits::Nothing;
-        let mut marked = Marked::Unread;
-        if !self.flight.is_empty() {
+        if self.flight.len() > 1 {
             let own = sheet.marks(&self.references)?;
-            for batch in self.flight.values_mut() {
+            for batch in self.flight.range_mut(..id).map(|(_id, batch)| batch) {
                 let needed = match &batch.marks {
                     Marked::Read(marks) => own.needs(marks),
                     Marked::Unread => {
@@ -40,9 +41,10 @@ impl Pipe {
                     after = after.and(batch.id);
                 }
             }
-            marked = Marked::Read(own);
+            if let Some(sent) = self.flight.get_mut(&id) {
+                sent.marks = Marked::Read(own);
+            }
         }
-        let _new = self.flight.insert(id, Flight { id, commands, outcomes, snap, sheet: Arc::clone(&sheet), marks: marked, finished: Ended::Flying });
         let job = Job { id, after, sheet, order: Arc::clone(&self.order) };
         self.asks.get(writer).ok_or(Refusal::WriterCrashed)?.send(job).await.map_err(|_closed| Refusal::WriterCrashed)
     }

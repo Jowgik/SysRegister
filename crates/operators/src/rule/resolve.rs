@@ -13,7 +13,7 @@ use base::fact::FactValue;
 impl Context<'_> {
     pub(super) fn resolve(&self, operand: &Operand) -> Result<Value, Refusal> {
         match operand {
-            Operand::Fact { holder, attribute, fact_type } => self.read(holder.clone(), *attribute, fact_type.clone()),
+            Operand::Fact { holder, attribute, fact_type } => self.read(holder.clone(), *attribute, fact_type),
             Operand::Identity(Holder::Unit) => Ok(Value::Id(self.judged()?.0)),
             Operand::Identity(Holder::Node) => Ok(Value::Id(self.node_id()?)),
             Operand::Identity(Holder::Member) => match &self.member {
@@ -23,12 +23,9 @@ impl Context<'_> {
             Operand::Identity(Holder::Peer) => Err(Refusal::NodeRuleNeedsMemberSpan),
             Operand::ActTime => Ok(self.act_time.clone()),
             Operand::Constant(value) => Ok(value.clone()),
-            Operand::Span { holder, start, end, span } => Self::span_of(span.clone(), &self.read(holder.clone(), *start, Self::point(span.clone()))?, &self.read(holder.clone(), *end, Self::point(span.clone()))?),
-            Operand::Count(filter) => {
-                let counted = self.members()?.iter().filter(|member| filter.takes(member)).count();
-                Ok(Value::Fact(FactValue::number(i64::try_from(counted).map_err(|_over| Refusal::CountOverflows)?)))
-            }
-            Operand::Fold { function, attribute, fact_type, filter } => self.fold(function.clone(), *attribute, fact_type.clone(), filter),
+            Operand::Span { holder, start, end, span } => Self::span_of(span, &self.read(holder.clone(), *start, &Self::point(span))?, &self.read(holder.clone(), *end, &Self::point(span))?),
+            Operand::Count(filter) => Ok(Value::Fact(FactValue::number(i64::try_from(self.counted(filter)?).map_err(|_over| Refusal::CountOverflows)?))),
+            Operand::Fold { function, attribute, fact_type, filter } => self.fold(function, *attribute, fact_type, filter),
             Operand::Bounds { .. } => Err(Refusal::BoundsMisplaced),
             Operand::Present { holder, attribute } => {
                 let facts = self.facts_of(holder.clone())?;

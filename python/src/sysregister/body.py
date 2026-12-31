@@ -21,26 +21,38 @@ BODY_TAG = "jowgik.body.hash.1"
 
 
 class BodyErasure(TypedDict):
-    """An erasure as the body writes it (`ErasureBody`, ADR 0012 step 2): the unit and the attribute ids of the sensitive facts whose
-    values' keys are destroyed. The body's `erasures` is a list of these (contract 15); a body without it is contract 14's."""
+    """An erasure as the body writes it (`ErasureBody`, ADR 0012 step 2): the unit, the attribute ids of the sensitive facts whose
+    values' keys are destroyed, and the developer's confirmations for the dangerous erasure. The body's `erasures` is a list of these
+    (contract 15); a body without it is contract 14's."""
 
     unit: str
     facts: list[str]
+    confirmations: list[str]
 
 
 @dataclass(frozen=True)
 class Erasure:
     """An erasure as a developer asks it: the unit and the names of its sensitive facts, `first` and any `others`, so one that names no
-    fact cannot be made (the engine's JG1707)."""
+    fact cannot be made (the engine's JG1707), and `confirmations`, the developer's confirmation texts the engine requires (at least
+    one, each non-blank)."""
 
     unit: Id
     first: str
     others: tuple[str, ...] = ()
+    confirmations: tuple[str, ...] = ()
 
 
 def erasures_of(project: Id, erasures: tuple[Erasure, ...]) -> list[BodyErasure]:
-    """The body part of `erasures`, each fact name turned into the attribute the project `project` gives it (`attribute_of`)."""
-    return [{"unit": each.unit, "facts": [attribute_of(project, name) for name in (each.first, *each.others)]} for each in erasures]
+    """The body part of `erasures`, each fact name turned into the attribute the project `project` gives it (`attribute_of`) and its
+    confirmations carried as the engine requires."""
+    return [
+        {
+            "unit": each.unit,
+            "facts": [attribute_of(project, name) for name in (each.first, *each.others)],
+            "confirmations": list(each.confirmations),
+        }
+        for each in erasures
+    ]
 
 
 def body_hash(text: str) -> bytes:

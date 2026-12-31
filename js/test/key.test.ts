@@ -12,6 +12,7 @@ import {
   sreg,
   SregRefusal,
   OriginKey,
+  parseId,
   parseJson,
   PROOF_HEADER,
   proofBody,
@@ -44,19 +45,20 @@ test("a product the front makes shows each secret once; the SDK reads it, and th
   const reply = await fetch(`${need("JOWGIK_FRONT_URL")}${TARGET}`, { method: "POST", headers: { "content-type": "application/json", [PROOF_HEADER]: header }, body });
   const text = await reply.text();
   assert.equal(reply.status, 200, "the front makes the product");
-  const keys = new Fields("the creation", parseJson(text)).object("keys");
+  const product = parseId(new Fields("the creation", parseJson(text)).text("product"));
   for (const which of ["sandbox", "production"] as const) {
-    const shown = keys.object(which);
-    const secret = SecretKey.parse(shown.text("secret"));
+    const issued = await f.newKey(portal, product, { developer: started.developer, environment: which, name: `the ${which} key`, reason: "signs as read-write", tag: "service", role: "read-write" });
+    const shown = issued.text.take();
+    const secret = SecretKey.parse(shown);
     assert.equal(secret.wall, project);
-    assert.equal(secret.id, shown.text("key"));
+    assert.equal(secret.id, issued.key);
     const asker = secret.signer(secret.wall, issueId(), issueId());
     const place = await f.place(asker, secret);
-    assert.equal(place.name, shown.text("name"));
+    assert.equal(place.name, issued.name);
     assert.equal(place.environment, which);
     assert.equal(place.project.wall, project);
     assert.equal(place.environmentWall, null, "no environment wall is founded under the project yet");
-    const db = sreg({ url: need("JOWGIK_FRONT_URL"), secretKey: shown.text("secret") });
+    const db = sreg({ url: need("JOWGIK_FRONT_URL"), secretKey: shown });
     await assert.rejects(db.kind("Note").list(), EnvironmentWallNotFounded);
     const forged = new Signer(await OriginKey.generate(), asker.place);
     await assert.rejects(f.place(forged, secret), SregRefusal);

@@ -25,8 +25,8 @@ impl OriginKey {
     ///
     /// # Errors
     /// `SecretNotThirtyTwoBytes` when the secret is not 32 bytes.
-    pub fn new(named: impl Fn(KeyNamed) -> Uuid, secret: &[u8]) -> Result<Self, Refusal> {
-        Ok(Self { origin: named(KeyNamed::Origin), id: named(KeyNamed::Id), agent: named(KeyNamed::Agent), secret: Self::signing(secret)? })
+    pub fn new(named: impl Fn(&KeyNamed) -> Uuid, secret: &[u8]) -> Result<Self, Refusal> {
+        Ok(Self { origin: named(&KeyNamed::Origin), id: named(&KeyNamed::Id), agent: named(&KeyNamed::Agent), secret: Self::signing(secret)? })
     }
 
     /// The public half's 32 bytes of a secret, from the secret alone: the bytes of a public key depend on no id, so none is

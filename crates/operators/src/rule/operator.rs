@@ -33,7 +33,7 @@ pub enum Operator {
 }
 
 base::numbered!(
-    Operator, number, Refusal::OperatorUnknown,
+    Operator, number, Refusal::OperatorUnknown | SentOperatorUnknown,
     Equal = 1, NotEqual = 2, LessThan = 3, LessThanOrEqual = 4, GreaterThan = 5, GreaterThanOrEqual = 6, Between = 7,
     Overlaps = 8, Disjoint = 9, Contains = 10, Adjacent = 11, Implies = 13
 );

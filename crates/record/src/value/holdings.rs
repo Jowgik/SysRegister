@@ -44,7 +44,7 @@ impl Holdings {
                 Entry::Occupied(held) => held.into_mut(),
                 Entry::Vacant(first) => first.insert(Vec::new()),
             };
-            rows.push(HoldingRow::recorded(nets.wall(), unit, nets.transaction(), lines.holding()?, moved, holding));
+            rows.push(HoldingRow::recorded(nets, unit, lines.holding()?, moved, &holding));
         }
         Ok(Self { wall: nets.wall(), tx: nets.transaction(), by_unit })
     }

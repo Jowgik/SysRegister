@@ -10,14 +10,16 @@ use sealer::s3::Unconfigured;
 pub enum Halted {
     /// A setting of the sealer's own is not set.
     Unset(Own),
-    /// A setting the front shares (the databases) is not set, or not text.
+    /// A setting of the sealer's own is set to nothing.
+    Empty(Own),
+    /// A setting the front shares (the databases) is not set, not text or set to nothing.
     Shared(Stopped),
-    /// The interval is not a whole number of milliseconds.
-    IntervalNotANumber(std::num::ParseIntError),
-    /// The seed's source cannot be read.
-    SeedUnreadable(std::io::Error),
-    /// The seed's source does not hold 32 bytes: the number read, at most 33 from the standard input.
-    SeedNotThirtyTwoBytes(usize),
+    /// A setting of the sealer's own is not a whole number.
+    NotANumber(Own, std::num::ParseIntError),
+    /// The source a setting names cannot be read.
+    Unreadable(Own, std::io::Error),
+    /// The source a setting names does not hold a seed's 32 bytes: the number read, at most 33 from the standard input.
+    NotASeed(Own, usize),
     /// The runtime could not be built.
     Runtime(std::io::Error),
     /// The engine refused a connection.
@@ -26,4 +28,6 @@ pub enum Halted {
     HeadStore(Unconfigured),
     /// A line to the host (`Told`) could not be written on the standard output: the host no longer reads what the sealer tells it.
     Told(std::io::Error),
+    /// The error stream did not take a line named on it (`error_stream::named`).
+    ErrorStream(std::io::ErrorKind),
 }

@@ -31,6 +31,7 @@ impl Body for Entity {
         self.facets.rules().put(out);
         // The links come last and only when declared, so a kind that declares none writes the bytes it always wrote.
         self.facets.links.put(out);
+        self.facets.put_marks(out);
     }
 
     /// Each act the kind names fits one act (ADR 0004; founder-rulings.md#atoms-and-units: a unit's facts come "across acts"): its
@@ -44,7 +45,7 @@ impl Body for Entity {
         if parts_agree { Ok(()) } else { Err(Refusal::Unsatisfiable) }
     }
 
-    fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         let access = Access::from_number(input.number()?)?;
         let facets = Facets::get(input)?;
         let value = match ValuedCase::from_number(input.number()?)? {
@@ -63,7 +64,11 @@ impl Body for Entity {
         };
         let mut record = Self { facets, value, access };
         record.facets.get_rules(input)?;
-        record.facets.links = Links::get(input)?;
+        let (links, extension) = Links::get(input)?;
+        record.facets.links = links;
+        if extension {
+            record.facets.get_marks(input)?;
+        }
         Ok(record)
     }
 }

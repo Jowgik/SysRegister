@@ -3,7 +3,7 @@
 use super::unit_bodies::NamedReadBody;
 use base::id::{self, Uuid};
 use contract::refusal::Refusal;
-use contract::wire::{self, Asked};
+use contract::wire::Asked;
 use trigger::claim::Received;
 
 /// A signed read of a unit by fact names, not yet proven.
@@ -25,11 +25,10 @@ impl NamedRead {
     /// The read of `POST /v1/walls/{wall}/units/{unit}/named`: the proof signs the wall, the unit and the names, in the order asked.
     ///
     /// # Errors
-    /// As `NamedAct::parse`.
-    pub fn parse(body: &[u8], wall: Uuid, unit: &str) -> Result<Self, Refusal> {
-        let parsed: NamedReadBody = wire::json(body)?;
+    /// As `NamedAct::of`.
+    pub fn of(body: NamedReadBody, wall: Uuid, unit: &str) -> Result<Self, Refusal> {
         let unit = id::parse(unit)?;
-        let received = parsed.proof.received(wall, Asked::Looked.listing(unit, &parsed.names)?)?;
-        Ok(Self { project: id::parse(&parsed.project)?, unit, names: parsed.names, received })
+        let received = body.proof.received(wall, Asked::Looked.listing(unit, &body.names)?)?;
+        Ok(Self { project: id::parse(&body.project)?, unit, names: body.names, received })
     }
 }

@@ -15,4 +15,4 @@ pub enum Holder {
     Peer,
 }
 
-base::numbered!(Holder, number, Refusal::HolderUnknown, Unit = 1, Member = 2, Node = 3, Peer = 4);
+base::numbered!(Holder, number, Refusal::HolderUnknown | SentHolderUnknown, Unit = 1, Member = 2, Node = 3, Peer = 4);

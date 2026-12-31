@@ -9,34 +9,28 @@ use base::id::Uuid;
 /// parsed ask. It is not a stored fact; the rows are made from it by the start or the changes of the unit it is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Statement {
-    pub(super) attribute: Uuid,
-    pub(super) value: FactValue,
+    pub(super) fact: Fact,
     pub(super) stance: Stance,
 }
 
 impl Statement {
-    /// A statement of `value` for `attribute`, asserted or taken back: made only by `of`.
-    const fn new(attribute: Uuid, value: FactValue, stance: Stance) -> Self {
-        Self { attribute, value, stance }
-    }
-
     /// The fact, asserted or taken back as `stance` says: the one body of `assert` and `retract` (audit A9), so a caller holding a
     /// stance passes it and matches on none. The engine's wall writer makes a statement only of a fact it checked against the
     /// wall's declaration (design.md section 6, step 5).
     #[must_use]
-    pub fn of(stance: Stance, fact: Fact) -> Self {
-        Self::new(fact.attribute(), fact.value().clone(), stance)
+    pub const fn of(stance: Stance, fact: Fact) -> Self {
+        Self { fact, stance }
     }
 
     /// The fact is asserted: `of(Stance::Assert, fact)`.
     #[must_use]
-    pub fn assert(fact: Fact) -> Self {
+    pub const fn assert(fact: Fact) -> Self {
         Self::of(Stance::Assert, fact)
     }
 
     /// The fact is taken back: `of(Stance::Retract, fact)`.
     #[must_use]
-    pub fn retract(fact: Fact) -> Self {
+    pub const fn retract(fact: Fact) -> Self {
         Self::of(Stance::Retract, fact)
     }
 
@@ -45,20 +39,20 @@ impl Statement {
     ///
     /// # Errors
     /// `FactAttributeRepeated` when an attribute is stated twice.
-    pub(crate) fn in_order(facts: &[Statement]) -> Result<Vec<Statement>, Refusal> {
+    pub(crate) fn in_order(facts: &[Self]) -> Result<Vec<Self>, Refusal> {
         Ok(base::fact::ordered(facts.to_vec(), Self::attribute)?)
     }
 
     /// The attribute.
     #[must_use]
     pub const fn attribute(&self) -> Uuid {
-        self.attribute
+        self.fact.attribute()
     }
 
     /// The value.
     #[must_use]
     pub const fn value(&self) -> &FactValue {
-        &self.value
+        self.fact.value()
     }
 
     /// Whether the statement asserts or takes back.

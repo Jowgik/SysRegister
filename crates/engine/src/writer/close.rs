@@ -3,6 +3,7 @@
 use super::door::Writer;
 use super::message::Envelope;
 use crate::refusal::Refusal;
+use std::sync::atomic::Ordering;
 
 impl Writer {
     /// Stop the wall's writer after the commands already sent to it, and read how its run ended: how many answers had
@@ -16,7 +17,12 @@ impl Writer {
         let Some(handle) = held.take() else {
             return Err(Refusal::WriterClosed);
         };
-        self.running.inbox.send(Envelope::Stop).await.map_err(|_closed| self.running.gone())?;
-        handle.await.map_err(|_crashed| Refusal::WriterCrashed)?
+        self.running.closed.store(true, Ordering::SeqCst);
+        let sent = self.running.inbox.send(Envelope::Stop).await;
+        let ended = handle.await.map_err(|_crashed| Refusal::WriterCrashed)?;
+        match sent {
+            Ok(()) => ended,
+            Err(_closed) => Err(self.running.gone()),
+        }
     }
 }

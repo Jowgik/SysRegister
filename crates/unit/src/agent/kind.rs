@@ -29,7 +29,7 @@ impl Faceted for Agent {
 impl Stateful for Agent {}
 
 impl crate::records::Describes for Agent {
-    fn described(&self) -> &std::collections::BTreeMap<base::id::Uuid, crate::records::Sensitivity> {
+    fn described(&self) -> &std::collections::BTreeMap<Uuid, Sensitivity> {
         self.facets.described()
     }
 }

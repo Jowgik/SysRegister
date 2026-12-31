@@ -24,7 +24,7 @@ impl Origin {
         }
     }
 
-    pub(super) fn get(input: &mut &[u8]) -> Result<Self, Refusal> {
+    pub(super) fn get<'a, T: Take<'a>>(input: &mut T) -> Result<Self, Refusal> {
         match OriginCase::from_number(input.number()?)? {
             OriginCase::Signed => Ok(Self::Signed),
             OriginCase::Scheduled => {

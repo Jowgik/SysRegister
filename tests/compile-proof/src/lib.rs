@@ -36,90 +36,99 @@ mod shared;
 use std::path::Path;
 #[cfg(test)]
 use std::path::PathBuf;
+#[cfg(test)]
+use std::io::Write as _;
+#[cfg(test)]
+use support::failure::Failure;
 
 #[cfg(test)]
-fn check() -> bool {
+fn check() -> std::io::Result<bool> {
     let found = corpus::check_workspace(Path::new(""), Path::new(corpus::PROGRAMS));
     let registered = register::check(Path::new(register::REGISTER), &found.types);
     let per_root: Vec<String> =
         members::CHECKED.iter().map(|root| format!("{root}/ {}", found.members.iter().filter(|dir| dir.starts_with(root)).count())).collect();
-    println!("engine members read from the workspace's members list: {} ({})", found.members.len(), per_root.join(", "));
-    println!("corpus: {} types held, {} programs", found.types.len(), found.programs.len());
-    println!("register {}: {} invariants held", register::REGISTER, registered.invariants.len());
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "engine members read from the workspace's members list: {} ({})", found.members.len(), per_root.join(", "))?;
+    writeln!(out, "corpus: {} types held, {} programs", found.types.len(), found.programs.len())?;
+    writeln!(out, "register {}: {} invariants held", register::REGISTER, registered.invariants.len())?;
     for refusal in found.refusals.iter().chain(registered.refusals.iter()) {
-        println!("refused: {refusal}");
+        writeln!(out, "refused: {refusal}")?;
     }
-    found.refusals.is_empty() && registered.refusals.is_empty()
+    Ok(found.refusals.is_empty() && registered.refusals.is_empty())
 }
 
 #[cfg(test)]
-fn at_root() -> Result<(), String> {
-    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .map_err(|e| format!("cannot enter the workspace root: {e}"))
+fn at_root() -> Result<(), Failure> {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    std::env::set_current_dir(root).map_err(|why| Failure::file(root, why))
 }
 
 #[test]
-fn compile_proof_controls_hold() -> Result<(), String> {
+fn compile_proof_controls_hold() -> Result<(), Failure> {
     at_root()?;
-    if controls::run() { Ok(()) } else { Err(String::from("a control of compile proof did not hold; its lines are above")) }
+    if controls::run()? { Ok(()) } else { Err(Failure::unequal("whether every control of compile proof held, its lines above", &true, &false)) }
 }
 
 #[test]
-fn compile_proof_engine_check_holds() -> Result<(), String> {
+fn compile_proof_engine_check_holds() -> Result<(), Failure> {
     at_root()?;
-    if check() { Ok(()) } else { Err(String::from("compile proof refused the engine; its refusals are above")) }
+    if check()? { Ok(()) } else { Err(Failure::unequal("whether compile proof took the engine, its refusals above", &true, &false)) }
 }
 
 // The same programs built twice in the one shared target directory draw the same result (defect row 22, ADR 0004).
 #[test]
-fn compile_proof_same_program_twice_in_the_shared_target_holds() -> Result<(), String> {
+fn compile_proof_same_program_twice_in_the_shared_target_holds() -> Result<(), Failure> {
     at_root()?;
     let dir = PathBuf::from("tests/compile-proof/controls/corpus/sealed");
     let named = Path::new("tests/compile-proof/controls/named/none");
     let first = corpus::check(std::slice::from_ref(&dir), named);
     let second = corpus::check(std::slice::from_ref(&dir), named);
     if first.types != second.types || first.programs != second.programs || first.refusals != second.refusals {
-        return Err(String::from("the shared target directory drew two results for the same programs"));
+        return Err(Failure::unequal(
+            "the types, programs and refusals the shared target directory drew for the same programs, a second time",
+            &(&first.types, &first.programs, &first.refusals),
+            &(&second.types, &second.programs, &second.refusals),
+        ));
     }
-    println!("shared target: {} types and {} programs drew the same result twice", first.types.len(), first.programs.len());
+    writeln!(std::io::stdout().lock(), "shared target: {} types and {} programs drew the same result twice", first.types.len(), first.programs.len())?;
     Ok(())
 }
 
 // A second run waits for the one holding the shared target directory, never builds beside it (defect row 22, ADR 0004).
 #[test]
-fn compile_proof_second_run_waits_for_the_shared_target() -> Result<(), String> {
+fn compile_proof_second_run_waits_for_the_shared_target() -> Result<(), Failure> {
     at_root()?;
     let root = PathBuf::from(".");
-    let held = shared::acquire(&root).map_err(|refusal| refusal.to_string())?;
+    let held = shared::acquire(&root)?;
     let (tried_tx, tried_rx) = std::sync::mpsc::channel();
     let (acquired_tx, acquired_rx) = std::sync::mpsc::channel();
-    let waiting = std::thread::spawn(move || -> Result<(), String> {
+    let waiting = std::thread::spawn(move || -> Result<(), Failure> {
         match shared::try_acquire(&root) {
             Ok(None) => {}
             Ok(Some(other)) => {
                 drop(other);
-                tried_tx.send(true).map_err(|error| format!("the waiting run could not report: {error}"))?;
-                return Err(String::from("a second run held the shared target directory while the first held it"));
+                tried_tx.send(true).map_err(|error| Failure::missing("listener for the waiting run's report", &error))?;
+                return Err(Failure::unequal("the holders of the shared target directory while the first run holds it", &1, &2));
             }
             Err(refusal) => {
-                tried_tx.send(true).map_err(|error| format!("the waiting run could not report: {error}"))?;
-                return Err(refusal.to_string());
+                tried_tx.send(true).map_err(|error| Failure::missing("listener for the waiting run's report", &error))?;
+                return Err(Failure::from(refusal));
             }
         }
-        tried_tx.send(false).map_err(|error| format!("the waiting run could not report: {error}"))?;
-        let hold = shared::acquire(&root).map_err(|refusal| refusal.to_string())?;
-        acquired_tx.send(()).map_err(|error| format!("the waiting run could not report its hold: {error}"))?;
-        drop(hold);
+        tried_tx.send(false).map_err(|error| Failure::missing("listener for the waiting run's report", &error))?;
+        let taken = shared::acquire(&root)?;
+        acquired_tx.send(()).map_err(|error| Failure::missing("listener for the waiting run's hold", &error))?;
+        drop(taken);
         Ok(())
     });
-    let shared_instead = tried_rx.recv().map_err(|error| format!("the waiting run did not report: {error}"))?;
+    let shared_instead = tried_rx.recv().map_err(|error| Failure::missing("report of the waiting run", &error))?;
     drop(held);
     if shared_instead {
-        return Err(String::from("a second run shared the target directory instead of waiting"));
+        return Err(Failure::unequal("whether the second run shared the target directory instead of waiting", &false, &shared_instead));
     }
-    acquired_rx.recv().map_err(|error| format!("a second run never acquired the target directory: {error}"))?;
+    acquired_rx.recv().map_err(|error| Failure::missing("hold of the target directory by the second run", &error))?;
     match waiting.join() {
         Ok(result) => result,
-        Err(_panicked) => Err(String::from("the waiting run did not finish")),
+        Err(_panicked) => Err(Failure::missing("end of the waiting run", "a thread that panicked")),
     }
 }

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: u128::overflowing_sub
+pub fn f(x: u128, y: u128) {
+    let _value = x.overflowing_sub(y);
+}

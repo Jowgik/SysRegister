@@ -15,7 +15,7 @@ impl Roster {
     /// Where `member` stands at `node`: its last row, or never joined.
     #[must_use]
     pub fn standing(&self, node: Uuid, member: Member) -> Stood {
-        self.stood(&BTreeMap::new(), (node, member))
+        self.stood(&BTreeMap::new(), &(node, member))
     }
 
     /// Where `node` stands: the tally of its last row, or never joined.
@@ -32,14 +32,14 @@ impl Roster {
     /// `CountOverflow` for a sequence, a place or a count past the range of an i64.
     pub fn next(&self, node: Uuid, member: Member, step: Step) -> Result<Numbered, Refusal> {
         let stood = self.standing(node, member.clone());
-        let sequence = stood.next()?;
-        let (place, count) = self.tally(node).after(step.clone())?;
+        let sequence = stood.clone().next()?;
+        let (place, count) = self.tally(node).after(&step)?;
         Numbered::checked(member, node, step, sequence, place, count, stood)
     }
 
     /// Where `key` stands: the act's own rows laid over the roster's (`laid`), then the roster's, else never joined.
-    pub(super) fn stood(&self, laid: &BTreeMap<(Uuid, Member), Standing>, key: (Uuid, Member)) -> Stood {
-        match (laid.get(&key), self.standing.get(&key)) {
+    pub(super) fn stood(&self, laid: &BTreeMap<(Uuid, Member), Standing>, key: &(Uuid, Member)) -> Stood {
+        match (laid.get(key), self.standing.get(key)) {
             (Some(held), Some(_) | None) | (None, Some(held)) => Stood::Last(held.clone()),
             (None, None) => Stood::Never,
         }

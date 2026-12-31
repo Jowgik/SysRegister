@@ -59,10 +59,10 @@ impl<M> Stored for Row<'_, M> {
         );
         let _length = table.check((
             Constraint::CustomKeyLength,
-            Expr::expr(Func::char_length(Expr::col(Column::CustomKey))).between(1, i32::from(CUSTOM_LONGEST)),
+            Expr::expr(Func::char_length(Expr::col(Column::CustomKey))).between(1_i32, i32::from(CUSTOM_LONGEST)),
         ));
         let _source = table.check((Constraint::SourceOne, Column::one_shape()));
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<Column> {
@@ -121,7 +121,7 @@ impl Reads for Row<'_, Read> {
         let under = Under::of(cells.text(&Column::Kind)?, cells.int(&Column::KindVersion)?)?;
         let case = SourceCase::from_number(cells.int(&Column::SourceCase)?)?;
         // The row holds exactly the source columns its stored case holds (`Column::held`), each other absent.
-        let held = Column::held(case.clone());
+        let held = Column::held(&case);
         let present = [proof_key.is_some(), proof.is_some(), caused_kind.is_some(), caused_version.is_some(), caused_time.is_some(), caused_act.is_some(), caused_node.is_some()];
         if !Column::source().iter().zip(present).all(|((column, _kind), stored)| held.contains(column) == stored) {
             return Err(Refusal::SourceNotOne);

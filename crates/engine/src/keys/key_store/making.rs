@@ -20,7 +20,7 @@ impl KeyStore {
             .columns([WallKeyColumn::Wall, WallKeyColumn::Secret])
             .values([Expr::val(Cell::Id(wall).value()), Expr::val(Cell::Leaf(*secret).value())])
             .map_err(|_mismatch| UnitRefusal::StatementMismatch)?;
-        let _sent = Prepared::insert(&insert)?.bound().execute(&self.pool).await?;
+        Prepared::insert(&insert)?.one_written(&self.pool).await?;
         let key = WallKey::new(wall, *secret);
         let _first = self.held.lock().await.insert(wall, secret);
         Ok(key)

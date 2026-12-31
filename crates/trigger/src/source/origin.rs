@@ -17,7 +17,7 @@ pub enum Source {
 // A source's case, signed or caused by one case of `By`, numbered once, here: the triggers table and a recorded command each hold
 // a source's case by this number and read it back by `SourceCase::from_number`.
 base::numbered!(
-    data Source, number, SourceCase, Refusal::SourceCaseUnknown,
+    data Source, number, SourceCase, Refusal::SourceCaseUnknown | SentSourceCaseUnknown,
     Source::Signed(_) = 1 as Signed,
     Source::Caused(Caused { by: By::Time(_), .. }) = 2 as Time,
     Source::Caused(Caused { by: By::Act(_), .. }) = 3 as Act,

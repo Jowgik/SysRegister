@@ -6,11 +6,12 @@
 import { Applied } from "./client.js";
 import { Signer } from "./claim.js";
 import { Atom, AtomMember, Content, emptyContentAt, Operation } from "./command.js";
-import { AGENT_KIND, GRANT_KIND, GRANT_KIND_VERSION, OPEN_SCOPE, STATE_ATTRIBUTE, begunNodeId } from "./creation.js";
+import { AGENT_KIND, GRANT_KIND, GRANT_KIND_VERSION, STATE_ATTRIBUTE, begunNodeId } from "./creation.js";
 import { FactAsk, value } from "./fact.js";
 import { Id, issueId } from "./id.js";
 import type { Why } from "./jowgik.js";
 import { OriginKey } from "./key.js";
+import { openScope, Scope, scopeBytes } from "./scope.js";
 import { AGENT_KIND_VERSION } from "./words.js";
 
 /** A grant asks for at least its first holder (`NewGrant::new`). */
@@ -61,8 +62,11 @@ export interface RotatedKey extends Applied {
   readonly endedTime: bigint;
 }
 
-/** The command that creates the grant of `operation` held by `holders`: one grant node begun at position 0 with the open scope. */
-export function grantContent(wall: Id, transaction: Id, reason: string, operation: Operation, holders: readonly Id[]): { readonly content: Content; readonly node: Id } {
+/**
+ * The command that creates the grant of `operation` held by `holders` within `scope`: one grant node begun at position 0. A grant given
+ * with no scope named is open, as it was before a scope could be stated.
+ */
+export function grantContent(wall: Id, transaction: Id, reason: string, operation: Operation, holders: readonly Id[], scope: Scope = openScope): { readonly content: Content; readonly node: Id } {
   if (holders.length === 0) {
     throw new GrantWithoutHolder();
   }
@@ -74,7 +78,7 @@ export function grantContent(wall: Id, transaction: Id, reason: string, operatio
       steps: [],
       begun: [{ wall, transaction, position: 0, members, facts: [], kind: { name: GRANT_KIND, version: GRANT_KIND_VERSION } }],
     },
-    grants: [{ node, operation, scopeBytes: Uint8Array.from(OPEN_SCOPE) }],
+    grants: [{ node, operation, scopeBytes: scopeBytes(scope) }],
   };
   return { content, node };
 }
@@ -118,11 +122,16 @@ async function newAgentKey(agent: Id): Promise<AgentKey> {
 export class Grants {
   constructor(private readonly host: CommandHost) {}
 
-  /** Creates one grant of `operation`, held by `holders` (the first and the others), signed as one Grant command; returns its act and grant node id. */
-  async create(operation: Operation, holders: readonly Id[], why: Why = {}): Promise<Granted> {
+  /**
+   * Creates one grant of `operation`, held by `holders` (the first and the others), signed as one Grant command; returns its act and grant
+   * node id. `scope` limits it: `within(...)` holds every act under the grant to each clause given, and with no scope named the grant is
+   * open. A read grant opens the attributes its `fields` clauses name, on the units its holder owns or holds authority over; within
+   * clauses that name no fields it opens nothing.
+   */
+  async create(operation: Operation, holders: readonly Id[], why: Why = {}, scope: Scope = openScope): Promise<Granted> {
     const signer = await this.host.signer();
     const reason = why.reason === undefined ? `grants ${Operation[operation]}` : why.reason;
-    const { content, node } = grantContent(signer.place.organization, issueId(), reason, operation, holders);
+    const { content, node } = grantContent(signer.place.organization, issueId(), reason, operation, holders, scope);
     const applied = await this.host.act(signer, content, why);
     return { ...applied, node };
   }

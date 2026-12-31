@@ -13,6 +13,7 @@ wire_types! {
     }
 
     /// One readiness check: its number from 1 to 6, its outcome and its words.
+    #[derive(Clone)]
     CheckAnswer {
         number: i64 => Kind::Integer("the check's number, from 1 to 6"),
         outcome: String => Kind::Text("passed or failed"),

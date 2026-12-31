@@ -11,7 +11,7 @@ use crate::kind_rules::carried::version::Carried;
 use crate::kind_rules::kinds::HeldKind;
 use crate::kind_rules::refusal::Rule;
 use base::id::Uuid;
-use super::version_of;
+use super::{restores_of, version_of};
 use unit::shelf::Class;
 
 /// The refusal of a body a carried version's class does not read, as the carried read gives it: the codec's `BodyMalformed`
@@ -63,7 +63,8 @@ impl Carried {
         let named: Vec<Uuid> = held.named_attributes().into_iter().filter(|attribute| !own.contains(attribute)).collect();
         let standing = terms(&named)?;
         Self::covered(&held, own, standing.declarations().map(FactDeclaration::attribute))?;
-        let (source, declaring) = Source::of(act, stated.get(&DECLARING).copied()).map_err(Cause::Kind)?;
+        let restores = restores_of(&stated).map_err(Cause::Kind)?;
+        let (source, declaring) = Source::of(act, stated.get(&DECLARING).copied(), &restores).map_err(Cause::Kind)?;
         Ok(Some(Self { source, declaring, project, held }))
     }
 }

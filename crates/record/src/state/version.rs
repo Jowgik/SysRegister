@@ -11,7 +11,7 @@ use std::marker::PhantomData;
 pub struct Version {
     pub(super) wall: Uuid,
     pub(super) unit: Uuid,
-    pub(super) version: i64,
+    pub(super) number: i64,
     pub(super) tx: Uuid,
     pub(super) time: i64,
     pub(super) leaf: [u8; 32],
@@ -21,7 +21,7 @@ impl Version {
     /// The version's row, as the store writes it.
     #[must_use]
     pub const fn row(&self) -> VersionRow {
-        VersionRow { wall: self.wall, unit: self.unit, version: self.version, tx: self.tx, time: self.time, leaf: self.leaf, mark: PhantomData }
+        VersionRow { wall: self.wall, unit: self.unit, version: self.number, tx: self.tx, time: self.time, leaf: self.leaf, mark: PhantomData }
     }
 
     /// The wall.
@@ -39,7 +39,7 @@ impl Version {
     /// The version.
     #[must_use]
     pub const fn version(&self) -> i64 {
-        self.version
+        self.number
     }
 
     /// The transaction that made it.

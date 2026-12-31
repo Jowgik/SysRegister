@@ -17,10 +17,14 @@ pub(super) const CLASS: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0
 pub(super) const BODY: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0106);
 
 /// The project's declaring act as its wall sealed it, whole (`Declaring`), each table of its block named by its number: stated by a
-/// move only (founder, 2026-11-20, "build b").
+/// move (founder, 2026-11-20, "build b"), the act that declared the version moved to, and by a rollback's declaration, the act that declared
+/// the version restored.
 pub(super) const DECLARING: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0107);
 
-/// The seven attributes an act that carries a version states, one case each, so `built_in` pairs each with its limits by a match the
+/// The number of the earlier version whose body the version restores: stated by a rollback only, by its declaration and by its moves.
+pub(super) const RESTORES: Uuid = Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_010b);
+
+/// The eight attributes an act that carries a version states, one case each, so `built_in` pairs each with its limits by a match the
 /// compiler holds whole and `owns` answers by a match, never by searching a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Carrying {
@@ -38,9 +42,11 @@ pub enum Carrying {
     Body,
     /// `DECLARING`.
     Declaring,
+    /// `RESTORES`.
+    Restores,
 }
 
-base::numbered!(Carrying, number, Rule::BodyMalformed, Act = 1, Project = 2, Name = 3, Version = 4, Class = 5, Body = 6, Declaring = 7);
+base::numbered!(Carrying, number, Rule::BodyMalformed, Act = 1, Project = 2, Name = 3, Version = 4, Class = 5, Body = 6, Declaring = 7, Restores = 8);
 
 impl Carrying {
     /// Every case once, in the order the built-in declarations number them: read from the one numbering (`from_number`) from 1
@@ -59,6 +65,7 @@ impl Carrying {
             Self::Class => CLASS,
             Self::Body => BODY,
             Self::Declaring => DECLARING,
+            Self::Restores => RESTORES,
         }
     }
 }

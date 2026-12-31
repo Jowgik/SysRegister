@@ -3,9 +3,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 #[test]
-fn compile_proof_g09_a_scope_and_a_grant_row_are_made_only_by_their_makers_and_every_clause_and_refusal_is_named() -> Result<(), String> {
+fn compile_proof_g09_a_scope_and_a_grant_row_are_made_only_by_their_makers_and_every_clause_and_refusal_is_named() -> Result<(), Failure> {
     alone::all(
         "g09",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/grant_stale/compile"),
@@ -22,7 +23,7 @@ fn compile_proof_g09_a_scope_and_a_grant_row_are_made_only_by_their_makers_and_e
 }
 
 #[test]
-fn compile_proof_g15_a_reading_is_made_only_from_a_version_row_read_back_and_every_read_refusal_is_named() -> Result<(), String> {
+fn compile_proof_g15_a_reading_is_made_only_from_a_version_row_read_back_and_every_read_refusal_is_named() -> Result<(), Failure> {
     alone::all(
         "g15",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/grant_stale/compile"),

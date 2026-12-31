@@ -3,6 +3,7 @@
 use super::tally::Tally;
 use crate::{Front, Opened};
 use base::id::Uuid;
+use base::limits::OPERATIONS_ACTS_PER_READ;
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
 use engine::cause::Cause;
@@ -12,12 +13,8 @@ use store::stored::Cell;
 use transaction::Header;
 use transaction::outcome::Outcome;
 
-/// The most acts one statement reads: what the front holds of a wall's record at a time, and the values a statement binds (Postgres
-/// binds at most 65,535).
-const AT_ONCE: usize = 5_000;
-
 /// The instants strictly between two, in microseconds.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Span {
     after: i64,
     before: i64,
@@ -25,7 +22,7 @@ pub struct Span {
 
 impl Span {
     /// The span cut in two that share no instant and leave none out, or none when it holds one instant or fewer.
-    fn halves(self) -> Option<(Self, Self)> {
+    fn halves(&self) -> Option<(Self, Self)> {
         let middle = self.before.checked_sub(self.after)?.checked_div(2)?.checked_add(self.after)?;
         let past = middle.checked_add(1)?;
         (middle > self.after && past < self.before).then_some((Self { after: self.after, before: past }, Self { after: middle, before: self.before }))
@@ -34,8 +31,8 @@ impl Span {
 
 impl Front {
     /// The acts of the wall `opened` whose time is past `after` and before `before`, counted from its transactions and their triggers, each
-    /// row's tag checked (design.md E4). How many acts a span holds is asked first, to size the read alone: a span of more than `AT_ONCE`
-    /// is cut in two, so a wall of many acts is read in spans and a quiet one in one statement.
+    /// row's tag checked (design.md E4). How many acts a span holds is asked first, to size the read alone: a span of more than
+    /// `OPERATIONS_ACTS_PER_READ` is cut in two, so a wall of many acts is read in spans and a quiet one in one statement.
     ///
     /// # Errors
     /// The refusals of the reads; `TransactionUnknown` for an act whose trigger is not stored.
@@ -49,12 +46,12 @@ impl Front {
             if acts == 0 {
                 continue;
             }
-            if acts > AT_ONCE && let Some((earlier, later)) = span.halves() {
+            if acts > OPERATIONS_ACTS_PER_READ && let Some((earlier, later)) = span.halves() {
                 spans.extend([later, earlier]);
                 continue;
             }
             let headers: Vec<Header<Cause, Marked>> = walls.select(&opened.writer, &held).await?;
-            for some in headers.chunks(AT_ONCE) {
+            for some in headers.chunks(OPERATIONS_ACTS_PER_READ) {
                 let named = Read::<trigger::Row<'static, Marked>>::of()?.among(store::trigger::Column::Id, some.iter().map(|header| Cell::Id(header.trigger())).collect());
                 let triggers: Vec<trigger::Row<'static, Marked>> = walls.select(&opened.writer, &named).await?;
                 let agents: BTreeMap<Uuid, Uuid> = triggers.iter().map(|row| (row.id(), row.claim().agent())).collect();
@@ -74,27 +71,26 @@ impl Front {
 #[cfg(test)]
 mod tests {
     use super::Span;
+    use support::failure::{Failure, same};
 
     /// Every instant of a span is in exactly one of its halves, down to a span that holds one instant, which is not cut.
     #[test]
-    fn correct_the_halves_of_a_span_hold_each_of_its_instants_once() -> Result<(), String> {
+    fn correct_the_halves_of_a_span_hold_each_of_its_instants_once() -> Result<(), Failure> {
         for (after, before) in [(0_i64, 3_i64), (0, 4), (10, 21), (-5, 6)] {
             let Some((earlier, later)) = (Span { after, before }).halves() else {
-                return Err(format!("the span past {after} and before {before} was not cut"));
+                return Err(Failure::missing("cut of the span past and before", &(after, before)));
             };
             for instant in after..=before {
                 let in_span = instant > after && instant < before;
                 let first = instant > earlier.after && instant < earlier.before;
                 let second = instant > later.after && instant < later.before;
-                if in_span != (first != second) || (first && second) {
-                    return Err(format!("the instant {instant} of the span past {after} and before {before}: in the first half {first}, in the second {second}"));
-                }
+                let at = (instant, after, before);
+                same("an instant in one half, when its span holds it", &(first != second), &in_span).map_err(|failure| failure.within(&at))?;
+                same("an instant in both halves", &(first && second), &false).map_err(|failure| failure.within(&at))?;
             }
         }
         for (after, before) in [(0_i64, 2_i64), (0, 1), (7, 7)] {
-            if (Span { after, before }).halves().is_some() {
-                return Err(format!("the span past {after} and before {before} holds one instant or none and was cut"));
-            }
+            same("a span of one instant or none is cut", &(Span { after, before }).halves().is_some(), &false).map_err(|failure| failure.within(&(after, before)))?;
         }
         Ok(())
     }

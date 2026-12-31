@@ -14,7 +14,7 @@ use sea_query::{Expr, ExprTrait, Order, Query};
 use store::stored::{Cell, Stored};
 
 /// Where a page of blocks starts: at the wall's newest block, or below a block's sequence a page before it ended on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone,PartialEq, Eq)]
 pub enum Since {
     /// The newest block of the wall.
     Newest,

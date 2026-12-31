@@ -6,16 +6,16 @@ use crate::refusal::Refusal;
 use base::id::Uuid;
 use base::mark::Read;
 use seal::verify::Chain;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// A wall's blocks as the store holds them, unchecked, and the transaction each one seals.
 #[derive(Debug)]
 pub struct Blocks {
     pub(super) chain: Chain,
     /// The number of the block that seals each transaction and the wall's root the block holds.
-    pub(super) sealed: HashMap<Uuid, (i64, [u8; 32])>,
+    pub(super) sealed: BTreeMap<Uuid, SealedUnder>,
     /// The number of the block that seals each repeat, by its trigger.
-    pub(super) repeats: HashMap<Uuid, i64>,
+    pub(super) repeats: BTreeMap<Uuid, i64>,
     /// The numbers of the blocks the seal could not read: each is named a block that does not hold together.
     pub(super) unreadable: Vec<i64>,
     /// Each stored block by its number: the head it holds and what it seals, so a block is read by its number, never searched.
@@ -28,14 +28,14 @@ impl Blocks {
     /// # Errors
     /// The seal's refusal of a stored block.
     pub(super) fn of(wall: Uuid, rows: Vec<BlockRow<Read>>) -> Result<Self, Refusal> {
-        let mut sealed = HashMap::new();
-        let mut repeats = HashMap::new();
+        let mut sealed = BTreeMap::new();
+        let mut repeats = BTreeMap::new();
         let mut numbered = BTreeMap::new();
         for row in &rows {
             let _first = numbered.insert(row.sequence, (row.head, row.sealed.clone()));
             match row.sealed {
                 Sealed::Act(transaction) => {
-                    let _first = sealed.insert(transaction, (row.sequence, row.wall_root));
+                    let _first = sealed.insert(transaction, SealedUnder { number: row.sequence, root: row.wall_root });
                 }
                 Sealed::Repeat(trigger) => {
                     let _first = repeats.insert(trigger, row.sequence);
@@ -52,7 +52,7 @@ impl Blocks {
 
     /// The number of the block that seals `transaction`, when one does.
     pub(crate) fn sealing(&self, transaction: Uuid) -> Option<i64> {
-        self.sealed.get(&transaction).map(|(number, _root)| *number)
+        self.sealed.get(&transaction).map(|under| under.number)
     }
 
     /// The number of the block that seals the repeated refusal of `trigger`, when one does.
@@ -61,7 +61,16 @@ impl Blocks {
     }
 
     /// The number of the block that seals `transaction` and the wall's root it was sealed under, when a block seals it.
-    pub(super) fn sealed_under(&self, transaction: Uuid) -> Option<(i64, [u8; 32])> {
-        self.sealed.get(&transaction).copied()
+    pub(super) fn sealed_under(&self, transaction: Uuid) -> Option<&SealedUnder> {
+        self.sealed.get(&transaction)
     }
+}
+
+/// The block that seals a transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedUnder {
+    /// The block's number.
+    pub(super) number: i64,
+    /// The wall's root the block holds.
+    pub(super) root: [u8; 32],
 }

@@ -29,7 +29,7 @@ impl<C: Cause> Transaction<C> {
     ///
     /// # Errors
     /// `ReasonBlank`; `FactAttributeRepeated`; a refusal of the abstract unit when the leaf cannot be made.
-    pub fn applied(by: Trigged, id: Uuid, reason: &str, time: i64, under: Under, changes: Changes) -> Result<Self, Refusal> {
+    pub fn applied(by: &Trigged, id: Uuid, reason: &str, time: i64, under: Under, changes: Changes) -> Result<Self, Refusal> {
         let body = Body::of(by, id, reason, time, under, Outcome::Applied)?;
         let (paths, facts) = changes.into_parts();
         Self::made(body, paths, facts)
@@ -39,7 +39,7 @@ impl<C: Cause> Transaction<C> {
     ///
     /// # Errors
     /// `ReasonBlank`; `FactAttributeRepeated`; a refusal of the abstract unit when the leaf cannot be made.
-    pub fn refused(by: Trigged, id: Uuid, reason: &str, time: i64, under: Under, cause: C, facts: Facts) -> Result<Self, Refusal> {
+    pub fn refused(by: &Trigged, id: Uuid, reason: &str, time: i64, under: Under, cause: C, facts: Facts) -> Result<Self, Refusal> {
         Self::made(Body::of(by, id, reason, time, under, Outcome::Refused(cause))?, Vec::new(), facts)
     }
 }

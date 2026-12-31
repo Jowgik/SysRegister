@@ -1,7 +1,7 @@
 //! The token key's check of an app user's sign-in (ADR 0005:71, `serve::token`): an ID token of a trusted issuer, asked for the
 //! device's key, from an allowed origin, signs in; each other check refuses with its own code, beside that good case, so no refusal
 //! passes for the wrong reason (bar 5). The issuer signs with Ed25519 here, so the tests need no key file and no network; RS256 and
-//! ES256 go through the same verifier lookup. Tests use no assert macro (clippy.toml): each returns `Result<(), String>`.
+//! ES256 go through the same verifier lookup. Tests use no assert macro (clippy.toml): each returns `Result<(), Failure>`.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -10,6 +10,7 @@ use contract::token::{SignIn, TokenKeyBody};
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{Value, json};
 use serve::token::{IdToken, IssuerKey, SignedIn, TokenKey, issuer_keys, nonce_of};
+use support::failure::Failure;
 
 /// The wall's time, seconds since 1970.
 const NOW: i64 = 1_800_000_000;
@@ -78,24 +79,24 @@ fn check(token: &str, origin: Option<&str>, device: &[u8; 32]) -> Result<SignedI
     trusted.verified(&issuer_set()?, device, NOW)
 }
 
-fn refused(case: &str, outcome: Result<SignedIn, Refusal>, code: &str) -> Result<(), String> {
+fn refused(case: &'static str, outcome: Result<SignedIn, Refusal>, code: &str) -> Result<(), Failure> {
     match outcome {
         Err(refusal) if refusal.code() == code => Ok(()),
-        other => Err(format!("{case}: want {code}, got {other:?}")),
+        other => Err(Failure::unequal(case, code, &other)),
     }
 }
 
 #[test]
-fn correct_an_id_token_of_a_trusted_issuer_asked_for_the_device_signs_in() -> Result<(), String> {
-    let signed_in = check(&signed(&header(), &claims(), &issuer_key()), Some(ORIGIN), &DEVICE).map_err(|refusal| format!("the good sign-in was refused: {refusal:?}"))?;
+fn correct_an_id_token_of_a_trusted_issuer_asked_for_the_device_signs_in() -> Result<(), Failure> {
+    let signed_in = check(&signed(&header(), &claims(), &issuer_key()), Some(ORIGIN), &DEVICE)?;
     if signed_in.issuer() != ISSUER || signed_in.subject() != "user-1" || signed_in.device() != &DEVICE {
-        return Err(format!("the sign-in names {} {} for another device", signed_in.issuer(), signed_in.subject()));
+        return Err(Failure::unequal("the issuer, the subject and the device of the sign-in", &(ISSUER, "user-1", &DEVICE), &(signed_in.issuer(), signed_in.subject(), signed_in.device())));
     }
     Ok(())
 }
 
 #[test]
-fn enforced_each_check_of_a_sign_in_refuses_with_its_own_code() -> Result<(), String> {
+fn enforced_each_check_of_a_sign_in_refuses_with_its_own_code() -> Result<(), Failure> {
     let key = issuer_key();
     let good = signed(&header(), &claims(), &key);
     refused("no origin", check(&good, None, &DEVICE), "JG1801")?;
@@ -116,18 +117,18 @@ fn enforced_each_check_of_a_sign_in_refuses_with_its_own_code() -> Result<(), St
 }
 
 #[test]
-fn enforced_a_key_set_an_issuer_and_a_device_key_are_read_or_refused() -> Result<(), String> {
+fn enforced_a_key_set_an_issuer_and_a_device_key_are_read_or_refused() -> Result<(), Failure> {
     match issuer_keys(b"{\"keys\": [{\"kty\": \"RSA\", \"kid\": \"k1\"}]}") {
         Err(refusal) if refusal.code() == "JG1807" => {}
-        other => return Err(format!("an RSA key with no modulus: want JG1807, got {other:?}")),
+        other => return Err(Failure::unequal("an RSA key with no modulus", "JG1807", &other)),
     }
     match token_key("http://issuer.example/.well-known/openid-configuration") {
         Err(refusal) if refusal.code() == "JG1816" => {}
-        other => return Err(format!("a discovery address over http: want JG1816, got {other:?}")),
+        other => return Err(Failure::unequal("a discovery address over http", "JG1816", &other)),
     }
     let short = json!({"publishable": base::id::issue().to_string(), "token": "e30.e30.e30", "public": base64::engine::general_purpose::STANDARD.encode([3_u8; 31])});
     match SignIn::parse(short.to_string().as_bytes()) {
         Err(refusal) if refusal.code() == "JG1815" => Ok(()),
-        other => Err(format!("a device key of 31 bytes: want JG1815, got {other:?}")),
+        other => Err(Failure::unequal("a device key of 31 bytes", "JG1815", &other)),
     }
 }

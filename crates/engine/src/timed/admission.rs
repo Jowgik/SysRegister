@@ -55,8 +55,7 @@ impl Timed {
             (By::Time(_due), Origin::Signed | Origin::Scheduled { .. } | Origin::Reacting { .. }) => Err(Refusal::CauseNotOfOrigin),
             (By::Act(_act), Origin::Signed | Origin::Scheduled { .. } | Origin::Reacting { .. }) => Err(Refusal::CauseNotOfOrigin),
             (By::ActOn { .. } | By::TimeOn { .. }, Origin::Signed) => Err(Refusal::CausedTriggerNamesSignedKind),
-            (By::ActOn { .. }, Origin::Scheduled { .. }) => Err(Refusal::CauseNotOfOrigin),
-            (By::TimeOn { .. }, Origin::Reacting { .. }) => Err(Refusal::CauseNotOfOrigin),
+            (By::ActOn { .. }, Origin::Scheduled { .. }) | (By::TimeOn { .. }, Origin::Reacting { .. }) => Err(Refusal::CauseNotOfOrigin),
         }
     }
 

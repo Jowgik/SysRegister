@@ -2,6 +2,7 @@
 
 use crate::definitions::Fault;
 use crate::definitions::kind_file::KindFile;
+use crate::definitions::transaction_def::EffectWord;
 use crate::names::Names;
 use unit::shelf::{Body, Class as KindClass};
 use unit::transactions::{Effect, Transaction};
@@ -12,7 +13,7 @@ use unit::transactions::{Effect, Transaction};
 /// # Errors
 /// The attribute naming's fault; the kind unit's refusal (`EffectsNone`, `AttributeRepeated`), passed whole.
 pub(crate) fn transaction(kind: &KindFile, names: &Names) -> Result<(KindClass, Vec<u8>), Fault> {
-    let effects: Vec<Effect> = kind.effects.iter().flatten().map(|word| word.effect()).collect();
+    let effects: Vec<Effect> = kind.effects.iter().flatten().map(EffectWord::effect).collect();
     let mut attributes = Vec::with_capacity(kind.facts.len());
     for fact in kind.facts.iter().filter(|fact| fact.name != kind.state) {
         attributes.push((names.attribute(&fact.name).map_err(|refused| refused.fault())?, fact.mark()));

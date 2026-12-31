@@ -109,11 +109,31 @@ impl ActPlan {
         self
     }
 
+    /// The plan about to change `unit`: of a unit the act starts, the facts its start gave are kept once, before the first change of it,
+    /// for its kind to begin it by. Any other unit has none.
+    pub(super) fn continuing(mut self, unit: Uuid) -> Self {
+        if self.began.contains(&unit)
+            && let Some(stating) = self.facts.get(&unit)
+            && let std::collections::btree_map::Entry::Vacant(first) = self.begun.entry(unit)
+        {
+            let _begun = first.insert(stating.after.clone());
+        }
+        self
+    }
+
     /// The plan of an act that calls the operation kind `pin` names, at `time`.
     #[must_use]
     pub fn calls(mut self, pin: Under, time: i64) -> Self {
         self.entrance = Entrance::Calling(pin);
         self.time = time;
+        self
+    }
+
+    /// The plan of an act whose call reaches the operation kinds `below` names through the kind it calls (ADR 0018), each held to its own
+    /// time guards as the kind called is.
+    #[must_use]
+    pub fn nesting(mut self, below: Vec<Under>) -> Self {
+        self.below = below;
         self
     }
 

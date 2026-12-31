@@ -57,6 +57,13 @@ impl Written {
         all
     }
 
+    /// Each table with its leaves, taken out of the commit, tables in ascending order.
+    pub(crate) fn into_tables(self) -> BTreeMap<Table, Leaves> {
+        let mut all = self.rest;
+        let _absent = all.insert(self.first, self.first_leaves);
+        all
+    }
+
     /// The leaves written in `table`, when the commit wrote in it.
     #[must_use]
     pub fn leaves_of(&self, table: &Table) -> Option<&Leaves> {

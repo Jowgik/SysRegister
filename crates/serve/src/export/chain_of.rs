@@ -25,11 +25,11 @@ pub(super) fn chain_of(unit: Uuid, mut versions: Vec<VersionRow<Marked>>, facts:
         lined.push((number, fact.line(), fact));
     }
     lined.sort_by_key(|(number, line, _fact)| (*number, *line));
-    let mut lines = lined.into_iter().peekable();
+    let mut remaining = lined.into_iter().peekable();
     let mut held: BTreeMap<Uuid, (Held, Uuid)> = BTreeMap::new();
     let mut stood = Vec::with_capacity(versions.len());
     for version in &versions {
-        while let Some((_number, _line, fact)) = lines.next_if(|(number, _line, _fact)| *number <= version.version()) {
+        while let Some((_number, _line, fact)) = remaining.next_if(|(number, _line, _fact)| *number <= version.version()) {
             let (before, asserted_by) = match held.get(&fact.attribute()) {
                 Some((before, by)) => (before.clone(), *by),
                 None => (Held::Never, fact.tx()),

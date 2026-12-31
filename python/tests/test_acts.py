@@ -81,6 +81,8 @@ class ActFront:
             sent = json_of(request)
             transaction = issue_id()
             self.transactions.append(transaction)
+            started: list[str] = []
+            units: list[str] = []
             if "command" in sent:
                 self.commands.append(str(sent["command"]))
             else:
@@ -91,10 +93,13 @@ class ActFront:
                 self.acts.append(applied_body)
                 for start in list_of(applied_body["starts"]):
                     assert isinstance(start, dict)
-                    self.units.append({"unit": issue_id(), "kind": start["kind"], "version": 1, "transaction": transaction})
+                    unit_id = issue_id()
+                    started.append(unit_id)
+                    units.append(unit_id)
+                    self.units.append({"unit": unit_id, "kind": start["kind"], "version": 1, "transaction": transaction, "startedAt": 0})
             if self.refuse is not None:
-                return httpx.Response(409, json={"outcome": "refused", "code": self.refuse, "transaction": transaction, "time": 5})
-            return httpx.Response(200, json={"outcome": "applied", "transaction": transaction, "time": 1_700_000_000_000_000})
+                return httpx.Response(409, json={"outcome": "refused", "code": self.refuse, "transaction": transaction, "time": 5, "first": True})
+            return httpx.Response(200, json={"outcome": "applied", "transaction": transaction, "time": 1_700_000_000_000_000, "units": units, "started": started, "first": True})
         if request.method == "GET" and path == f"/v1/walls/{ENV_WALL}/units":
             kind = request.url.params["kind"]
             proof_holds(header_proof(request), ENV_WALL, read_named_hash(Asked.UNITS, ENV_WALL, kind), agent=ENV_AGENT)
@@ -104,7 +109,7 @@ class ActFront:
             body = json_of(request)
             proof_holds(proofs(body["proof"]), ENV_WALL, looked_hash(sysregister.ids.parse_id(unit), [str(each) for each in list_of(body["names"])]), agent=ENV_AGENT)
             versions = [{"version": number, "transaction": issue_id(), "time": number, "facts": []} for number in range(1, self.version + 1)]
-            return httpx.Response(200, json={"unit": unit, "kind": "Note", "kind_version": 1, "facts": [], "versions": versions})
+            return httpx.Response(200, json={"unit": unit, "kind": "Note", "kind_version": 1, "facts": [], "versions": versions, "holdings": [], "links": []})
         return httpx.Response(404, json={"code": "JG0404"})
 
 
@@ -122,12 +127,15 @@ def test_several_units_started_in_one_act_are_read_back_in_the_order_the_parts_a
     assert started.transaction == front.transactions[0] and started.time == 1_700_000_000_000_000
 
 
-def test_a_start_whose_units_the_kind_does_not_list_is_an_error_naming_the_kind_after_the_act_was_applied() -> None:
+def test_a_start_whose_units_the_act_answer_does_not_list_is_an_error_naming_the_kind_after_the_act_was_applied() -> None:
     class Hidden(ActFront):
         def __call__(self, request: httpx.Request) -> httpx.Response:
             answered = super().__call__(request)
-            if request.method == "GET" and request.url.path.endswith("/units"):
-                return httpx.Response(200, json={"kind": request.url.params["kind"], "units": []})
+            if request.method == "POST" and request.url.path.endswith("/acts"):
+                answer = answered.json()
+                assert isinstance(answer, dict)
+                answer["started"] = list(answer["started"])[1:]
+                return httpx.Response(200, json=answer)
             return answered
 
     with pytest.raises(StartedUnitsMissing) as missing:

@@ -12,7 +12,7 @@ use base::id::Uuid;
 use base::mark::Read;
 use seal::table::Table as SealTable;
 use seal::verify::Observed;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use transaction::Header;
 
 impl Rows {
@@ -37,7 +37,7 @@ impl Rows {
         let mut made = grouped_of(self.headers.iter().map(Header::<crate::cause::Cause, Read>::id), Vec::<Remade>::new(), |remade| remade.unit);
         // The rows their unit refused to read whose key was read, by what they hang on and that key: each commit asks for its own,
         // and every key a commit or a repeat's block reaches is seeded.
-        let mut reaches = HashMap::new();
+        let mut reaches = BTreeMap::new();
         for header in &self.headers {
             let _first = reaches.insert(header.id(), self.reach(header)?);
         }
@@ -82,10 +82,10 @@ impl Rows {
             }
             for (table, covering) in &self.covered {
                 let mut leaves = Vec::new();
-                for key in reach.keys(covering.reached.clone()) {
+                for key in reach.keys(&covering.reached) {
                     leaves.extend_from_slice(covering.leaves.under(&key)?);
                 }
-                leaves.sort();
+                leaves.sort_unstable();
                 for leaf in leaves {
                     seen.leaf(table.clone(), leaf);
                 }

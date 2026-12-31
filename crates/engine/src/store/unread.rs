@@ -13,6 +13,15 @@ pub struct Unread {
     pub(super) refusal: Refusal,
 }
 
+/// Rows selected without their tags checked (`Work::select_readable`).
+#[derive(Debug)]
+pub struct Readable<S> {
+    /// The rows their unit read.
+    pub(crate) read: Vec<S>,
+    /// The rows their unit refused, as they were stored.
+    pub(crate) unread: Vec<Unread>,
+}
+
 impl Unread {
     /// Why its unit refused to read the row, taken: the one door to the refusal.
     #[must_use]

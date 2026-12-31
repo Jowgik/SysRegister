@@ -28,15 +28,15 @@ impl Roster {
             if !seen.insert(key.clone()) {
                 return Err(Refusal::ChangeRepeated);
             }
-            let held = self.stood(&standing, key.clone());
+            let held = self.stood(&standing, &key);
             match (draft.step(), held.follows(draft.step())) {
                 (Step::Join | Step::Leave, true) => {}
                 (Step::Join, false) => return Err(Refusal::AlreadyMember),
                 (Step::Leave, false) => return Err(Refusal::NotMember),
             }
             self.nest(&mut nesting, draft)?;
-            let sequence = held.next()?;
-            let (place, count) = self.counted(&tally, draft.node()).after(draft.step())?;
+            let sequence = held.clone().next()?;
+            let (place, count) = self.counted(&tally, draft.node()).after(&draft.step())?;
             let _prior = standing.insert(key, Standing { sequence, step: draft.step() });
             let _prior = tally.insert(draft.node(), Tally { place, count });
             numbered.push(Numbered::checked(draft.member(), draft.node(), draft.step(), sequence, place, count, held)?);

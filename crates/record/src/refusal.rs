@@ -1,8 +1,9 @@
-//! Every refusal the record unit gives: one variant per cause, each with its own code (JG3xx). A refusal of the abstract
-//! unit passes up whole in `Unit`, keeping its own code (JG2xx). A refusal is a value, never a panic and never a string
+//! Every refusal the record unit gives: one variant per cause, each with its own code (`JG3xx`). A refusal of the abstract
+//! unit passes up whole in `Unit`, keeping its own code (`JG2xx`). A refusal is a value, never a panic and never a string
 //! (founder-rulings.md#no-sql-and-strict-code).
 
 use base::refusal::Refusal as UnitRefusal;
+use base::words::Said;
 
 /// Why the record unit refused.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,27 +83,59 @@ impl From<base::fact::Repeated> for Refusal {
 // with the same codes: a fact and an amount are properties every atom stands on (founder-rulings.md#what-jowgik-is).
 base::coded! {
     Refusal passes [Unit = 1]
-    AmountOverflow = "JG301",
-    LineBelowOne = "JG304",
-    LineOverflow = "JG305",
-    CountOverflow = "JG330",
-    VersionBelowOne = "JG306",
-    VersionOverflow = "JG307",
-    VersionOfAnotherUnit = "JG309",
-    VersionWithoutChange = "JG310",
-    FactAttributeRepeated = "JG311",
-    HoldingBelowZero = "JG312",
-    HoldingAboveZero = "JG313",
-    StartWithoutFact = "JG314",
-    RowForeign = "JG316",
-    UnitUnknown = "JG321",
-    UnitAlreadyStarted = "JG322",
-    VersionNotOfItsChain = "JG324",
-    UnitNotYours = "JG325",
-    StanceUnknown = "JG331",
-    PermitUnknown = "JG332",
-    ModdingUnknown = "JG334",
-    ModHalfStored = "JG333",
+    AmountOverflow = base::Code::AmountOverflow,
+    LineBelowOne = base::Code::LineBelowOne,
+    LineOverflow = base::Code::LineOverflow,
+    CountOverflow = base::Code::RecordCountOverflow,
+    VersionBelowOne = base::Code::VersionBelowOne,
+    VersionOverflow = base::Code::VersionOverflow,
+    VersionOfAnotherUnit = base::Code::VersionOfAnotherUnit,
+    VersionWithoutChange = base::Code::RecordVersionWithoutChange,
+    FactAttributeRepeated = base::Code::RecordFactAttributeRepeated,
+    HoldingBelowZero = base::Code::HoldingBelowZero,
+    HoldingAboveZero = base::Code::HoldingAboveZero,
+    StartWithoutFact = base::Code::StartWithoutFact,
+    RowForeign = base::Code::RowForeign,
+    UnitUnknown = base::Code::RecordUnitUnknown,
+    UnitAlreadyStarted = base::Code::UnitAlreadyStarted,
+    VersionNotOfItsChain = base::Code::VersionNotOfItsChain,
+    UnitNotYours = base::Code::UnitNotYours,
+    StanceUnknown = base::Code::StanceUnknown,
+    PermitUnknown = base::Code::PermitUnknown,
+    ModdingUnknown = base::Code::ModdingUnknown,
+    ModHalfStored = base::Code::ModHalfStored,
+}
+
+impl Refusal {
+    /// What the refusal says and the next step: the abstract unit's words for a refusal it passes up; the record unit writes none for
+    /// its own codes.
+    #[must_use]
+    pub const fn words(&self) -> Said {
+        match self {
+            Self::Unit(passed) => passed.words(),
+            Self::AmountOverflow
+            | Self::LineBelowOne
+            | Self::LineOverflow
+            | Self::CountOverflow
+            | Self::VersionBelowOne
+            | Self::VersionOverflow
+            | Self::VersionOfAnotherUnit
+            | Self::VersionWithoutChange
+            | Self::FactAttributeRepeated
+            | Self::HoldingBelowZero
+            | Self::HoldingAboveZero
+            | Self::StartWithoutFact
+            | Self::RowForeign
+            | Self::UnitUnknown
+            | Self::UnitAlreadyStarted
+            | Self::VersionNotOfItsChain
+            | Self::UnitNotYours
+            | Self::StanceUnknown
+            | Self::PermitUnknown
+            | Self::ModHalfStored
+            | Self::ModdingUnknown => Said::Unsaid,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -110,24 +143,20 @@ mod passage {
     use super::Refusal;
     use base::Passed;
     use base::refusal::Refusal as UnitRefusal;
+    use support::failure::{Failure, same};
 
     #[test]
-    fn correct_a_refusal_reads_back_from_its_pass_path_and_number_exactly() -> Result<(), String> {
+    fn correct_a_refusal_reads_back_from_its_pass_path_and_number_exactly() -> Result<(), Failure> {
         for refusal in [Refusal::AmountOverflow, Refusal::Unit(UnitRefusal::CodeUnknown)] {
             let read = Refusal::from_passage(&refusal.passage(), refusal.number());
-            if read != Ok(refusal.clone()) {
-                return Err(format!("{refusal:?} read back as {read:?}"));
-            }
+            same("the refusal read back", &read, &Ok(refusal))?;
         }
         let path = Refusal::Unit(UnitRefusal::CodeUnknown).passage();
-        if path != [1] {
-            return Err(format!("the path read {path:?}"));
-        }
+        same("the path", path.as_slice(), &[1])?;
         let own = Refusal::AmountOverflow.number();
         for (path, number) in [(&[1, 1][..], own), (&[0, 1][..], own), (&[1][..], own), (&[2][..], own)] {
-            if Refusal::from_passage(path, number) != Err(UnitRefusal::CodeUnknown) {
-                return Err(format!("{path:?} {number} was read"));
-            }
+            let read = Refusal::from_passage(path, number);
+            same("the refusal of a path that is no refusal's", &read, &Err(UnitRefusal::CodeUnknown)).map_err(|failure| failure.within(&(path, number)))?;
         }
         Ok(())
     }

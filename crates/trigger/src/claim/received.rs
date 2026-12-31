@@ -2,6 +2,7 @@
 
 use super::custom::Custom;
 use super::named::Named;
+use super::operation_key::OperationKey;
 use super::proof::Proof;
 use super::said::Claim;
 use crate::refusal::Refusal;
@@ -45,5 +46,13 @@ impl Received {
     #[must_use]
     pub const fn proof(&self) -> &Proof {
         &self.proof
+    }
+
+    /// The typed engine operation identity the claim carries, or none when it names no key.
+    ///
+    /// # Errors
+    /// As `Claim::operation_key`.
+    pub fn operation_key(&self) -> Result<Option<OperationKey>, Refusal> {
+        self.claim.operation_key()
     }
 }

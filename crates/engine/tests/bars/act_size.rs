@@ -7,7 +7,7 @@
 //! wall and the slowest is printed beside each one: the slowest of a few stands for the p99 of one act of that size alone.
 //! An act a ceiling refuses is printed with its code, so the same run after the ceiling shows where it stands.
 
-use crate::common::{Mounting as _, Lane, World, ok, lane_of, run, shown};
+use crate::common::{Failure, Mounting as _, Lane, World, ok, lane_of, run};
 use engine::command::{Changing, Command, Starting};
 use engine::outcome::Outcome;
 use engine::writer::{Clock, Writer};
@@ -32,22 +32,22 @@ pub(crate) enum Kind {
 }
 
 /// What one act came to, as the record prints it.
-fn came_to(got: Result<Outcome, engine::refusal::Refusal>) -> Result<String, String> {
+fn came_to(got: Result<Outcome, engine::refusal::Refusal>) -> Result<String, Failure> {
     match got {
         Ok(Outcome::Applied(_done)) => Ok(String::from("applied")),
         Ok(Outcome::Refused(done)) => Ok(format!("refused {}", done.cause().code())),
         Ok(Outcome::Repeated(done)) => Ok(format!("repeated {}", done.cause().code())),
-        Ok(Outcome::Unproven(refusal)) => Err(format!("an act's trigger was not proven: {refusal:?}")),
-        Err(failure) => Err(format!("the engine failed: {failure:?}")),
+        Ok(Outcome::Unproven(refusal)) => Err(Failure::from(refusal).within("an act's trigger was not proven")),
+        Err(refusal) => Err(Failure::from(refusal).within("the engine failed")),
     }
 }
 
 /// `count` units started on `writer`, each with one fact, a few to an act.
-pub(crate) async fn started(world: &World, writer: &Writer, count: usize) -> Result<Vec<Starting>, String> {
+pub(crate) async fn started(world: &World, writer: &Writer, count: usize) -> Result<Vec<Starting>, Failure> {
     let mut units: Vec<Starting> = Vec::with_capacity(count);
     while units.len() < count {
         let mut command: Command = world.command("setup starts", Vec::new())?;
-        let chunk = SETUP_CHUNK.min(count.saturating_sub(units.len()));
+        let chunk = SETUP_CHUNK.min(count.checked_sub(units.len()).ok_or(Failure::overflow("the count of units left to start"))?);
         for _n in 0..chunk {
             let starting = world.valued_starting(World::sides(true, true))?;
             command = command.starting(starting.clone());
@@ -59,23 +59,23 @@ pub(crate) async fn started(world: &World, writer: &Writer, count: usize) -> Res
 }
 
 /// The `repeat`th act of `kind` and `size` on the wall: its command, made before the clock starts.
-pub(crate) fn act(world: &World, kind: Kind, units: &[Starting], node: Option<&Beginning>, repeat: usize) -> Result<Command, String> {
+pub(crate) fn act(world: &World, kind: &Kind, units: &[Starting], node: Option<&Beginning>, repeat: usize) -> Result<Command, Failure> {
     let mut command: Command = match kind {
         Kind::Paths => {
             let treasury = world.treasury()?;
-            let moves = units.iter().map(|unit| world.path(1, treasury, unit.unit())).collect::<Result<Vec<_>, String>>()?;
+            let moves = units.iter().map(|unit| world.path(1, treasury, unit.unit())).collect::<Result<Vec<_>, Failure>>()?;
             world.command("one act of paths", moves)?
         }
         Kind::Facts | Kind::Memberships => world.command("one act of facts or memberships", Vec::new())?,
         Kind::Starts => world.command("one act of starts", Vec::new())?,
     };
     for unit in units {
-        command = match (kind.clone(), node) {
+        command = match (kind, node) {
             (Kind::Paths, _node) => command,
             (Kind::Facts, _node) => command.changing(Changing::new(unit.unit()).stating(world.fact(&format!("name {repeat}"))?)),
             (Kind::Memberships, Some(at)) if repeat.is_multiple_of(2) => command.joining(unit, at),
             (Kind::Memberships, Some(at)) => command.leaving(unit, at),
-            (Kind::Memberships, None) => return Err(String::from("a membership act with no node")),
+            (Kind::Memberships, None) => return Err(Failure::missing("node of a membership act", &repeat)),
             (Kind::Starts, _node) => command.starting(world.valued_start(World::sides(true, true))?.stating(world.active()?)),
         };
     }
@@ -84,7 +84,7 @@ pub(crate) fn act(world: &World, kind: Kind, units: &[Starting], node: Option<&B
 
 /// A wall of its own on `lane`, founded, booted, with its treasury and `size` units started, and for `Kind::Memberships` a node
 /// begun by one more unit, so every one of the `size` can join it.
-pub(crate) async fn wall_for(lane: &Lane, kind: Kind, size: usize) -> Result<(World, Writer, Vec<Starting>, Option<Beginning>), String> {
+pub(crate) async fn wall_for(lane: &Lane, kind: Kind, size: usize) -> Result<(World, Writer, Vec<Starting>, Option<Beginning>), Failure> {
     let mut world = World::mounting().with_nodes();
     let writer = lane.found(&mut world, Clock::System).await?;
     world.boot(&writer).await?;
@@ -93,9 +93,9 @@ pub(crate) async fn wall_for(lane: &Lane, kind: Kind, size: usize) -> Result<(Wo
     let node = match kind {
         Kind::Memberships => {
             let first = started(&world, &writer, 1).await?;
-            let first = first.first().ok_or_else(|| String::from("no first member"))?;
+            let first = first.first().ok_or_else(|| Failure::missing("first member of the node", "the units started"))?;
             let begins = world.command("a node begun", Vec::new())?;
-            let node = Beginning::by(world.wall, begins.transaction(), 0, first, crate::common::node_under()?).map_err(shown)?.stating(crate::common::node_open()?);
+            let node = Beginning::by(world.wall, begins.transaction(), 0, first, crate::common::node_under()?)?.stating(crate::common::node_open()?);
             ok(writer.apply(begins.beginning(node.clone())).await, "the node")?;
             Some(node)
         }
@@ -105,7 +105,7 @@ pub(crate) async fn wall_for(lane: &Lane, kind: Kind, size: usize) -> Result<(Wo
 }
 
 #[test]
-fn load_one_act_alone_by_its_paths_facts_memberships_and_starts() -> Result<(), String> {
+fn load_one_act_alone_by_its_paths_facts_memberships_and_starts() -> Result<(), Failure> {
     run(async {
         let lane = lane_of(24).await?;
         for kind in [Kind::Paths, Kind::Facts, Kind::Memberships, Kind::Starts] {
@@ -114,14 +114,14 @@ fn load_one_act_alone_by_its_paths_facts_memberships_and_starts() -> Result<(), 
                 let mut slowest = Duration::ZERO;
                 let mut each: Vec<String> = Vec::with_capacity(REPEATS);
                 for repeat in 0..REPEATS {
-                    let command = act(&world, kind.clone(), &units, node.as_ref(), repeat)?;
+                    let command = act(&world, &kind, &units, node.as_ref(), repeat)?;
                     let began = Instant::now();
                     let got = writer.apply(command).await;
                     let took = began.elapsed();
                     each.push(format!("{} {}", took.as_micros(), came_to(got)?));
                     slowest = slowest.max(took);
                 }
-                println!("act_size: kind {kind:?} n {size} slowest_us {} each_us [{}]", slowest.as_micros(), each.join(", "));
+                support::say!("act_size: kind {kind:?} n {size} slowest_us {} each_us [{}]", slowest.as_micros(), each.join(", "));
             }
         }
         Ok(())

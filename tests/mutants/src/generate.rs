@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use proc_macro2::{LineColumn, TokenStream, TokenTree};
+use support::failure::Failure;
 use syn::visit::{self, Visit};
 use syn::{Attribute, BinOp, Block, Expr, ExprBinary, ExprClosure, ExprIf, ExprLet, ExprReturn, ImplItemFn, ItemFn, ItemMod, Meta};
 
@@ -51,7 +52,7 @@ impl fmt::Display for Change {
     }
 }
 
-/// One mutant: a change at a byte range of one file, reported as file:line.
+/// One mutant: a change at a byte range of one file, reported as `file:line`.
 #[derive(Debug)]
 pub(crate) struct Mutant {
     /// Relative to the workspace root.
@@ -66,7 +67,7 @@ pub(crate) struct Mutant {
 
 impl Mutant {
     /// The source with this one change made.
-    pub(crate) fn apply(&self, source: &str) -> Result<String, String> {
+    pub(crate) fn apply(&self, source: &str) -> Result<String, Failure> {
         let before = source.get(..self.start).ok_or_else(|| self.stale())?;
         let held = source.get(self.start..self.end).ok_or_else(|| self.stale())?;
         let after = source.get(self.end..).ok_or_else(|| self.stale())?;
@@ -76,8 +77,9 @@ impl Mutant {
         Ok(format!("{before}{}{after}", self.change.clone().replacement(held)))
     }
 
-    fn stale(&self) -> String {
-        format!("{}:{} no longer holds the text the mutant was made from", self.file.display(), self.line)
+    #[track_caller]
+    fn stale(&self) -> Failure {
+        Failure::missing("text the mutant was made from, at its file and line", &(&self.file, self.line, &self.original))
     }
 }
 
@@ -94,22 +96,22 @@ struct Lines<'a> {
 }
 
 impl<'a> Lines<'a> {
-    fn new(text: &'a str) -> Result<Self, String> {
+    fn new(text: &'a str) -> Result<Self, Failure> {
         let mut starts = vec![0_usize];
         let mut at = 0_usize;
         for piece in text.split_inclusive('\n') {
-            at = at.checked_add(piece.len()).ok_or("offset overflowed")?;
+            at = at.checked_add(piece.len()).ok_or_else(|| Failure::overflow("the offset of a line's start"))?;
             starts.push(at);
         }
         Ok(Self { text, starts })
     }
 
-    fn offset(&self, at: LineColumn) -> Result<usize, String> {
-        let row = at.line.checked_sub(1).ok_or("line 0")?;
-        let start = *self.starts.get(row).ok_or("line past the end")?;
-        let line = self.text.get(start..).ok_or("line start off a character")?;
-        let (inside, _) = line.char_indices().nth(at.column).ok_or("column past the end")?;
-        start.checked_add(inside).ok_or_else(|| String::from("offset overflowed"))
+    fn offset(&self, at: LineColumn) -> Result<usize, Failure> {
+        let row = at.line.checked_sub(1).ok_or_else(|| Failure::missing("line of this number, counted from 1", &at))?;
+        let start = *self.starts.get(row).ok_or_else(|| Failure::missing("line of this number in the text", &at))?;
+        let line = self.text.get(start..).ok_or_else(|| Failure::missing("character at the start of this line", &at))?;
+        let (inside, _) = line.char_indices().nth(at.column).ok_or_else(|| Failure::missing("column of this number in the text", &at))?;
+        start.checked_add(inside).ok_or_else(|| Failure::overflow("the offset of a column"))
     }
 }
 
@@ -187,7 +189,7 @@ struct Finder<'a> {
     source: &'a str,
     lines: Lines<'a>,
     found: Vec<Mutant>,
-    failures: Vec<String>,
+    failures: Vec<Failure>,
 }
 
 impl Finder<'_> {
@@ -196,9 +198,9 @@ impl Finder<'_> {
         match range {
             Ok((start, end)) => match self.source.get(start..end) {
                 Some(original) => self.found.push(Mutant { file: self.file.to_path_buf(), line, change, start, end, original: original.to_owned() }),
-                None => self.failures.push(format!("{}:{line}: a range off a character boundary", self.file.display())),
+                None => self.failures.push(Failure::missing("text between two character boundaries", &(start, end)).within(&(self.file, line))),
             },
-            Err(why) => self.failures.push(format!("{}:{line}: {why}", self.file.display())),
+            Err(why) => self.failures.push(why.within(&(self.file, line))),
         }
     }
 }
@@ -244,20 +246,20 @@ impl<'ast> Visit<'ast> for Finder<'_> {
 }
 
 /// Every mutant of one source file; `file` is the name it is reported under.
-fn in_source(file: &Path, source: &str) -> Result<Vec<Mutant>, String> {
-    let parsed = syn::parse_file(source).map_err(|why| format!("{}: not parsed: {why}", file.display()))?;
+fn in_source(file: &Path, source: &str) -> Result<Vec<Mutant>, Failure> {
+    let parsed = syn::parse_file(source).map_err(|why| Failure::unparsed(file, why))?;
     let mut finder = Finder { file, source, lines: Lines::new(source)?, found: Vec::new(), failures: Vec::new() };
     finder.visit_file(&parsed);
-    match finder.failures.first() {
-        Some(why) => Err(why.clone()),
+    match finder.failures.into_iter().next() {
+        Some(why) => Err(why),
         None => Ok(finder.found),
     }
 }
 
-fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = fs::read_dir(dir).map_err(|why| format!("{}: not listed: {why}", dir.display()))?;
+fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), Failure> {
+    let entries = fs::read_dir(dir).map_err(|why| Failure::file(dir, why))?;
     for entry in entries {
-        let path = entry.map_err(|why| format!("{}: entry not read: {why}", dir.display()))?.path();
+        let path = entry.map_err(|why| Failure::file(dir, why))?.path();
         if path.is_dir() {
             rust_files(&path, found)?;
         } else if path.extension().is_some_and(|e| e == "rs") {
@@ -269,18 +271,18 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
 
 /// Every mutant of every source file under the folder of each root file, in file then line order. `root` is the workspace root
 /// the files are reported relative to.
-pub(crate) fn of_roots(root: &Path, roots: &[PathBuf]) -> Result<Vec<Mutant>, String> {
+pub(crate) fn of_roots(root: &Path, roots: &[PathBuf]) -> Result<Vec<Mutant>, Failure> {
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in roots {
-        let dir = entry.parent().ok_or_else(|| format!("{}: no folder", entry.display()))?;
+        let dir = entry.parent().ok_or_else(|| Failure::missing("folder of this root file", entry))?;
         rust_files(dir, &mut files)?;
     }
     files.sort();
     files.dedup();
     let mut mutants: Vec<Mutant> = Vec::new();
     for path in &files {
-        let source = fs::read_to_string(path).map_err(|why| format!("{}: {why}", path.display()))?;
-        let shown = path.strip_prefix(root).map_err(|why| format!("{}: not under the root: {why}", path.display()))?;
+        let source = fs::read_to_string(path).map_err(|why| Failure::file(path, why))?;
+        let shown = path.strip_prefix(root).map_err(|_not_under| Failure::outside(path, root))?;
         let mut found = in_source(shown, &source)?;
         found.sort_by_key(|m| (m.line, m.start));
         mutants.append(&mut found);

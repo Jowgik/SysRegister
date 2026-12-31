@@ -3,7 +3,7 @@
 use serde_json::error::Category;
 
 /// The line of a service file that did not read as its route's line: its number, from 1, and the JSON error's category.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineFault {
     pub(super) line: usize,
     pub(super) category: Category,

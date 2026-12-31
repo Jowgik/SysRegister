@@ -30,10 +30,10 @@ impl Part for Caused {
         }
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let kind = Pinned::take(take)?;
-        let by = match SourceCase::from_number(take.number()?)? {
-            SourceCase::Signed => return Err(Refusal::CauseSigned),
+        let by = match SourceCase::taken::<T>(take.number()?)? {
+            SourceCase::Signed => return Err(T::named(Refusal::CauseSigned, Refusal::SentCauseSigned)),
             SourceCase::Time => By::Time(take.number()?),
             SourceCase::Act => By::Act(take.id()?),
             SourceCase::TimeOn => By::TimeOn { due: take.number()?, node: take.id()? },

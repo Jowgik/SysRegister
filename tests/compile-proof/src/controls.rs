@@ -5,6 +5,7 @@ use crate::corpus;
 use crate::manifest;
 use crate::refusal::{Refusal, RefusalKind};
 use crate::register;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 const CORPUS: &str = "tests/compile-proof/controls/corpus";
@@ -208,7 +209,7 @@ fn show(expected: Expected) -> String {
     }
 }
 
-pub(crate) fn run() -> bool {
+pub(crate) fn run() -> std::io::Result<bool> {
     let mut outcomes = Vec::new();
     if let Err(refusal) = clippy_controls(&mut outcomes) {
         outcomes.push(outcome("clippy", String::from("controls could not run"), Expected::Pass, Err(refusal)));
@@ -221,16 +222,16 @@ pub(crate) fn run() -> bool {
         let verdict = if found.held() { "held  " } else { "BROKEN" };
         let kinds: Vec<String> = found.refusals.iter().map(|r| format!("{:?}", r.kind())).collect();
         let got = if kinds.is_empty() { String::from("pass") } else { format!("refused {}", kinds.join(", ")) };
-        println!("{verdict} | {:8} | {} | expected {} | got {got}", found.check, found.control, show(found.expected.clone()));
+        writeln!(std::io::stdout().lock(), "{verdict} | {:8} | {} | expected {} | got {got}", found.check, found.control, show(found.expected.clone()))?;
         if !found.held() {
             for refusal in &found.refusals {
-                println!("         {refusal}");
+                writeln!(std::io::stdout().lock(), "         {refusal}")?;
             }
         }
         if found.held() {
             held.push(());
         }
     }
-    println!("controls: {} of {} held", held.len(), outcomes.len());
-    held.len() == outcomes.len()
+    writeln!(std::io::stdout().lock(), "controls: {} of {} held", held.len(), outcomes.len())?;
+    Ok(held.len() == outcomes.len())
 }

@@ -3,16 +3,20 @@
 use super::answers::OutcomeAnswer;
 use crate::came::Came;
 use crate::grants::GrantAnswer;
+use crate::ops::SaidWords;
 use crate::{Front, Opened, Reply};
 use base::id::Uuid;
 use base::mark::Read as Marked;
 use contract::refusal::Refusal;
-use contract::whole::{ActFactAnswer, CallAnswer, ChangedAnswer, JoinedAnswer, MovedAnswer, level_word, operation_word, sealing_block};
+use contract::whole::{ActFactAnswer, CallAnswer, ChangedAnswer, JoinedAnswer, MovedAnswer, level_word, operation_word, sealing_block, sole_operation};
 use contract::wire::{Read as SignedRead, base64};
 use engine::read::{ActNode, ActWhole, Read, Recorded};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use store::stored::Cell;
+use store::trigger::key::KeyColumn;
+use trigger::key::KeyRow;
+use trigger::source::Source;
 use transaction::outcome::Outcome;
 
 impl Front {
@@ -24,7 +28,7 @@ impl Front {
     /// so its cost is the act's size, which the act ceiling bounds, and never the wall's.
     pub(crate) async fn outcome(&self, wall: Uuid, read: SignedRead) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, read.received()).await?;
+        let reader = self.proven(&opened, read.received(), &action::operation::Operation::Read).await?;
         let whole = match self.walls(&opened.environment).act_whole(&opened.writer, read.target()).await? {
             Recorded::Held(whole) => whole,
             Recorded::Unknown => {
@@ -38,17 +42,28 @@ impl Front {
         let by = Read::<trigger::Row<'static, Marked>>::of()?.equals(store::trigger::Column::Id, Cell::Id(header.trigger()));
         let triggers: Vec<trigger::Row<'static, Marked>> = self.walls(&opened.environment).select(&opened.writer, &by).await?;
         let trigger = triggers.first().ok_or(Refusal::TransactionUnknown)?;
-        let (outcome, code) = match header.outcome() {
-            Outcome::Applied => (Came::Applied, None),
-            Outcome::Refused(cause) => (Came::Refused, Some(String::from(cause.code()))),
+        let (outcome, code, SaidWords { says, next }) = match header.outcome() {
+            Outcome::Applied => (Came::Applied, None, SaidWords::none()),
+            Outcome::Refused(cause) => (Came::Refused, Some(String::from(cause.code())), SaidWords::of(&cause.words())),
         };
         let (operations, operation, level) = match whole.node() {
             ActNode::Written(node) => {
                 let operations: Vec<String> = node.called().operations().iter().map(|called| String::from(operation_word(called))).collect();
-                let operation = if operations.len() == 1 { operations.first().cloned() } else { None };
+                let operation = sole_operation(&operations);
                 (operations, operation, Some(String::from(level_word(&node.level()))))
             }
             ActNode::Unwritten => (Vec::new(), None, None),
+        };
+        let (key, key_meta) = match trigger.source() {
+            Source::Signed(proof) => {
+                let walls = self.walls(&opened.environment);
+                let mut rows: Vec<KeyRow<Marked>> = walls
+                    .select(&opened.writer, &Read::<KeyRow<Marked>>::of()?.equals(KeyColumn::Id, Cell::Id(proof.key())))
+                    .await?;
+                walls.with_key_metas(&opened.writer, &mut rows).await?;
+                (Some(proof.key().to_string()), rows.into_iter().next().and_then(|row| row.meta().cloned()))
+            }
+            Source::Caused(_caused) => (None, None),
         };
         let narrowed = !scope.reaches_wall();
         let (call, grants, grant) = if narrowed {
@@ -67,10 +82,16 @@ impl Front {
             transaction: header.id().to_string(),
             outcome: String::from(outcome.word()),
             code,
+            says,
+            next,
             reason: String::from(header.reason()),
             time: header.time(),
             trigger: header.trigger().to_string(),
             agent: trigger.claim().agent().to_string(),
+            key,
+            key_name: key_meta.as_ref().map(|each| each.name().to_owned()),
+            tag: key_meta.as_ref().map(|each| each.tag().word().to_owned()),
+            role: key_meta.as_ref().map(|each| each.role().word().to_owned()),
             action: trigger.claim().action().to_string(),
             kind: String::from(header.under().name()),
             kind_version: header.under().version(),

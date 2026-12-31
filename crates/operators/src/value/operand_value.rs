@@ -27,7 +27,7 @@ pub enum Value {
 
 // A stated value's number in a rule's bytes, given once and never moved.
 base::numbered!(
-    data Value, number, ValueCase, Refusal::ValueUnknown,
+    data Value, number, ValueCase, Refusal::ValueUnknown | SentValueUnknown,
     Value::Fact(_) = 1 as Fact, Value::Id(_) = 2 as Id, Value::TimeSpan(_) = 3 as TimeSpan, Value::AmountSpan(_) = 4 as AmountSpan,
 );
 

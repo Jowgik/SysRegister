@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i64::wrapping_neg
+pub fn f(x: i64) {
+    let _value = x.wrapping_neg();
+}

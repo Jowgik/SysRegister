@@ -23,10 +23,10 @@ impl PublicKey {
     ///
     /// # Errors
     /// `PublicKeyInvalid` when the bytes are not 32 or are not a point of the curve (RFC 8032, section 5.1.3).
-    pub fn parse(named: impl Fn(KeyNamed) -> Uuid, bytes: &[u8]) -> Result<Self, Refusal> {
+    pub fn parse(named: impl Fn(&KeyNamed) -> Uuid,bytes: &[u8]) -> Result<Self, Refusal> {
         let bytes = <[u8; KEY_BYTES]>::try_from(bytes).map_err(|_wrong_length| Refusal::PublicKeyInvalid)?;
         let key = VerifyingKey::from_bytes(&bytes).map_err(|_not_a_point| Refusal::PublicKeyInvalid)?;
-        Ok(Self { origin: named(KeyNamed::Origin), id: named(KeyNamed::Id), agent: named(KeyNamed::Agent), key })
+        Ok(Self { origin: named(&KeyNamed::Origin), id: named(&KeyNamed::Id), agent: named(&KeyNamed::Agent), key })
     }
 
     /// The origin the key proves for.

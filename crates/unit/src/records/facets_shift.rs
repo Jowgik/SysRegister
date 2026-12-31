@@ -32,19 +32,39 @@ impl Facets {
         if self.steps.keys().any(|state| !base.names_state(state)) {
             shift.make(Change::Adds);
         }
-        // A fact newly unique tightens; one no longer unique loosens; a comparison changed neither adds nor drops the rule, so it
-        // does both, since the version no longer admits every act the one before it did and admits some it did not.
-        for (attribute, comparison) in &self.unique {
-            match base.unique.get(attribute) {
-                None => shift.make(Change::Tightens),
-                Some(before) if before != comparison => {
-                    shift.make(Change::Tightens);
-                    shift.make(Change::Loosens);
-                }
-                Some(_same) => {}
+        // A key newly unique tightens; one no longer unique loosens; a comparison changed on the same ordered facts neither adds
+        // nor drops the rule, so it does both, since the version no longer admits every act the one before it did and admits some
+        // it did not. A key whose facts changed order is one key dropped and one added, both.
+        for key in &self.unique {
+            if base.unique.iter().any(|before| before == key) {
+                continue;
+            }
+            if base.unique.iter().any(|before| before.same_attributes(key)) {
+                shift.make(Change::Tightens);
+                shift.make(Change::Loosens);
+            } else {
+                shift.make(Change::Tightens);
             }
         }
-        if base.unique.keys().any(|attribute| !self.unique.contains_key(attribute)) {
+        for key in &base.unique {
+            if self.unique.iter().any(|after| after == key) {
+                continue;
+            }
+            if !self.unique.iter().any(|after| after.same_attributes(key)) {
+                shift.make(Change::Loosens);
+            }
+        }
+        // A fixed fact added tightens and dropped loosens; a final state marked tightens and unmarked loosens.
+        if self.fixed.iter().any(|attribute| !base.fixed.contains(attribute)) {
+            shift.make(Change::Tightens);
+        }
+        if base.fixed.iter().any(|attribute| !self.fixed.contains(attribute)) {
+            shift.make(Change::Loosens);
+        }
+        if self.final_states.iter().any(|state| !base.final_states.contains(state)) {
+            shift.make(Change::Tightens);
+        }
+        if base.final_states.iter().any(|state| !self.final_states.contains(state)) {
             shift.make(Change::Loosens);
         }
         if !self.rules.within(&base.rules) {

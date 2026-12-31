@@ -161,7 +161,6 @@ registries = [
 multiple-versions = "deny"
 # Lint level for when a crate version requirement is `*`
 wildcards = "deny"
-highlight = "all"
 # A path dependency between this workspace's own crates carries no version; every member is publish = false (Cargo.toml's
 # [workspace.package]), so a path is no registry wildcard. A registry dependency without an exact version stays denied.
 allow-wildcard-paths = true

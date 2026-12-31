@@ -49,23 +49,21 @@ mod tests {
     use base::id::{self, Uuid};
     use record::start::{Modded, Under};
     use std::collections::BTreeMap;
+    use support::failure::{Failure, same};
     use unit::access::Access;
     use unit::mods::Mod;
     use unit::records::{Entity, Sensitivity, Stateful};
     use unit::shelf::Shelf;
     use unit::transactions::{Effect, Transaction};
 
-    fn shown<E: std::fmt::Debug>(failure: E) -> String {
-        format!("{failure:?}")
-    }
-
-    fn expect(result: Result<(), Cause>, want: &str, what: &str) -> Result<(), String> {
-        match result {
-            Ok(()) if want == "ok" => Ok(()),
-            Ok(()) => Err(format!("{what}: want {want}, got ok")),
-            Err(cause) if cause.code() == want => Ok(()),
-            Err(cause) => Err(format!("{what}: want {want}, got {}", cause.code())),
-        }
+    /// The act must be judged to `want`: "ok", or the code it is refused with.
+    #[track_caller]
+    fn expect(result: Result<(), Cause>, want: &str, what: &'static str) -> Result<(), Failure> {
+        let got = match result {
+            Ok(()) => "ok",
+            Err(cause) => cause.code(),
+        };
+        same(what, got, want)
     }
 
     /// The act's effects reach its transaction kind's one decision (`Transaction::decide`): an act that needs an effect its kind
@@ -74,12 +72,12 @@ mod tests {
     /// effects, and a node begin whose parts need both a fact and a membership under a facts-only kind applied instead of being
     /// refused.
     #[test]
-    fn correct_the_judge_holds_an_acts_effects_to_its_transaction_kinds_allowed_effects() -> Result<(), String> {
+    fn correct_the_judge_holds_an_acts_effects_to_its_transaction_kinds_allowed_effects() -> Result<(), Failure> {
         let wall = id::issue();
-        let body = Transaction::allowing(&[Effect::Fact], &[]).map_err(shown)?;
-        let (_shelf, version) = Shelf::<Transaction>::of(wall).declared("only facts", body).map_err(shown)?;
-        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Transaction(version))).map_err(shown)?;
-        let under = Under::of("only facts", 1).map_err(shown)?;
+        let body = Transaction::allowing(&[Effect::Fact], &[])?;
+        let (_shelf, version) = Shelf::<Transaction>::of(wall).declared("only facts", body)?;
+        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Transaction(version)))?;
+        let under = Under::of("only facts", 1)?;
         let judge = |effects: &[Effect]| {
             let act = ActPlan::acted(Acting::of("an act", effects), 0).stating(Vec::new(), Vec::new(), Realized::Kind(under.clone()));
             kinds.judge(&act)
@@ -89,41 +87,41 @@ mod tests {
     }
 
     /// An entity kind named `name` whose state is `state` and whose fact of `attribute` is unique when `unique` says so.
-    fn entity_kind(wall: Uuid, name: &str, state: Uuid, attribute: Uuid, unique: bool) -> Result<(WallKinds, Under), String> {
-        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?.with(attribute, Sensitivity::NotSensitive).map_err(shown)?;
-        let body = if unique { body.unique(attribute).map_err(shown)? } else { body };
-        let (_shelf, version) = Shelf::<Entity>::of(wall).declared(name, body).map_err(shown)?;
-        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version))).map_err(shown)?;
-        Ok((kinds, Under::of(name, 1).map_err(shown)?))
+    fn entity_kind(wall: Uuid, name: &str, state: Uuid, attribute: Uuid, unique: bool) -> Result<(WallKinds, Under), Failure> {
+        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?.with(attribute, Sensitivity::NotSensitive)?;
+        let body = if unique { body.unique(attribute)? } else { body };
+        let (_shelf, version) = Shelf::<Entity>::of(wall).declared(name, body)?;
+        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version)))?;
+        Ok((kinds, Under::of(name, 1)?))
     }
 
     /// The facts a unit of an entity kind starts with: its state and its fact of `attribute` as `value`.
-    fn starting_facts(state: Uuid, attribute: Uuid, value: &str) -> Result<BTreeMap<Uuid, FactValue>, String> {
-        Ok(BTreeMap::from([(state, FactValue::text("open").map_err(shown)?), (attribute, FactValue::text(value).map_err(shown)?)]))
+    fn starting_facts(state: Uuid, attribute: Uuid, value: &str) -> Result<BTreeMap<Uuid, FactValue>, Failure> {
+        Ok(BTreeMap::from([(state, FactValue::text("open")?), (attribute, FactValue::text(value)?)]))
     }
 
     /// The facts of a unit whose fact of `attribute` is taken back: only its state stands.
-    fn retracted_facts(state: Uuid) -> Result<BTreeMap<Uuid, FactValue>, String> {
-        Ok(BTreeMap::from([(state, FactValue::text("open").map_err(shown)?)]))
+    fn retracted_facts(state: Uuid) -> Result<BTreeMap<Uuid, FactValue>, Failure> {
+        Ok(BTreeMap::from([(state, FactValue::text("open")?)]))
     }
 
     /// An entity kind named `name` whose state is `state` and whose fact of `attribute` the kind does not mark unique, and a unit's
     /// own version of it whose mod does: the two declarers a unique mark is judged against (founder, 2026-11-30).
-    fn modded_kind(wall: Uuid, name: &str, state: Uuid, attribute: Uuid) -> Result<(WallKinds, Under, Under), String> {
-        let base = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?.with(attribute, Sensitivity::NotSensitive).map_err(shown)?;
-        let (_shelf, version) = Shelf::<Entity>::of(wall).declared(name, base).map_err(shown)?;
-        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?.with(attribute, Sensitivity::NotSensitive).map_err(shown)?.unique(attribute).map_err(shown)?;
-        let made = Mod::of(&version, body).map_err(shown)?;
-        let modded = Under::modded(name, version.version(), Modded::of(made.class().number(), &made.encoded()).map_err(shown)?).map_err(shown)?;
-        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version))).map_err(shown)?;
-        Ok((kinds, Under::of(name, 1).map_err(shown)?, modded))
+    fn modded_kind(wall: Uuid, name: &str, state: Uuid, attribute: Uuid) -> Result<(WallKinds, Under, Under), Failure> {
+        let base = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?.with(attribute, Sensitivity::NotSensitive)?;
+        let (_shelf, version) = Shelf::<Entity>::of(wall).declared(name, base)?;
+        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?.with(attribute, Sensitivity::NotSensitive)?.unique(attribute)?;
+        let made = Mod::of(&version, body)?;
+        let modded = Under::modded(name, version.version(), Modded::of(made.class().number(), &made.encoded())?)?;
+        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version)))?;
+        Ok((kinds, Under::of(name, 1)?, modded))
     }
 
     /// A unit's mod marks a fact unique: the mark binds the unit's own version of the kind, so an unmodded peer of the kind that
     /// holds the same value is left, not refused (defects.md row 34; founder, 2026-11-30: "a kind's unique mark binds the kind; a
     /// unit's mod that marks a fact unique binds that unit alone.").
     #[test]
-    fn correct_a_mods_unique_fact_leaves_the_kinds_peers() -> Result<(), String> {
+    fn correct_a_mods_unique_fact_leaves_the_kinds_peers() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, _plain, modded) = modded_kind(wall, "account", state, attribute)?;
         let (one, peer) = (id::issue(), id::issue());
@@ -137,7 +135,7 @@ mod tests {
 
     /// Two units under one mod both mark a fact unique: the mark binds their shared version of the kind, and one value is refused.
     #[test]
-    fn correct_a_mods_unique_fact_refuses_two_units_under_the_same_mod() -> Result<(), String> {
+    fn correct_a_mods_unique_fact_refuses_two_units_under_the_same_mod() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, _plain, modded) = modded_kind(wall, "account", state, attribute)?;
         let (first, second) = (id::issue(), id::issue());
@@ -153,7 +151,7 @@ mod tests {
 
     /// The control: a kind that marks nothing unique and a unit with no mod, holding one value, are judged by no unique rule.
     #[test]
-    fn correct_a_kind_with_no_unique_mark_leaves_two_units_holding_one_value() -> Result<(), String> {
+    fn correct_a_kind_with_no_unique_mark_leaves_two_units_holding_one_value() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, under) = entity_kind(wall, "account", state, attribute, false)?;
         let (first, second) = (id::issue(), id::issue());
@@ -169,7 +167,7 @@ mod tests {
 
     /// Two units of one kind: the second starts holding what the first holds, and the kind declares that fact unique.
     #[test]
-    fn correct_a_unique_fact_two_units_of_the_kind_with_one_value_are_refused_jg1213() -> Result<(), String> {
+    fn correct_a_unique_fact_two_units_of_the_kind_with_one_value_are_refused_jg1213() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, under) = entity_kind(wall, "account", state, attribute, true)?;
         let (first, second) = (id::issue(), id::issue());
@@ -185,7 +183,7 @@ mod tests {
 
     /// Two units of one kind holding two values of the unique fact pass.
     #[test]
-    fn correct_a_unique_fact_two_units_of_the_kind_with_two_values_pass() -> Result<(), String> {
+    fn correct_a_unique_fact_two_units_of_the_kind_with_two_values_pass() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, under) = entity_kind(wall, "account", state, attribute, true)?;
         let (first, second) = (id::issue(), id::issue());
@@ -202,13 +200,13 @@ mod tests {
     /// Two kinds of the wall describe the same attribute and declare it unique: one value of each is no collision, because
     /// the rule is the kind's.
     #[test]
-    fn correct_a_unique_fact_two_kinds_with_the_same_attribute_do_not_collide() -> Result<(), String> {
+    fn correct_a_unique_fact_two_kinds_with_the_same_attribute_do_not_collide() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (first_kinds, first_under) = entity_kind(wall, "account", state, attribute, true)?;
-        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?.with(attribute, Sensitivity::NotSensitive).map_err(shown)?.unique(attribute).map_err(shown)?;
-        let (_shelf, version) = Shelf::<Entity>::of(wall).declared("other", body).map_err(shown)?;
-        let kinds = first_kinds.declared(&Declaration::of(wall, id::issue(), Held::Entity(version))).map_err(shown)?;
-        let other_under = Under::of("other", 1).map_err(shown)?;
+        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?.with(attribute, Sensitivity::NotSensitive)?.unique(attribute)?;
+        let (_shelf, version) = Shelf::<Entity>::of(wall).declared("other", body)?;
+        let kinds = first_kinds.declared(&Declaration::of(wall, id::issue(), Held::Entity(version)))?;
+        let other_under = Under::of("other", 1)?;
         let (first, second) = (id::issue(), id::issue());
         let act = ActPlan::acted(Acting::of("an act", &[Effect::Fact]), 0)
             .unit(first, first_under)
@@ -223,7 +221,7 @@ mod tests {
     /// The unit that held the value takes it back in the act that another unit takes it: the value is free, and the act
     /// passes. With the holder left untouched, the same act is refused.
     #[test]
-    fn correct_a_unique_fact_a_retracted_value_is_free_again() -> Result<(), String> {
+    fn correct_a_unique_fact_a_retracted_value_is_free_again() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, under) = entity_kind(wall, "account", state, attribute, true)?;
         let (holder, taker) = (id::issue(), id::issue());
@@ -243,16 +241,16 @@ mod tests {
     }
 
     /// An entity kind named `name` whose state is `state` and whose fact of `attribute` is unique, compared by `comparison`.
-    fn compared_kind(wall: Uuid, name: &str, state: Uuid, attribute: Uuid, comparison: unit::unique::Comparison) -> Result<(WallKinds, Under), String> {
-        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open).map_err(shown)?.with(attribute, Sensitivity::NotSensitive).map_err(shown)?.unique_by(attribute, comparison).map_err(shown)?;
-        let (_shelf, version) = Shelf::<Entity>::of(wall).declared(name, body).map_err(shown)?;
-        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version))).map_err(shown)?;
-        Ok((kinds, Under::of(name, 1).map_err(shown)?))
+    fn compared_kind(wall: Uuid, name: &str, state: Uuid, attribute: Uuid, comparison: unit::unique::Comparison) -> Result<(WallKinds, Under), Failure> {
+        let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)?.with(attribute, Sensitivity::NotSensitive)?.unique_by(attribute, comparison)?;
+        let (_shelf, version) = Shelf::<Entity>::of(wall).declared(name, body)?;
+        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version)))?;
+        Ok((kinds, Under::of(name, 1)?))
     }
 
     /// An exact comparison holds `A-1` and `a-1` apart: the two units of the kind are no collision.
     #[test]
-    fn correct_a_unique_text_fact_exact_accepts_a_case_variant() -> Result<(), String> {
+    fn correct_a_unique_text_fact_exact_accepts_a_case_variant() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, under) = compared_kind(wall, "account", state, attribute, unit::unique::Comparison::exact())?;
         let (first, second) = (id::issue(), id::issue());
@@ -268,7 +266,7 @@ mod tests {
 
     /// An ignoring-case comparison holds `A-1` and `a-1` equal: the second unit of the kind is refused JG1213.
     #[test]
-    fn correct_a_unique_text_fact_ignoring_case_refuses_a_case_variant_jg1213() -> Result<(), String> {
+    fn correct_a_unique_text_fact_ignoring_case_refuses_a_case_variant_jg1213() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let (kinds, under) = compared_kind(wall, "account", state, attribute, unit::unique::Comparison::ignoring_case())?;
         let (first, second) = (id::issue(), id::issue());
@@ -284,9 +282,9 @@ mod tests {
 
     /// Each version compares by the folding table it pins: `À` and `à` are apart under the ASCII table and one under the Latin-1.
     #[test]
-    fn correct_a_unique_text_fact_compares_by_its_versions_own_table() -> Result<(), String> {
+    fn correct_a_unique_text_fact_compares_by_its_versions_own_table() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
-        let unit_start = |under: Under| -> Result<ActPlan, String> {
+        let unit_start = |under: Under| -> Result<ActPlan, Failure> {
             let (first, second) = (id::issue(), id::issue());
             Ok(ActPlan::acted(Acting::of("an act", &[Effect::Fact]), 0)
                 .unit(first, under.clone())

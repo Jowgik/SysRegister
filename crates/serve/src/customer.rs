@@ -1,7 +1,9 @@
 //! The customer console's reads of a unit at a time: its statement in a measure, its state at a system time and at a business date.
 
+use crate::acts_page::window::SECOND_LAST;
 use crate::grant::Reader as Proven;
 use crate::{Front, Opened, Reply};
+use action::operation::Operation;
 use base::id::{self, Uuid};
 use contract::customer::{AsOfAnswer, DatedAnswer, StatementAnswer};
 use contract::refusal::Refusal;
@@ -40,7 +42,7 @@ fn needed(pairs: &[Pair], key: &str) -> Result<String, Refusal> {
 
 /// The last microsecond of the second `second` names: a period's end is held whole.
 fn end_of(second: i64) -> Result<i64, Refusal> {
-    second.checked_add(999_999).ok_or(Refusal::TimeBeyondRange)
+    second.checked_add(SECOND_LAST).ok_or(Refusal::TimeBeyondRange)
 }
 
 impl Front {
@@ -59,13 +61,13 @@ impl Front {
     ///
     /// # Errors
     /// The query's refusals; the node unit's `NotGranted`; the statement read's refusals.
-    pub(crate) async fn statement(&self, wall: Uuid, unit: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn statement(&self, wall: Uuid, unit: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let read = pairs(query)?;
         let measure = id::parse(&needed(&read, "measure")?)?;
         let from = crate::ops::parse_utc(&needed(&read, "from")?)?;
         let to = end_of(crate::ops::parse_utc(&needed(&read, "to")?)?)?;
         let opened: Opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, &received).await?;
+        let reader = self.proven(&opened, received, &Operation::Read).await?;
         let _scope = Self::reaching(&reader, unit).await?;
         let lines = self.walls(&opened.environment).statement(&opened.writer, unit, measure, from, to).await?;
         Ok(Reply::ok(json!(StatementAnswer::of(unit, measure, from, to, &lines)?)))
@@ -75,10 +77,10 @@ impl Front {
     ///
     /// # Errors
     /// The query's refusals; the node unit's `NotGranted`; the as-of read's refusals.
-    pub(crate) async fn as_of(&self, wall: Uuid, unit: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn as_of(&self, wall: Uuid, unit: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let at = end_of(crate::ops::parse_utc(&needed(&pairs(query)?, "at")?)?)?;
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, &received).await?;
+        let reader = self.proven(&opened, received, &Operation::Read).await?;
         let scope = Self::reaching(&reader, unit).await?;
         let stood = self.walls(&opened.environment).as_of(&opened.writer, &scope, unit, at).await?;
         let labels = self.labels(&opened).await?;
@@ -90,10 +92,10 @@ impl Front {
     ///
     /// # Errors
     /// The query's refusals; the node unit's `NotGranted`; the dated read's refusals.
-    pub(crate) async fn dated(&self, wall: Uuid, unit: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn dated(&self, wall: Uuid, unit: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let date = crate::ops::parse_utc(&needed(&pairs(query)?, "date")?)?;
         let opened = self.opened(wall).await?;
-        let reader = self.proven(&opened, &received).await?;
+        let reader = self.proven(&opened, received, &Operation::Read).await?;
         let scope = Self::reaching(&reader, unit).await?;
         let dated = self.walls(&opened.environment).as_of_date(&opened.writer, &scope, unit, date).await?;
         let labels = self.labels(&opened).await?;

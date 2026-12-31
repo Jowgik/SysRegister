@@ -4,6 +4,7 @@ use crate::table_source::collecting::markers;
 use crate::table_source::escaping::escaped;
 use crate::table_source::marker::Kind;
 use crate::table_source::parsing::{parse, parse_create};
+use crate::table_source::refused::Refused;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -12,7 +13,7 @@ use std::path::Path;
 /// # Errors
 /// A create step that is not `Case = number, Kept, Compat, "description", builder`; two create steps sharing a number; no
 /// create step at all; a source file that cannot be read.
-pub fn render_steps() -> Result<String, String> {
+pub fn render_steps() -> Result<String, Refused> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut by_number: BTreeMap<i64, String> = BTreeMap::new();
     for marker in markers(&root)? {
@@ -24,7 +25,7 @@ pub fn render_steps() -> Result<String, String> {
             continue;
         };
         if let Some(first) = by_number.get(&create.number) {
-            return Err(format!("two create steps number {}: {first} and {}", create.number, create.case));
+            return Err(Refused::StepNumberTwice { number: create.number, first: first.clone(), second: create.case });
         }
         let line = format!(
             "{} = {}, {}, {}, \"{}\", {}",
@@ -38,7 +39,7 @@ pub fn render_steps() -> Result<String, String> {
         let _held = by_number.insert(create.number, line);
     }
     if by_number.is_empty() {
-        return Err(format!("no create step under {}", root.display()));
+        return Err(Refused::NoStep(root));
     }
     let mut out = String::new();
     for line in by_number.values() {

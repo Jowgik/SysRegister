@@ -27,7 +27,7 @@ impl ProofBody {
     /// # Errors
     /// The abstract unit's refusal of the hash; the trigger unit's refusal of the claim or of its signature (`KeyOfAnotherOrigin`).
     pub fn claimed(key: &OriginKey, place: &Place, claim: Uuid, method: &str, target: &str, body: &[u8]) -> Result<Value, Refusal> {
-        let received = Claim::new(key, |name| place.named(claim, name), request_hash(method, target, body)?, Custom::Absent)?.sign(key)?;
+        let received = Claim::new(key, |name| place.named(claim, &name), request_hash(method, target, body)?, Custom::Absent)?.sign(key)?;
         Ok(Self::shown(&received))
     }
 }

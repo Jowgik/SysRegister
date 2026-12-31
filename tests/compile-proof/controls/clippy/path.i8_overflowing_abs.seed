@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: i8::overflowing_abs
+pub fn f(x: i8) {
+    let _value = x.overflowing_abs();
+}

@@ -77,29 +77,28 @@ impl Front {
         let organization_held = Self::held_as(&organization_facts, NAME, &name)?;
         // Every refusal is made before the first act: an organization held by another developer, and a node of the developer that
         // another organization names.
-        if organization_held && !developer_held {
+        if organization_held == Carrying::Held && developer_held == Carrying::Free {
             return Err(Refusal::CarriedIdsTaken);
         }
-        let held_node = self.membership_of(developer, organization, organization_held).await?;
+        let held_node = self.membership_of(developer, organization, &organization_held).await?;
         let started = Starting::of_version_as(&kinds.developer, developer)?.stating(State::Developer.stated()?).stating(FactAsk::new(ACCOUNT, account, Stance::Assert));
-        if !developer_held {
+        if developer_held == Carrying::Free {
             let _started = Refusal::applied(&opened.writer.apply(platform.command("starts a developer")?.starting(started.clone())).await?)?;
         }
         if developer_facts.get(&STATE) != Some(&State::Owner.value()?) {
             let owner = Changing::new(developer).stating(State::Owner.stated()?);
             let _owner = Refusal::applied(&opened.writer.apply(platform.command("the developer owns their organization")?.changing(owner)).await?)?;
         }
-        let node = match held_node {
-            Some(node) => node,
-            None => {
-                let beginning = platform.command("begins the organization's membership")?;
-                let node = Beginning::by(platform.wall(), beginning.transaction(), 0, &started, Under::of(kinds.membership.name(), kinds.membership.version())?)?
-                    .stating(Ask::Fact { attribute: STATE, value: State::Open.value()? });
-                let _membership = Refusal::applied(&opened.writer.apply(beginning.beginning(node.clone())).await?)?;
-                node.id()
-            }
+        let node = if let Some(node) = held_node {
+            node
+        } else {
+            let beginning = platform.command("begins the organization's membership")?;
+            let node = Beginning::by(platform.wall(), beginning.transaction(), 0, &started, Under::of(kinds.membership.name(), kinds.membership.version())?)?
+                .stating(Ask::Fact { attribute: STATE, value: State::Open.value()? });
+            let _membership = Refusal::applied(&opened.writer.apply(beginning.beginning(node.clone())).await?)?;
+            node.id()
         };
-        if !organization_held {
+        if organization_held == Carrying::Free {
             let made = Starting::of_version_as(&kinds.organization, organization)?
                 .stating(State::Active.stated()?)
                 .stating(FactAsk::new(NAME, name, Stance::Assert))
@@ -116,7 +115,7 @@ impl Front {
     /// # Errors
     /// `CarriedIdsTaken` when another organization names the developer's node, or the organization is held and the developer joined no
     /// node; the refusals of reading the platform wall.
-    async fn membership_of(&self, developer: Uuid, organization: Uuid, organization_held: bool) -> Result<Option<Uuid>, Refusal> {
+    async fn membership_of(&self, developer: Uuid, organization: Uuid, organization_held: &Carrying) -> Result<Option<Uuid>, Refusal> {
         let opened = self.opened(self.platform.wall()).await?;
         let member = Read::<Change<Marked>>::of()?.equals(ChangeColumn::Reference(Atom::Record), Cell::Id(developer));
         let changes: Vec<Change<Marked>> = self.live.select(&opened.writer, &member).await?;
@@ -128,20 +127,31 @@ impl Front {
                 }
                 Ok(Some(change.node()))
             }
-            None if organization_held => Err(Refusal::CarriedIdsTaken),
-            None => Ok(None),
+            None => match organization_held {
+                Carrying::Held => Err(Refusal::CarriedIdsTaken),
+                Carrying::Free => Ok(None),
+            },
         }
     }
 
     /// Whether the unit whose current facts are `facts` is already the one a carried start names: it states `attribute` as `value`
     /// (held), or states nothing at all (not held yet). A unit that states something else, another account or name or another kind's
     /// facts, is `CarriedIdsTaken`.
-    pub(super) fn held_as(facts: &BTreeMap<Uuid, FactValue>, attribute: Uuid, value: &FactValue) -> Result<bool, Refusal> {
+    pub(super) fn held_as(facts: &BTreeMap<Uuid, FactValue>, attribute: Uuid, value: &FactValue) -> Result<Carrying, Refusal> {
         match Stated::of(facts, attribute) {
-            Stated::Value(stated) if stated == value => Ok(true),
+            Stated::Value(stated) if stated == value => Ok(Carrying::Held),
             Stated::Value(_other) => Err(Refusal::CarriedIdsTaken),
-            Stated::Unstated if facts.is_empty() => Ok(false),
+            Stated::Unstated if facts.is_empty() => Ok(Carrying::Free),
             Stated::Unstated => Err(Refusal::CarriedIdsTaken),
         }
     }
+}
+
+/// Whether a carried id names a unit the platform wall already holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Carrying {
+    /// The wall holds the unit the start names.
+    Held,
+    /// The wall holds nothing under the id.
+    Free,
 }

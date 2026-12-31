@@ -2,6 +2,7 @@
 
 use super::custom::Custom;
 use super::named::Named;
+use super::operation_key::OperationKey;
 use super::received::Received;
 use super::said::Claim;
 use crate::key::OriginKey;
@@ -36,6 +37,14 @@ impl Signer {
     #[must_use]
     pub const fn wall(&self) -> Uuid {
         self.wall
+    }
+
+    /// The typed engine operation identity this signer puts on each claim it signs, or none when it names no key.
+    ///
+    /// # Errors
+    /// As `OperationKey::of`.
+    pub fn operation_key(&self) -> Result<Option<OperationKey>, Refusal> {
+        OperationKey::of(self.key.origin(), &self.custom)
     }
 
     /// The trigger of the command whose hash is `command`, naming `action`: the action of what the command calls

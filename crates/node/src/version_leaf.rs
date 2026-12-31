@@ -24,7 +24,7 @@ impl<M> Header<M> {
     /// what it is realized under (its kind and the version of it), the version, the transaction, the time and each
     /// statement's fields (`fact::Statement`).
     pub(crate) fn leaf_of(&self, previous: Field<'static>, version: i64, tx: Uuid, time: i64, facts: &[[Field<'static>; 4]]) -> Result<[u8; 32], Refusal> {
-        let fields = self.version_fields(previous, version, tx, time, facts, LeafTag::Node)?;
+        let fields = self.version_fields(previous, version, tx, time, facts, &LeafTag::Node)?;
         Ok(Domain::Node.leaf(&fields)?)
     }
 
@@ -32,14 +32,14 @@ impl<M> Header<M> {
     /// the stopgap `Domain::Node` replaces (docs/defects.md row 70). Read beside the node domain while those leaves
     /// migrate; the release's contract step removes it once no leaf in this form remains.
     pub(crate) fn leaf_of_record_tagged(&self, previous: Field<'static>, version: i64, tx: Uuid, time: i64, facts: &[[Field<'static>; 4]]) -> Result<[u8; 32], Refusal> {
-        let fields = self.version_fields(previous, version, tx, time, facts, LeafTag::RecordTag)?;
+        let fields = self.version_fields(previous, version, tx, time, facts, &LeafTag::RecordTag)?;
         Ok(Domain::Record.leaf(&fields)?)
     }
 
     /// The fields one version's leaf is made over, in the order of the one formula: the leaf before it, the node's
     /// identity, what it is realized under, the version, the transaction, the time, the count, then each statement's
     /// fields. A leaf of the record-tagged generation puts the text tag `node` after the previous leaf (row 70).
-    fn version_fields<'a>(&'a self, previous: Field<'static>, version: i64, tx: Uuid, time: i64, facts: &[[Field<'static>; 4]], tag: LeafTag) -> Result<Vec<Field<'a>>, Refusal> {
+    fn version_fields<'a>(&'a self, previous: Field<'static>, version: i64, tx: Uuid, time: i64, facts: &[[Field<'static>; 4]], tag: &LeafTag) -> Result<Vec<Field<'a>>, Refusal> {
         let count = i64::try_from(facts.len()).map_err(|_beyond| Refusal::CountOverflow)?;
         let mut fields: Vec<Field<'a>> = vec![previous];
         match tag {

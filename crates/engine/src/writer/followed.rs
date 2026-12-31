@@ -5,6 +5,7 @@ use super::precheck::Precheck;
 use super::ticker::Ticker;
 use super::written::Written;
 use crate::command::{Command, Started};
+use crate::kind_rules::kinds::Life;
 use crate::outcome::Outcome;
 use crate::refusal::Refusal;
 use crate::sealing::Commit;
@@ -27,8 +28,12 @@ impl Applying {
             Outcome::Applied(applied) => applied,
             Outcome::Refused(_) | Outcome::Repeated(_) | Outcome::Unproven(_) => return Ok(()),
         };
-        let changed: Vec<Uuid> = applied.versions().iter().map(|version| version.unit()).collect();
+        let changed: Vec<Uuid> = applied.versions().iter().map(record::state::VersionRow::unit).collect();
         for firing in self.timed.reactions(applied.transaction(), &changed, applied.time(), &crate::opening::Opening::of(&self.memory, sheet.wrap()))? {
+            // A trigger kind whose end has come starts nothing more (design.md 4.7).
+            if let Life::Retired { .. } = self.memory.kinds().life(firing.caused().kind(), applied.time()) {
+                continue;
+            }
             let follow = firing.command(self.wall, self.memory.kinds())?;
             if let Written::Rows { commit, last, .. } = self.write(sheet, &follow, &Precheck::Whole)? {
                 sealing.push(commit);

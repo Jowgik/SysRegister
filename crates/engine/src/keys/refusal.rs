@@ -11,7 +11,7 @@ pub enum EraseRefusal {
 
 base::coded! {
     EraseRefusal passes []
-    NotSensitive = "JG814",
+    NotSensitive = base::Code::NotSensitive,
 }
 
 impl EraseRefusal {

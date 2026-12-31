@@ -3,6 +3,7 @@
 use base::id::Uuid;
 use base::refusal::Refusal as UnitRefusal;
 use engine::cause::Cause;
+use engine::words::Said;
 
 /// A repeated refusal: the engine's cause, and the transaction that first refused the same ask, which the repeat names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,18 @@ impl Repeat {
     #[must_use]
     pub const fn code(&self) -> &'static str {
         self.cause.code()
+    }
+
+    /// The cause's class: a repeat is answered under the class of the refusal it repeats.
+    #[must_use]
+    pub const fn class(&self) -> base::RefusalClass {
+        self.cause.class()
+    }
+
+    /// The cause's words: a repeat says what the refusal it repeats says.
+    #[must_use]
+    pub const fn words(&self) -> Said {
+        self.cause.words()
     }
 
     /// The cause's number.

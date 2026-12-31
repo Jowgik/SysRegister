@@ -8,6 +8,7 @@ use base::mark::Read;
 use node::refusal::Refusal;
 use node::{FactRow, Header, Node, VersionRow};
 use record::start::Under;
+use support::failure::Failure;
 
 const LEGACY_TAG: &str = "node";
 
@@ -40,42 +41,42 @@ fn record_fields(wall: Uuid, id: Uuid, under: &Under, tx: Uuid, time: i64) -> Ve
     ]
 }
 
-fn made_leaf(domain: Domain, fields: &[Field<'_>]) -> Result<[u8; 32], String> {
-    domain.leaf(fields).map_err(|refusal| format!("a leaf refused: {refusal:?}"))
+fn made_leaf(domain: &Domain, fields: &[Field<'_>]) -> Result<[u8; 32], base::refusal::Refusal> {
+    domain.leaf(fields)
 }
 
-fn reads(wall: Uuid, id: Uuid, under: &Under, tx: Uuid, time: i64, want: [u8; 32]) -> Result<(), String> {
+fn reads(wall: Uuid, id: Uuid, under: &Under, tx: Uuid, time: i64, want: [u8; 32]) -> Result<(), Failure> {
     let header = Header::<Read>::stored(wall, id, under.clone());
-    let version = VersionRow::<Read>::stored(wall, id, 1, tx, time, want).map_err(|refusal| format!("a version refused: {refusal:?}"))?;
-    let node = Node::assemble(header, version, Vec::<FactRow<Read>>::new()).map_err(|refusal| format!("the node refused: {refusal:?}"))?;
+    let version = VersionRow::<Read>::stored(wall, id, 1, tx, time, want)?;
+    let node = Node::assemble(header, version, Vec::<FactRow<Read>>::new())?;
     if node.leaf() == want {
         Ok(())
     } else {
-        Err(String::from("the assembled leaf is not the stored one"))
+        Err(Failure::unequal("the assembled leaf", &want, &node.leaf()))
     }
 }
 
 #[test]
-fn correct_a_node_leaf_reads_in_the_node_domain_and_in_the_record_form_it_replaces() -> Result<(), String> {
+fn correct_a_node_leaf_reads_in_the_node_domain_and_in_the_record_form_it_replaces() -> Result<(), Failure> {
     let (wall, id, tx) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
     let time = 0;
-    let under = Under::of("act", 1).map_err(|refusal| format!("the kind refused: {refusal:?}"))?;
+    let under = Under::of("act", 1)?;
 
-    let node_leaf = made_leaf(Domain::Node, &node_fields(wall, id, &under, tx, time))?;
-    let record_leaf = made_leaf(Domain::Record, &record_fields(wall, id, &under, tx, time))?;
+    let node_leaf = made_leaf(&Domain::Node, &node_fields(wall, id, &under, tx, time))?;
+    let record_leaf = made_leaf(&Domain::Record, &record_fields(wall, id, &under, tx, time))?;
     if node_leaf == record_leaf {
-        return Err(String::from("the node domain and the record form gave one leaf"));
+        return Err(Failure::missing("difference between the leaf of the node domain and of the record form", &node_leaf));
     }
 
     for (what, stored) in [("the node domain", node_leaf), ("the record form", record_leaf)] {
-        reads(wall, id, &under, tx, time, stored).map_err(|why| format!("{what}: {why}"))?;
+        reads(wall, id, &under, tx, time, stored).map_err(|failure| failure.within(what))?;
     }
 
-    let wrong = made_leaf(Domain::Node, &node_fields(wall, id, &under, tx, time + 1))?;
+    let wrong = made_leaf(&Domain::Node, &node_fields(wall, id, &under, tx, time + 1))?;
     let header = Header::<Read>::stored(wall, id, under.clone());
-    let version = VersionRow::<Read>::stored(wall, id, 1, tx, time, wrong).map_err(|refusal| format!("a version refused: {refusal:?}"))?;
+    let version = VersionRow::<Read>::stored(wall, id, 1, tx, time, wrong)?;
     match Node::assemble(header, version, Vec::<FactRow<Read>>::new()) {
         Err(Refusal::NodeLeafMismatch) => Ok(()),
-        other => Err(format!("a leaf of another time: want NodeLeafMismatch (JG1003), got {other:?}")),
+        other => Err(Failure::unrefused(&Refusal::NodeLeafMismatch, &other).within("a leaf of another time")),
     }
 }

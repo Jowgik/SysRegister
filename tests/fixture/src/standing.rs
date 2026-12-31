@@ -6,6 +6,7 @@ use base::id::Uuid;
 use engine::kind_rules::act_plan::{AssertedBy, InMeasure, Pinning, Standing, Stated};
 use engine::kind_rules::kinds::HeldKind;
 use std::collections::{BTreeMap, BTreeSet};
+use support::failure::Failure;
 
 /// A standing that holds the blocks `held` of each unit and nothing else.
 #[derive(Debug, Clone)]
@@ -55,20 +56,20 @@ impl Standing for Blocks {
 ///
 /// # Errors
 /// The mod's refusal, or the start's.
-pub fn modded(base: &unit::shelf::Version<unit::records::Entity>, body: unit::records::Entity) -> Result<engine::command::Starting, String> {
-    engine::command::Starting::of_mod(&unit::mods::Mod::of(base, body).map_err(crate::outcome::shown)?).map_err(crate::outcome::shown)
+pub fn modded(base: &unit::shelf::Version<unit::records::Entity>, body: unit::records::Entity) -> Result<engine::command::Starting, Failure> {
+    Ok(engine::command::Starting::of_mod(&unit::mods::Mod::of(base, body)?)?)
 }
 
 /// The kinds of a wall that holds the versions `held`, the last of each kind in force.
 ///
 /// # Errors
 /// A version's declaration row refused, or the kinds' refusal of it.
-pub fn kinds_of<B: unit::shelf::Body>(held: &[unit::shelf::Version<B>]) -> Result<engine::kind_rules::kinds::WallKinds, String> {
+pub fn kinds_of<B: unit::shelf::Body>(held: &[unit::shelf::Version<B>]) -> Result<engine::kind_rules::kinds::WallKinds, Failure> {
     let wall = base::id::issue();
     let mut kinds = engine::kind_rules::kinds::WallKinds::of(wall);
     for version in held {
-        let row = engine::kind_rules::row::Declaration::of(wall, base::id::issue(), engine::kind_rules::kinds::Held::stored(B::CLASS.number(), version.name(), version.version(), &version.encoded()).map_err(crate::outcome::shown)?);
-        kinds = kinds.declared(&row).map_err(crate::outcome::shown)?;
+        let row = engine::kind_rules::row::Declaration::of(wall, base::id::issue(), engine::kind_rules::kinds::Held::stored(B::CLASS.number(), version.name(), version.version(), &version.encoded())?);
+        kinds = kinds.declared(&row)?;
     }
     Ok(kinds)
 }

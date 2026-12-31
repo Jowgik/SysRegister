@@ -8,40 +8,55 @@ use crate::kind_rules::act_plan::pinning::Pinning;
 use crate::kind_rules::act_plan::standing::Standing;
 use crate::kind_rules::act_plan::stated::Stated;
 use crate::kind_rules::kinds::{HeldFacts, WallKinds};
-use crate::kind_rules::refusal::Rule;
 use base::fact::FactValue;
 use base::id::Uuid;
 use std::collections::{BTreeMap, BTreeSet};
-use unit::unique::Comparison;
+use unit::unique::{UniqueKey, UniqueValue};
 
 impl ActPlan {
     /// The plan with the wall's other units the judge's uniqueness check compares, for each declaration the act touches that holds a
-    /// unique fact, read without reaching the database (`Standing` is memory). A kind's mark binds the kind's unmodded units; a mod's
-    /// mark binds the units under that same version of the kind, its mod's body among it.
+    /// unique key, read without reaching the database (`Standing` is memory). A kind's key binds the kind's unmodded units; a mod's
+    /// key binds the units under that same version of the kind, its mod's body among them.
     ///
-    /// A mark the standing holds by value (`Indexed::ByValue`) is answered by a keyed read of each value the act's units state, so only
-    /// the units that hold one of them are read. For any other mark (`Indexed::EveryUnit`, whose cases it names) every unit of the
-    /// declaration is read, each marked attribute by its own key, so a sensitive value of a peer that no rule compares is never opened,
-    /// and a unique one that cannot be opened refuses the act (`Stated::Sealed`).
+    /// A key the standing holds by value (`Indexed::ByValue`) is answered by a keyed read of each tuple the act's units state, so only
+    /// the units that hold one of them are read. For any other key (`Indexed::EveryUnit`, whose cases it names) every unit of the
+    /// declaration is read, each fact of the key by its own attribute, so a sensitive value of a peer that no rule compares is never
+    /// opened, and a unique one that cannot be opened refuses the act (`Stated::Sealed`).
     ///
     /// # Errors
     /// The refusal of a pin's kind, as the judge reads it (`UnitOfNoKindInForce`); `Unopened` as a cause for a unique value of a
     /// peer that cannot be opened.
     pub(super) fn peered(mut self, standing: &impl Standing, kinds: &WallKinds) -> Result<Self, Cause> {
-        for (declarer, marks) in self.marks_touched(kinds)? {
+        for (declarer, keys) in self.marks_touched(kinds)? {
             let mut unindexed: BTreeSet<Uuid> = BTreeSet::new();
-            for (attribute, comparison) in marks {
-                match standing.indexed(&declarer, attribute, &comparison) {
+            let mut found: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+            for key in &keys {
+                match standing.indexed_key(&declarer, key) {
                     Indexed::ByValue(marked) => {
-                        let holding: BTreeSet<Uuid> = self.stated_under(&declarer, attribute).flat_map(|value| marked.stating(value)).collect();
-                        for unit in holding {
-                            self = self.peer(standing, &declarer, unit, &BTreeSet::from([attribute]))?;
+                        let attributes: BTreeSet<Uuid> = key.attributes().collect();
+                        for tuple in self.stated_tuples(&declarer, key) {
+                            let holding: Vec<Uuid> = marked.stating_tuple(&tuple).collect();
+                            for unit in holding {
+                                match found.entry(unit) {
+                                    std::collections::btree_map::Entry::Occupied(mut held) => {
+                                        held.get_mut().extend(attributes.iter().copied());
+                                    }
+                                    std::collections::btree_map::Entry::Vacant(first) => {
+                                        let _facts = first.insert(attributes.clone());
+                                    }
+                                }
+                            }
                         }
                     }
                     Indexed::EveryUnit => {
-                        let _new = unindexed.insert(attribute);
+                        for attribute in key.attributes() {
+                            let _new = unindexed.insert(attribute);
+                        }
                     }
                 }
+            }
+            for (unit, attributes) in found {
+                self = self.peer(standing, &declarer, unit, &attributes)?;
             }
             if unindexed.is_empty() {
                 continue;
@@ -60,27 +75,32 @@ impl ActPlan {
         Ok(self)
     }
 
-    /// Each declaration the act touches that holds a unique fact, with the attributes it marks and the comparison of each.
-    fn marks_touched(&self, kinds: &WallKinds) -> Result<BTreeMap<Declarer, BTreeMap<Uuid, Comparison>>, Cause> {
-        let mut touched: BTreeMap<Declarer, BTreeMap<Uuid, Comparison>> = BTreeMap::new();
+    /// Each declaration the act touches that holds a unique key, with the ordered keys it declares.
+    fn marks_touched(&self, kinds: &WallKinds) -> Result<BTreeMap<Declarer, Vec<UniqueKey>>, Cause> {
+        let mut touched: BTreeMap<Declarer, Vec<UniqueKey>> = BTreeMap::new();
         for pin in self.units.values() {
             let held = kinds.resolved(pin).map_err(Cause::Kind)?;
-            let mut marks: BTreeMap<Uuid, Comparison> = BTreeMap::new();
-            for attribute in held.unique_attributes() {
-                let comparison = held.unique_comparison(attribute).ok_or(Cause::Kind(Rule::Unit(unit::refusal::Refusal::AttributeNotInKind)))?;
-                let _first = marks.insert(attribute, comparison);
-            }
-            if !marks.is_empty() {
-                // Every unit of one declaration is held to one version of it, so each gives the same marks.
-                let _same = touched.insert(Declarer::of(pin), marks);
+            let keys: Vec<UniqueKey> = held.unique_keys().to_vec();
+            if !keys.is_empty() {
+                // Every unit of one declaration is held to one version of it, so each gives the same keys.
+                let _same = touched.insert(Declarer::of(pin), keys);
             }
         }
         Ok(touched)
     }
 
-    /// The values the act's units under `declarer` state of `attribute` after the act.
-    fn stated_under<'a>(&'a self, declarer: &'a Declarer, attribute: Uuid) -> impl Iterator<Item = &'a FactValue> + 'a {
-        self.facts.iter().filter(|(unit, _stating)| self.units.get(*unit).is_some_and(|pin| Declarer::of(pin) == *declarer)).filter_map(move |(_unit, stating)| stating.after.get(&attribute))
+    /// The tuples the act's units under `declarer` state for `key` after the act.
+    fn stated_tuples(&self, declarer: &Declarer, key: &UniqueKey) -> Vec<Vec<UniqueValue>> {
+        let mut tuples = Vec::new();
+        for (unit, stating) in &self.facts {
+            if let Some(pin) = self.units.get(unit)
+                && Declarer::of(pin) == *declarer
+                && let Some(tuple) = key.tuple(&stating.after)
+            {
+                tuples.push(tuple);
+            }
+        }
+        tuples
     }
 
     /// The plan with `unit` a peer of `declarer`, holding what it states of `attributes` before the act.
@@ -122,14 +142,11 @@ mod tests {
     use record::start::Under;
     use std::cell::Cell;
     use std::collections::{BTreeMap, BTreeSet};
+    use support::failure::{Failure, same};
     use unit::access::Access;
     use unit::records::{Entity, Sensitivity, Stateful};
     use unit::shelf::Shelf;
-    use unit::unique::Comparison;
-
-    fn shown<E: std::fmt::Debug>(failure: E) -> String {
-        format!("{failure:?}")
-    }
+    use unit::unique::{Comparison, UniqueKey};
 
     /// A standing of units of one kind, each stating one value of one attribute, that counts the facts read of it. `index` is the
     /// units by value, or none for a standing that holds no index.
@@ -138,12 +155,12 @@ mod tests {
         values: BTreeMap<Uuid, FactValue>,
         attribute: Uuid,
         index: Option<Marked>,
-        read: Cell<usize>,
+        read: Cell<Option<usize>>,
     }
 
     impl Standing for Counted {
         fn fact(&self, unit: Uuid, attribute: Uuid) -> Stated {
-            self.read.set(self.read.get().saturating_add(1));
+            self.read.set(self.read.get().and_then(|held| held.checked_add(1)));
             match self.values.get(&unit) {
                 Some(value) if attribute == self.attribute => Stated::Holds(value.clone()),
                 Some(_) | None => Stated::NeverStated,
@@ -166,9 +183,10 @@ mod tests {
             self.values.keys().copied().collect()
         }
 
-        fn indexed(&self, _declarer: &Declarer, _attribute: Uuid, comparison: &Comparison) -> Indexed<'_> {
+        fn indexed(&self, _declarer: &Declarer, attribute: Uuid, comparison: &Comparison) -> Indexed<'_> {
+            let key = UniqueKey::single(attribute, comparison.clone());
             match &self.index {
-                Some(marked) if marked.is_by(comparison) => Indexed::ByValue(marked),
+                Some(marked) if marked.is_by(&key) => Indexed::ByValue(marked),
                 Some(_) | None => Indexed::EveryUnit,
             }
         }
@@ -193,38 +211,34 @@ mod tests {
     /// A start beside 1,000 units of its kind reads the one unit that holds its value, or none, when the standing holds them by
     /// value, and every one of them when it does not; the judge answers the same either way (docs/defects.md row 38).
     #[test]
-    fn load_a_start_reads_only_the_units_that_hold_its_unique_value() -> Result<(), String> {
+    fn load_a_start_reads_only_the_units_that_hold_its_unique_value() -> Result<(), Failure> {
         let (wall, state, attribute) = (id::issue(), id::issue(), id::issue());
         let body = Entity::new(state, "open", Sensitivity::NotSensitive, Access::Open)
             .and_then(|kind| kind.with(attribute, Sensitivity::NotSensitive))
-            .and_then(|kind| kind.unique_by(attribute, Comparison::ignoring_case()))
-            .map_err(shown)?;
-        let (_shelf, version) = Shelf::<Entity>::of(wall).declared("account", body).map_err(shown)?;
-        let starting = Starting::of_version(&version).map_err(shown)?;
-        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version))).map_err(shown)?;
+            .and_then(|kind| kind.unique_by(attribute, Comparison::ignoring_case()))?;
+        let key = body.unique_keys().first().ok_or_else(|| Failure::missing("the unique key", &body))?.clone();
+        let (_shelf, version) = Shelf::<Entity>::of(wall).declared("account", body)?;
+        let starting = Starting::of_version(&version)?;
+        let kinds = WallKinds::of(wall).declared(&Declaration::of(wall, id::issue(), Held::Entity(version)))?;
         let mut values = BTreeMap::new();
-        let mut marked = Marked::by(Comparison::ignoring_case());
-        for number in 0..1_000 {
-            let (unit, value) = (id::issue(), FactValue::text(format!("holder {number}")).map_err(shown)?);
-            marked.states(unit, &value);
+        let mut marked = Marked::by(key);
+        for number in 0_u32..1_000_u32 {
+            let (unit, value) = (id::issue(), FactValue::text(format!("holder {number}"))?);
+            marked.states(unit, &BTreeMap::from([(attribute, value.clone())]));
             let _first = values.insert(unit, value);
         }
-        for (value, peers, code) in [("HOLDER 7", 1, "JG1213"), ("nobody", 0, "ok")] {
+        for (value, peers, code) in [("HOLDER 7", 1, Some("JG1213")), ("nobody", 0, None)] {
             for (index, reads) in [(Some(marked.clone()), peers), (None, 1_000)] {
-                let standing = Counted { under: Under::of("account", 1).map_err(shown)?, values: values.clone(), attribute, index, read: Cell::new(0) };
+                let standing = Counted { under: Under::of("account", 1)?, values: values.clone(), attribute, index, read: Cell::new(Some(0)) };
                 let starts = starting
                     .clone()
-                    .stating(FactAsk::new(state, FactValue::text("open").map_err(shown)?, Stance::Assert))
-                    .stating(FactAsk::new(attribute, FactValue::text(value).map_err(shown)?, Stance::Assert));
+                    .stating(FactAsk::new(state, FactValue::text("open")?, Stance::Assert))
+                    .stating(FactAsk::new(attribute, FactValue::text(value)?, Stance::Assert));
                 let content = Content::new(String::from("starts an account"), Vec::new()).starting(starts);
-                let plan = ActPlan::of(&content, &standing, &kinds, 0).map_err(|cause| cause.code().to_owned())?;
-                let judged = match kinds.judge(&plan) {
-                    Ok(()) => String::from("ok"),
-                    Err(cause) => cause.code().to_owned(),
-                };
-                if standing.read.get() != reads || judged != code {
-                    return Err(format!("{value}: want {reads} facts read and {code}, got {} and {judged}", standing.read.get()));
-                }
+                let plan = ActPlan::of(&content, &standing, &kinds, 0)?;
+                let judged = kinds.judge(&plan).err().map(|cause| cause.code());
+                let read = standing.read.get().ok_or(Failure::overflow("the count of facts read"))?;
+                same("the facts read and the refusal's code", &(read, judged), &(reads, code)).map_err(|failure| failure.within(value))?;
             }
         }
         Ok(())

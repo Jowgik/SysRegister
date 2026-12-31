@@ -1,6 +1,7 @@
 //! A stored row as the store would hand it back, column by column, read through the units' own `Cells` contract with no
 //! database, so a check can tamper with one cell and read the row again; and the checks of a refusal by its exact variant.
 
+use crate::failure::Failure;
 use base::id::Uuid;
 use base::refusal::Refusal;
 use sea_query::Iden;
@@ -62,11 +63,11 @@ impl<A: Absence> Row<A> {
     ///
     /// # Errors
     /// The row's refusal to make its cells, or a count of cells that is not its count of columns.
-    pub fn of<S: Stored>(row: &S) -> Result<Self, String> {
-        let cells = row.cells().map_err(|refusal| format!("cells refused: {refusal:?}"))?;
+    pub fn of<S: Stored>(row: &S) -> Result<Self, Failure> {
+        let cells = row.cells()?;
         let names: Vec<String> = S::columns().iter().map(|column| column.unquoted().to_owned()).collect();
         if names.len() != cells.len() {
-            return Err(format!("{} columns and {} cells", names.len(), cells.len()));
+            return Err(Failure::unequal("the count of cells, one a column", &names.len(), &cells.len()));
         }
         Ok(Self { cells: names.into_iter().zip(cells).collect(), absence: PhantomData })
     }
@@ -84,16 +85,16 @@ impl<A: Absence> Row<A> {
     ///
     /// # Errors
     /// When the row has no such column.
-    pub fn named(&self, name: &str) -> Result<&Cell, String> {
-        self.cells.iter().find(|(held, _cell)| held == name).map(|(_held, cell)| cell).ok_or_else(|| format!("no column {name}"))
+    pub fn named(&self, name: &str) -> Result<&Cell, Failure> {
+        self.cells.iter().find(|(held, _cell)| held == name).map(|(_held, cell)| cell).ok_or_else(|| Failure::missing("column of this name in the row", name))
     }
 
     /// The cell of the column named `name` replaced by `cell`.
     ///
     /// # Errors
     /// When the row has no such column.
-    pub fn replace(&mut self, name: &str, cell: Cell) -> Result<(), String> {
-        let slot = self.cells.iter_mut().find(|(held, _cell)| held == name).ok_or_else(|| format!("no column {name}"))?;
+    pub fn replace(&mut self, name: &str, cell: Cell) -> Result<(), Failure> {
+        let slot = self.cells.iter_mut().find(|(held, _cell)| held == name).ok_or_else(|| Failure::missing("column of this name in the row", name))?;
         slot.1 = cell;
         Ok(())
     }
@@ -102,7 +103,7 @@ impl<A: Absence> Row<A> {
     ///
     /// # Errors
     /// When the row has no such column.
-    pub fn set(&mut self, column: &dyn Iden, cell: Cell) -> Result<(), String> {
+    pub fn set(&mut self, column: &dyn Iden, cell: Cell) -> Result<(), Failure> {
         self.replace(column.unquoted(), cell)
     }
 
@@ -115,7 +116,7 @@ impl<A: Absence> Row<A> {
 
     /// The row with `cell` in `column`.
     #[must_use]
-    pub fn with(self, column: &dyn Iden, cell: Cell) -> Self {
+    pub fn with(self, column: &dyn Iden, cell: &Cell) -> Self {
         let name = column.unquoted();
         Self { cells: self.cells.into_iter().map(|(named, was)| if named == name { (named, cell.clone()) } else { (named, was) }).collect(), absence: PhantomData }
     }
@@ -219,7 +220,7 @@ pub enum CelledColumn {
 }
 
 impl Iden for CelledColumn {
-    fn unquoted(&self) -> &str {
+    fn unquoted(&self) -> &'static str {
         "cells"
     }
 }
@@ -246,7 +247,7 @@ impl Stored for Celled {
     const SEALING: store::stored::Sealing<Self::Column> = store::stored::Sealing::Outside;
 
     fn table() -> sea_query::TableCreateStatement {
-        sea_query::Table::create().to_owned()
+        sea_query::Table::create()
     }
 
     fn columns() -> Vec<CelledColumn> {
@@ -275,35 +276,61 @@ macro_rules! coded {
 }
 
 coded!(Refusal, seal::refusal::Refusal, record::refusal::Refusal, engine::declaration::refusal::Refusal, engine::declaration::refusal::FactRefusal, action::refusal::Refusal, node::refusal::Refusal, transaction::refusal::Refusal, trigger::refusal::Refusal);
+// The refusals a test passes up with `?` (failure.rs) and no check above names by hand.
+coded!(
+    unit::refusal::Refusal,
+    unit::mods::ModRefusal,
+    engine::refusal::Refusal,
+    engine::body::refusal::Refusal,
+    engine::cause::Cause,
+    engine::command::refusal::ReadRefusal,
+    engine::grant::refusal::ScopeRefusal,
+    engine::keys::refusal::EraseRefusal,
+    engine::kind_rules::refusal::Rule,
+    engine::kind_rules::judge::Unmodded,
+    engine::recorded::fault::Fault,
+    engine::timed::refusal::Refusal,
+    contract::definitions::Refused,
+    contract::service::Refusal,
+    operators::refusal::Refusal,
+);
 
 /// `got` must be refused with exactly `refusal`.
 ///
 /// # Errors
-/// What was got instead.
-pub fn want<T: std::fmt::Debug, R: Coded>(what: &str, got: Result<T, R>, refusal: R) -> Result<(), String> {
+/// `Unrefused` within `what`, with what was got instead.
+#[track_caller]
+pub fn want<T: std::fmt::Debug, R: Coded>(what: &str, got: Result<T, R>, refusal: &R) -> Result<(), Failure> {
     match got {
-        Err(found) if found == refusal => Ok(()),
-        other => Err(format!("{what}: want {refusal:?} ({}), got {other:?}", refusal.code())),
+        Err(found) if found == *refusal => Ok(()),
+        other => Err(Failure::unrefused(refusal, &other).within(what)),
     }
 }
 
 /// `got` must be refused with exactly `refusal`, whose code is `code`.
 ///
 /// # Errors
-/// What was got instead.
-pub fn want_coded<T: std::fmt::Debug, R: Coded>(what: &str, got: Result<T, R>, refusal: R, code: &str) -> Result<(), String> {
+/// `Unrefused` within `what`, with what was got instead; `Unequal` within `what`, with both codes, when the refusal is the one wanted
+/// and its code is not.
+#[track_caller]
+pub fn want_coded<T: std::fmt::Debug, R: Coded>(what: &str, got: Result<T, R>, refusal: &R, code: &str) -> Result<(), Failure> {
     match got {
-        Err(found) if found == refusal && found.code() == code => Ok(()),
-        other => Err(format!("{what}: want {refusal:?} ({code}), got {other:?}")),
+        Err(found) if found == *refusal && found.code() == code => Ok(()),
+        Err(found) if found == *refusal => Err(Failure::unequal("the refusal's code", code, found.code()).within(what)),
+        other => Err(Failure::unrefused(refusal, &other).within(what)),
     }
 }
 
 /// `got` must be made: its refusal, with its code, is the failure.
 ///
 /// # Errors
-/// The refusal, shown with its code.
-pub fn good<T, R: Coded>(what: &str, got: Result<T, R>) -> Result<T, String> {
-    got.map_err(|r| format!("{what}: refused {r:?} ({})", r.code()))
+/// `Refused` within `what`, with the refusal and its code.
+#[track_caller]
+pub fn good<T, R: Coded>(what: &str, got: Result<T, R>) -> Result<T, Failure> {
+    match got {
+        Ok(made) => Ok(made),
+        Err(refusal) => Err(Failure::from(refusal).within(what)),
+    }
 }
 
 /// The rows a version made, as the store reads them back.

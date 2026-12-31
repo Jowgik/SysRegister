@@ -33,11 +33,19 @@ impl<M> Stored for KeyRow<M> {
             .col(Kind::Time.column(KeyColumn::Start))
             .col(Kind::Id.column(KeyColumn::Tx));
         let _key = table.primary_key(Index::create().name(Iden::to_string(&KeyConstraint::Key)).col(KeyColumn::Wall).col(KeyColumn::Id));
-        table.to_owned()
+        table
     }
 
     fn columns() -> Vec<KeyColumn> {
-        vec![KeyColumn::Wall, KeyColumn::Origin, KeyColumn::Id, KeyColumn::Agent, KeyColumn::Public, KeyColumn::Start, KeyColumn::Tx]
+        vec![
+            KeyColumn::Wall,
+            KeyColumn::Origin,
+            KeyColumn::Id,
+            KeyColumn::Agent,
+            KeyColumn::Public,
+            KeyColumn::Start,
+            KeyColumn::Tx,
+        ]
     }
 
     fn cells(&self) -> Result<Vec<Cell>, UnitRefusal> {
@@ -69,6 +77,7 @@ impl Reads for KeyRow<Read> {
             cells.bytes(&KeyColumn::Public)?,
         )?;
         let start = cells.time(&KeyColumn::Start)?;
-        Self::stored(wall, cells.id(&KeyColumn::Tx)?, public, start)
+        let tx = cells.id(&KeyColumn::Tx)?;
+        Self::stored(wall, tx, public, start)
     }
 }

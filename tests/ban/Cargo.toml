@@ -9,8 +9,13 @@ publish.workspace = true
 # Ban 17 (docs/ban.md): the check reads every source file of every crate with syn, a parser, never a pattern match on text.
 # Both versions are the ones Cargo.lock already holds (ADR 0002: a library not in its table is a new ADR).
 [dependencies]
-syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
-proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+base = { path = "../../crates/base" }
+serde.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+proc-macro2.workspace = true
+# The one failure type of the tests (tests/support/src/failure.rs), which `refusals` returns.
+support = { path = "../support" }
 
 [lints]
 workspace = true

@@ -1,33 +1,17 @@
 // Where a developer's secret key signs (ADR 0005 section 5; crates/front/src/keys.rs `PlaceAnswer`): the secret holds the key, the project wall
 // and the origin; the front answers the rest on `GET /v1/keys/{key}/place`: the key's name and environment, and the first agent of the project
-// wall and of the environment's wall (left out until that wall is founded). The answer is read by its fields, and it is held to the secret it
+// wall and of the environment's wall (left out until that wall is founded). The answer (answers.ts `PlaceAnswer`) is held to the secret it
 // was asked for: an answer for another key, origin or project wall is refused, never used.
 
-import { Target } from "./developer.js";
+import { PlaceAnswer, placeAnswerOf } from "./answers.js";
+import type { Target } from "./bodies.js";
 import { Fields } from "./json.js";
-import { Id, idBytes, parseId } from "./id.js";
+import { Id, idBytes } from "./id.js";
 import { toHex } from "./octets.js";
 import { SecretKey } from "./secretkey.js";
-import { targetOf } from "./words.js";
 
-/** A wall and the first agent of it, which the key's claims name there. */
-export interface Home {
-  readonly wall: Id;
-  readonly agent: Id;
-}
-
-/** Where the key signs, as the front answers it. */
-export interface KeyPlace {
-  readonly key: Id;
-  /** The key's name: `sreg_key_test_` or `sreg_key_prod_` (or an older `sreg_key_live_` or `jk_key_` form) and 24 letters. */
-  readonly name: string;
-  readonly environment: Target;
-  readonly origin: Id;
-  /** Where a deploy's claims name the project. */
-  readonly project: Home;
-  /** Where the environment's acts are signed; null until the wall is founded. */
-  readonly environmentWall: Home | null;
-}
+/** Where the key signs, as the front answers it, held to the secret that asked (`keyPlaceOf`). */
+export type KeyPlace = PlaceAnswer;
 
 /** The front's place answer is not for the key that asked: the field named is another than the secret's. */
 export class PlaceNotOfTheKey extends Error {
@@ -78,21 +62,9 @@ export function keyNamesOf(environment: Target, key: Id): readonly string[] {
   return [prefixOf(environment) + letters, ...olderPrefixesOf(environment).map((prefix) => prefix + letters)];
 }
 
-function homeOf(fields: Fields): Home {
-  return { wall: parseId(fields.text("wall")), agent: parseId(fields.text("agent")) };
-}
-
 /** The place the front's answer `fields` shows for `secret`'s key, held to the secret. */
 export function keyPlaceOf(fields: Fields, secret: SecretKey): KeyPlace {
-  const environment = targetOf(fields.text("environment"), fields.where);
-  const place: KeyPlace = {
-    key: parseId(fields.text("key")),
-    name: fields.text("name"),
-    environment,
-    origin: parseId(fields.text("origin")),
-    project: homeOf(fields.object("project")),
-    environmentWall: fields.has("environment_wall") ? homeOf(fields.object("environment_wall")) : null,
-  };
+  const place = placeAnswerOf(fields);
   if (place.key !== secret.id) {
     throw new PlaceNotOfTheKey("key");
   }
@@ -102,7 +74,7 @@ export function keyPlaceOf(fields: Fields, secret: SecretKey): KeyPlace {
   if (place.project.wall !== secret.wall) {
     throw new PlaceNotOfTheKey("project wall");
   }
-  if (!keyNamesOf(environment, place.key).includes(place.name)) {
+  if (!keyNamesOf(place.environment, place.key).includes(place.keyName)) {
     throw new PlaceNotOfTheKey("name");
   }
   return place;

@@ -1,0 +1,5 @@
+// expect: clippy::disallowed_methods
+// names: isize::saturating_neg
+pub fn f(x: isize) {
+    let _value = x.saturating_neg();
+}

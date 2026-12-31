@@ -27,7 +27,6 @@ import {
   readNamedHash,
   fetchWithWake,
   wakeDelaySeconds,
-  SregTransportError,
   readNumberedHash,
   routes,
   signedHeadOf,
@@ -57,11 +56,11 @@ import {
 
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
-test("a waking product's gate answers are retried with backoff to the cap: the contract read wakes a paused product once, a 503 waits its Retry-After, and the cap ends in a transport error naming the status and the wait", async () => {
+test("a waking product's 503 is retried with Retry-After and an unproven 403 is returned once with no warm call", async () => {
   assert.equal(wakeDelaySeconds(503, "", "1"), 1);
   assert.equal(wakeDelaySeconds(503, "", "9"), 5);
   assert.equal(wakeDelaySeconds(503, "", null), null);
-  assert.equal(wakeDelaySeconds(403, '{"refused":"unproven"}', null), 1);
+  assert.equal(wakeDelaySeconds(403, '{"refused":"unproven"}', null), null);
   assert.equal(wakeDelaySeconds(403, '{"refused":"JG079"}', null), null);
   assert.equal(wakeDelaySeconds(200, "", null), null);
   const original = globalThis.fetch;
@@ -82,12 +81,9 @@ test("a waking product's gate answers are retried with backoff to the cap: the c
       seen.push(String(input));
       return new Response('{"refused":"unproven"}', { status: 403 });
     }) as typeof fetch;
-    await assert.rejects(() => fetchWithWake("http://example.invalid/v1/keys/k/place", { method: "GET" }, "GET", "/v1/keys/k/place", true, 40), (failure: Error) => failure instanceof SregTransportError && failure.message.includes("403"));
-    assert.equal(seen[0], "http://example.invalid/v1/keys/k/place");
-    assert.equal(seen[1], "http://example.invalid/v1/contract");
-    assert.equal(seen[2], "http://example.invalid/v1/keys/k/place");
-    assert.ok(seen.length >= 3);
-    assert.equal(seen.filter((each) => each === "http://example.invalid/v1/contract").length, 1);
+    const unproven = await fetchWithWake("http://example.invalid/v1/keys/k/place", { method: "GET" }, "GET", "/v1/keys/k/place", true, 40);
+    assert.equal(unproven.status, 403);
+    assert.deepEqual(seen, ["http://example.invalid/v1/keys/k/place"]);
     let codeCalls = 0;
     globalThis.fetch = (async () => {
       codeCalls += 1;
@@ -232,8 +228,8 @@ test("the SDK's only runtime dependencies are the two audited Ed25519 and sha256
   assert.ok(existsSync(join(import.meta.dirname, "..", "..", "package-lock.json")));
 });
 
-test("contract version 28: the number of the version, and the numbers the heads and declaring reads ask by", () => {
-  assert.equal(CONTRACT_VERSION, 28);
+test("contract version 33: the number of the version, and the numbers the heads and declaring reads ask by", () => {
+  assert.equal(CONTRACT_VERSION, 33);
   assert.equal(Asked.Heads, 8);
   assert.equal(Asked.Declaring, 9);
   assert.deepEqual(
@@ -318,7 +314,7 @@ test("a kind's declaring answer is read whole: the action, the block with or wit
 
 test("the kinds answer of version 5 is read whole: an entity's value, a node's states, counts, pair, duplicate and direction rules and rules, an operation's guards", () => {
   const [state, measure] = [issueId(), issueId()];
-  const rule = { left: "the unit's amount", operator: "greater_than_or_equal", right: "amount 0", reads_time: false };
+  const rule = { left: "the unit's amount", operator: "greater_than_or_equal", right: "amount 0", reads_time: false, form: { left: { fact: "amount" }, operator: "greater_than_or_equal", right: { value: { type: "amount", value: 0 } } } };
   const base = { class: 1, class_name: "entity", name: "Account", version: 2, transaction: issueId(), carried: "declared", facts: [] };
   const wall = issueId();
   const read = organizationKindsOf(
@@ -347,13 +343,13 @@ test("the kinds answer of version 5 is read whole: an entity's value, a node's s
             rules: [rule],
           },
         },
-        { ...base, class: 3, class_name: "operation", name: "Pay", operation: { parameters: [{ name: "amount", holds: "amount" }], expansion: [{ step: "state", says: "state it" }], guards: [rule] } },
+        { ...base, class: 3, class_name: "operation", name: "Pay", operation: { parameters: [{ name: "amount", holds: "amount" }], expansion: [{ step: "state", says: "state it", fields: { unit: "u", facts: [] } }], guards: [rule] } },
         { ...base, class: 1, name: "Plain", record: { access: "open", state, first: "a", steps: [], rules: [] } },
       ],
     }),
   );
   const [account, team, pay, plain] = read.kinds;
-  const guard = { left: "the unit's amount", operator: "greater_than_or_equal", right: "amount 0", readsTime: false };
+  const guard = { left: "the unit's amount", operator: "greater_than_or_equal", right: "amount 0", readsTime: false, form: rule.form };
   assert.deepEqual(account?.record?.value, { measures: [measure], owe: "refused", hold: "allowed" });
   assert.equal(plain?.record?.value, null, "a record that declares no value shows none");
   assert.deepEqual(team?.node, {

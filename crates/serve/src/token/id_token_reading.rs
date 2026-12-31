@@ -7,6 +7,7 @@ use super::id_token::IdToken;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use contract::refusal::Refusal;
+use zeroize::Zeroizing;
 
 /// The bytes a base64url part holds.
 fn part(text: &str) -> Result<Vec<u8>, Refusal> {
@@ -26,10 +27,7 @@ impl IdToken {
         let read: Header = serde_json::from_slice(&part(header)?).map_err(|_not_a_header| Refusal::TokenMalformed)?;
         let algorithm = Algorithm::of(read.alg)?;
         let claims_read: Claims = serde_json::from_slice(&part(claims)?).map_err(|_not_claims| Refusal::TokenMalformed)?;
-        let mut signed = Vec::new();
-        signed.extend_from_slice(header.as_bytes());
-        signed.push(b'.');
-        signed.extend_from_slice(claims.as_bytes());
-        Ok(Self { text: String::from(text), algorithm, kid: read.kid, claims: claims_read, signed, signature: part(signature)? })
+        let signed = base::signed::message(&[header.as_bytes(), b".", claims.as_bytes()]);
+        Ok(Self { text: Zeroizing::new(String::from(text)), algorithm, kid: read.kid, claims: claims_read, signed, signature: part(signature)? })
     }
 }

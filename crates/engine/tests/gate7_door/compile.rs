@@ -6,9 +6,10 @@
 
 use compile_proof::alone;
 use std::path::Path;
+use support::failure::Failure;
 
 #[test]
-fn compile_proof_a_unit_a_path_names_has_a_kind_and_the_kind_it_is_judged_by_is_resolved_only_inside_the_judge() -> Result<(), String> {
+fn compile_proof_a_unit_a_path_names_has_a_kind_and_the_kind_it_is_judged_by_is_resolved_only_inside_the_judge() -> Result<(), Failure> {
     alone::all(
         "door",
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gate7_door/programs"),

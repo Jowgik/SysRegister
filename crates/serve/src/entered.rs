@@ -4,6 +4,7 @@ use crate::caller::Unproved;
 use crate::front::Front;
 use crate::reply::Reply;
 use crate::request::Parsed;
+use crate::route::door::Door;
 use crate::telemetry;
 use contract::refusal::Refusal;
 
@@ -16,9 +17,10 @@ impl Front {
     /// only when the front holds that wall.
     ///
     /// # Errors
-    /// The refusals of a proof that does not hold; `RequestsOverLimit` when a proven key has made its limit this second; the served
-    /// request's refusals.
-    pub(crate) async fn entered(&self, parsed: Parsed, seen: &mut telemetry::Seen) -> Result<Reply, Refusal> {
+    /// The refusals of a proof that does not hold; `RequestsOverLimit` when a proven key has made its limit this second;
+    /// `WallOfAnotherProduct` when the path names the wall under a product it is not of, judged once the proofs held, so a stranger
+    /// learns nothing of whose a wall is; the served request's refusals.
+    pub(crate) async fn entered(&self, parsed: Parsed, door: Door, seen: &mut telemetry::Seen) -> Result<Reply, Refusal> {
         for presented in parsed.proofs(self.platform.wall())? {
             let named = presented.wall();
             match self.proved(presented).await {
@@ -26,7 +28,7 @@ impl Front {
                     let used = self.limited(&caller).await?;
                     seen.proven(&caller, &used);
                     match used {
-                        telemetry::Used::Within { .. } => {}
+                        telemetry::Used::Within { .. } | telemetry::Used::Unlimited { .. } => {}
                         telemetry::Used::Over { .. } => return Err(Refusal::RequestsOverLimit),
                     }
                 }
@@ -40,6 +42,14 @@ impl Front {
                 }
             }
         }
-        self.served(parsed).await
+        match door {
+            Door::Product { product, wall } => {
+                if self.product_of(wall).await? != Some(product) {
+                    return Err(Refusal::WallOfAnotherProduct);
+                }
+            }
+            Door::Unnamed => {}
+        }
+        Box::pin(self.served(parsed, seen)).await
     }
 }

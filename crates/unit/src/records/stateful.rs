@@ -5,7 +5,7 @@ use crate::records::sealed;
 use crate::records::sensitivity::Sensitivity;
 use crate::refusal::Refusal;
 use crate::rules::Rules;
-use crate::unique::Comparison;
+use crate::unique::{Comparison, UniqueDeclaration, UniqueKey};
 use base::fact::FactValue;
 use base::id::Uuid;
 use operators::rule::{Context, Rule};
@@ -34,25 +34,53 @@ pub trait Stateful: sealed::Faceted + Sized {
         Ok(self)
     }
 
-    /// The kind with the fact of `attribute` unique: no two of its units hold one value of it (founder, 2026-11-26: "fact is
-    /// also kind property"). The declaration is off until the developer sets it; the writer enforces it over the kind's units
-    /// in the wall.
+    /// The kind with the fact of `attribute`, or the ordered list of facts, unique: no two of its units hold one value of the
+    /// fact or of every fact in the list together (founder, 2026-11-26: "fact is also kind property"). The declaration is off
+    /// until the developer sets it; the writer enforces it over the kind's units in the wall.
     ///
     /// # Errors
-    /// `AttributeNotInKind` when the kind does not describe `attribute`.
-    fn unique(mut self, attribute: Uuid) -> Result<Self, Refusal> {
-        self.facets_mut().unique(attribute)?;
+    /// `UniqueKeyEmpty` for an empty list; `AttributeRepeated` when one attribute is named twice in one key; `AttributeNotInKind`
+    /// when the kind does not describe one attribute.
+    fn unique<A: UniqueDeclaration>(mut self, attributes: A) -> Result<Self, Refusal> {
+        self.facets_mut().unique_key(attributes.unique_key()?)?;
         Ok(self)
     }
 
-    /// The kind with the fact of `attribute` unique, compared by `comparison`: exact, or ignoring case with the table it pins
-    /// (design.md 4.3; founder-rulings.md, 2026-11-29, "B"). The declaration is off until the developer sets it.
+    /// The kind with the fact of `attribute`, or the ordered list of facts, unique, each compared by `comparison`: exact, or
+    /// ignoring case with the table it pins (design.md 4.3; founder-rulings.md, 2026-11-29, "B"). The declaration is off until
+    /// the developer sets it.
     ///
     /// # Errors
-    /// `AttributeNotInKind` when the kind does not describe `attribute`.
-    fn unique_by(mut self, attribute: Uuid, comparison: Comparison) -> Result<Self, Refusal> {
-        self.facets_mut().unique_by(attribute, comparison)?;
+    /// `UniqueKeyEmpty` for an empty list; `AttributeRepeated` when one attribute is named twice in one key; `AttributeNotInKind`
+    /// when the kind does not describe one attribute.
+    fn unique_by<A: UniqueDeclaration>(mut self, attributes: A, comparison: Comparison) -> Result<Self, Refusal> {
+        self.facets_mut().unique_key(attributes.unique_key()?.compared(&comparison))?;
         Ok(self)
+    }
+
+    /// The kind with the ordered list of facts of `key` unique together: no two of its units hold one value of every fact of the
+    /// key in its order. Same as `unique` with a key already made.
+    ///
+    /// # Errors
+    /// `UniqueKeyEmpty` for an empty list; `AttributeRepeated` when one attribute is named twice in one key; `AttributeNotInKind`
+    /// when the kind does not describe one attribute.
+    fn unique_key<K: UniqueDeclaration>(mut self, key: K) -> Result<Self, Refusal> {
+        self.facets_mut().unique_key(key.unique_key()?)?;
+        Ok(self)
+    }
+
+    /// The kind with the ordered list of facts of `key` unique together, each compared by `comparison`.
+    ///
+    /// # Errors
+    /// As `unique_key`.
+    fn unique_key_by<K: UniqueDeclaration>(mut self, key: K, comparison: Comparison) -> Result<Self, Refusal> {
+        self.facets_mut().unique_key(key.unique_key()?.compared(&comparison))?;
+        Ok(self)
+    }
+
+    /// The unique keys the kind declares, in the order declared.
+    fn unique_keys(&self) -> &[UniqueKey] {
+        self.facets().unique_keys()
     }
 
     /// Whether the fact of `attribute` is unique among the kind's units.
@@ -65,9 +93,49 @@ pub trait Stateful: sealed::Faceted + Sized {
         self.facets().unique_comparison(attribute)
     }
 
-    /// The attributes the kind declares unique, in order.
+    /// The attributes the kind declares unique, each once, in the order declared.
     fn unique_attributes(&self) -> impl Iterator<Item = Uuid> + '_ {
         self.facets().unique_attributes()
+    }
+
+    /// The kind with the fact of `attribute` marked fixed (write once): after a unit first asserts it, no later change or
+    /// retract of it is allowed. The mark is off until declared.
+    ///
+    /// # Errors
+    /// `AttributeNotInKind` when the kind does not describe `attribute`.
+    fn fixed(mut self, attribute: Uuid) -> Result<Self, Refusal> {
+        self.facets_mut().fixed(attribute)?;
+        Ok(self)
+    }
+
+    /// Whether the fact of `attribute` is marked fixed (write once).
+    fn is_fixed(&self, attribute: Uuid) -> bool {
+        self.facets().is_fixed(attribute)
+    }
+
+    /// The facts the kind marks fixed (write once), in the order of their ids.
+    fn fixed_attributes(&self) -> impl Iterator<Item = Uuid> + '_ {
+        self.facets().fixed_attributes()
+    }
+
+    /// The kind with the state `state` marked final (settled): it has no outgoing step, and no later version of the kind may add
+    /// one.
+    ///
+    /// # Errors
+    /// `StateUnknown` when the kind does not name the state; `FinalStateReopened` when the state has an outgoing step.
+    fn settled(mut self, state: &str) -> Result<Self, Refusal> {
+        self.facets_mut().settled(state)?;
+        Ok(self)
+    }
+
+    /// Whether the state `state` is marked final (settled).
+    fn is_final(&self, state: &str) -> bool {
+        self.facets().is_final(state)
+    }
+
+    /// The states the kind marks final (settled), in the order of their names.
+    fn final_states(&self) -> impl Iterator<Item = &str> + '_ {
+        self.facets().final_states()
     }
 
     /// The kind with `attribute`, a fact it describes, marked as its business date (founder-rulings.md, 2026-11-29, "C1").

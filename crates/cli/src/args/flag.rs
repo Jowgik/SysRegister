@@ -1,6 +1,7 @@
 //! The flags a command takes.
 
 use crate::Failure;
+use serve::deploy::Target;
 
 const OUT: &str = "--out";
 const KEY: &str = "--key";
@@ -25,6 +26,16 @@ const SEALER: &str = "--sealer";
 const HEAD_FILE: &str = "--head";
 const HISTORY: &str = "--history";
 const DECLARING_FILE: &str = "--declaring";
+const PRODUCT: &str = "--product";
+const KEY_FILE: &str = "--key-file";
+const CONSOLE: &str = "--console";
+const NAME: &str = "--name";
+const DESCRIPTION: &str = "--description";
+const SIZE: &str = "--size";
+const ENVIRONMENT: &str = "--env";
+const REASON: &str = "--reason";
+const TAG: &str = "--tag";
+const ROLE: &str = "--role";
 
 /// `Flag`, its read from a pair of arguments and its word, from one listing: each flag once, with its word.
 macro_rules! flags {
@@ -101,39 +112,68 @@ flags! {
     History = HISTORY,
     /// `--declaring`.
     Declaring = DECLARING_FILE,
+    /// `--product`.
+    Product = PRODUCT,
+    /// `--key-file`.
+    KeyFile = KEY_FILE,
+    /// `--console`.
+    Console = CONSOLE,
+    /// `--name`.
+    Name = NAME,
+    /// `--description`.
+    Description = DESCRIPTION,
+    /// `--size`.
+    Size = SIZE,
+    /// `--env`.
+    Env = ENVIRONMENT,
+    /// `--reason`.
+    Reason = REASON,
+    /// `--tag`.
+    Tag = TAG,
+    /// `--role`.
+    Role = ROLE,
 }
 
-impl Flag {
+/// The words `--to` and `--env` take, each its environment's own.
+const TARGETS: [&str; 2] = [Target::Sandbox.word(), Target::Production.word()];
 
-    /// What its value is, as the usage names it.
-    const fn value(&self) -> &'static str {
+impl Flag {
+    /// What its value is, as the usage names it: one name, or each word it takes.
+    const fn value(&self) -> &'static [&'static str] {
         match self {
-            Self::Out | Self::Key => "F",
-            Self::Wall => "W",
-            Self::Origin => "O",
-            Self::Id | Self::Ended => "K",
-            Self::Agent => "A",
-            Self::Action => "X",
-            Self::Method => "M",
-            Self::Path => "P",
-            Self::Claim => "C",
-            Self::At => "MICROS",
-            Self::Unit => "U",
-            Self::Transaction => "T",
-            Self::New => "F2",
-            Self::File => "DEFINITIONS",
-            Self::To => "sandbox|production",
-            Self::Front => "URL",
-            Self::Project => "PROJECT",
-            Self::Sealer => "SEALER_KEY_FILE",
-            Self::Head => "HEAD_FILE",
-            Self::History => "HISTORY_FILE",
-            Self::Declaring => "DECLARING_FILE",
+            Self::Out | Self::Key => &["F"],
+            Self::Wall => &["W"],
+            Self::Origin => &["O"],
+            Self::Id | Self::Ended => &["K"],
+            Self::Agent => &["A"],
+            Self::Action => &["X"],
+            Self::Method => &["M"],
+            Self::Path => &["P"],
+            Self::Claim => &["C"],
+            Self::At => &["MICROS"],
+            Self::Unit => &["U"],
+            Self::Transaction => &["T"],
+            Self::New => &["F2"],
+            Self::File => &["DEFINITIONS"],
+            Self::To | Self::Env => &TARGETS,
+            Self::Front | Self::Console => &["URL"],
+            Self::Project => &["PROJECT"],
+            Self::Product => &["PRODUCT"],
+            Self::KeyFile => &["SECRET_KEY_FILE"],
+            Self::Name => &["NAME"],
+            Self::Reason | Self::Description => &["TEXT"],
+            Self::Tag => &["TAG"],
+            Self::Role => &["ROLE"],
+            Self::Size => &["SIZE"],
+            Self::Sealer => &["SEALER_KEY_FILE"],
+            Self::Head => &["HEAD_FILE"],
+            Self::History => &["HISTORY_FILE"],
+            Self::Declaring => &["DECLARING_FILE"],
         }
     }
 
     /// The flag and its value, as the usage shows it.
     pub(super) fn shown(&self) -> String {
-        format!("{} {}", self.word(), self.value())
+        format!("{} {}", self.word(), self.value().join("|"))
     }
 }

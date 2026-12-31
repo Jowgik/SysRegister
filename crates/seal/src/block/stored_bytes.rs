@@ -30,7 +30,7 @@ impl Part for Stored {
         put.extend_from_slice(&self.head);
     }
 
-    fn take(take: &mut &[u8]) -> Result<Self, Refusal> {
+    fn take<'a, T: Take<'a>>(take: &mut T) -> Result<Self, Refusal> {
         let (wall, sequence) = (take.id()?, take.number()?);
         let previous = match PreviousCase::from_number(take.number()?)? {
             PreviousCase::First => Previous::First,

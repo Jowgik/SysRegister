@@ -34,6 +34,7 @@ mod wall_ids;
 pub mod walled;
 mod whole_table;
 pub mod work;
+mod written;
 
 pub use around::Around;
 pub use clock::Clock;
@@ -41,7 +42,7 @@ pub use prepared::Prepared;
 pub use selected::Selected;
 pub use tagged::Tagged;
 pub use unread::Unread;
-pub(crate) use wall_ids::wall_ids;
+pub(crate) use wall_ids::{selected_walls, wall_ids};
 pub use walled::Walled;
 pub use work::Work;
 
@@ -50,7 +51,7 @@ use crate::refusal::Refusal;
 use sea_query::{DynIden, Expr, Query, TableName, TableRef};
 use sqlx::postgres::types::Oid;
 use sqlx::postgres::PgConnection;
-use sqlx::{Column, Row};
+use sqlx::{AssertSqlSafe, Column, Row, SqlSafeStr, SqlStr};
 use base::refusal::Refusal as UnitRefusal;
 
 impl Prepared {
@@ -68,8 +69,18 @@ impl Prepared {
         }
     }
 
+    /// The text of a statement as the database library takes it, the one place the engine states to it that a text it built is safe
+    /// (`sqlx::AssertSqlSafe`). It holds because the text is one of the engine's fixed statement shapes (design.md E6): sea-query's own
+    /// rendering of a typed statement, or a statement of `store::policy`; a value a caller gives is bound (`binding`), never written in it.
+    /// Public for a statement sent around the engine, as a check that tampers with a row sends it: the text goes to the library alone, and
+    /// no `Prepared` is made of it, so the store still takes no update and no delete.
+    #[must_use]
+    pub fn checked(sql: String) -> SqlStr {
+        AssertSqlSafe(sql).into_sql_str()
+    }
+
     pub(crate) fn binding(sql: &str, params: impl Iterator<Item = Param>) -> sqlx::query::Query<'_, sqlx::postgres::Postgres, sqlx::postgres::PgArguments> {
-        params.fold(sqlx::query(sql), |query, param| param.bind(query))
+        params.fold(sqlx::query(Self::checked(sql.to_owned())), |query, param| param.bind(query))
     }
 }
 

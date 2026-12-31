@@ -3,7 +3,7 @@
 use crate::kind_rules::act_plan::signed::Signed;
 use crate::kind_rules::act_plan::told::Told;
 use base::id::Uuid;
-use operators::rule::Balance;
+use operators::rule::{Balance, Earlier};
 use std::collections::{BTreeMap, BTreeSet};
 use unit::transactions::Effect;
 
@@ -25,13 +25,13 @@ impl Acting {
         Self { reason: reason.to_owned(), effects: effects.to_vec(), signed: Signed::Nobody, told: BTreeMap::new() }
     }
 
-    /// The act of a move, which is no act of its own: it states nothing and is signed by no one, and tells of `unit` only what the unit
-    /// holds as it stands, its `balances`, so a rule that reads a holding is judged against what the unit holds and a rule that reads
-    /// the act's agent or what the act states is refused (`ActNotGiven`).
+    /// The data step of a move, signed by `agent`, as it reaches `unit`: the attributes it asserts, `stated`, who asserted each fact the
+    /// unit held before it, `earlier`, and what the unit holds, `balances`, so a rule that reads who acts, what the act states or a
+    /// holding is judged with the act that brings the unit to the version.
     #[must_use]
-    pub fn standing(unit: Uuid, balances: Vec<Balance>) -> Self {
-        let told = BTreeMap::from([(unit, Told { stated: BTreeSet::new(), earlier: Vec::new(), balances })]);
-        Self { reason: String::new(), effects: Vec::new(), signed: Signed::Nobody, told }
+    pub fn stepping(agent: Uuid, unit: Uuid, stated: BTreeSet<Uuid>, earlier: Vec<Earlier>, balances: Vec<Balance>) -> Self {
+        let told = BTreeMap::from([(unit, Told { stated, earlier, balances })]);
+        Self { reason: String::new(), effects: Vec::new(), signed: Signed::By(agent), told }
     }
 
     /// The act signed by `agent`.

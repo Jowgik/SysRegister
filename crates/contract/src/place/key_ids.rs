@@ -20,7 +20,7 @@ impl KeyIds {
 
     /// The id a key asks by `name`, as `OriginKey::new` and `PublicKey::parse` take it.
     #[must_use]
-    pub const fn named(&self, name: KeyNamed) -> Uuid {
+    pub const fn named(&self, name: &KeyNamed) -> Uuid {
         match name {
             KeyNamed::Origin => self.origin,
             KeyNamed::Id => self.id,

@@ -45,13 +45,13 @@ const fn public_v4(four: Ipv4Addr) -> Result<(), AddressRefused> {
     }
 }
 
-/// The first 16 bits of fc00::/7, the unique local addresses, under `UNIQUE_LOCAL_MASK`.
+/// The first 16 bits of `fc00::/7`, the unique local addresses, under `UNIQUE_LOCAL_MASK`.
 const UNIQUE_LOCAL: u16 = 0xfc00;
-/// The mask of fc00::/7's first 16 bits.
+/// The mask of `fc00::/7`'s first 16 bits.
 const UNIQUE_LOCAL_MASK: u16 = 0xfe00;
-/// The first 16 bits of fe80::/10, the link-local unicast addresses, under `LINK_LOCAL_MASK`.
+/// The first 16 bits of `fe80::/10`, the link-local unicast addresses, under `LINK_LOCAL_MASK`.
 const LINK_LOCAL: u16 = 0xfe80;
-/// The mask of fe80::/10's first 16 bits.
+/// The mask of `fe80::/10`'s first 16 bits.
 const LINK_LOCAL_MASK: u16 = 0xffc0;
 
 /// An IPv6 address that is not IPv4-mapped judged.

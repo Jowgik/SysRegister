@@ -17,7 +17,7 @@ pub enum EffectWord {
 
 impl EffectWord {
     /// The engine's effect.
-    pub(super) const fn effect(&self) -> Effect {
+    pub(crate) const fn effect(&self) -> Effect {
         match self {
             Self::Value => Effect::Value,
             Self::Fact => Effect::Fact,

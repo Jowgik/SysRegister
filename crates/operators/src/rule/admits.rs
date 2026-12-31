@@ -17,8 +17,8 @@ impl Operator {
         match self {
             Self::Between => match right.sides() {
                 Sides::Bounds(low, high) => {
-                    kind.same(low.value_type())?;
-                    kind.same(high.value_type())?;
+                    kind.same(&low.value_type())?;
+                    kind.same(&high.value_type())?;
                     kind.ordered()?;
                     low.ascends_to(high)
                 }

@@ -20,27 +20,26 @@ impl Writer {
         heard.await.map_err(|_lost| Refusal::AnswerLost)?
     }
 
-    /// The read scope of `by` over `units` (the unit a single read asks, or every unit a list would list), decided from the writer's
-    /// memory as an act's grants are. An agent's is the attributes its read grants open, and which of `units` it owns or holds
-    /// authority over; an agent holding no read grant is refused with the node unit's `NotGranted`. The platform's is every attribute
-    /// the wall's kinds declare, over the whole wall.
+    /// The read scope of the agent `agent` over `units` (the unit a single read asks, or every unit a list would list), decided from the
+    /// writer's memory as an act's grants are: the attributes its read grants open, and which of `units` it owns or holds authority over;
+    /// an agent holding no read grant is refused with the node unit's `NotGranted`. Every read is an agent's of the wall (ADR 0017).
     ///
     /// # Errors
     /// `NotGranted` when the agent holds no read grant; `WriterClosed` or `AnswerLost` when the writer is gone.
-    pub async fn read_scope(&self, by: crate::grant::ReadBy, units: Vec<Uuid>) -> Result<crate::grant::ReadScope, Refusal> {
+    pub async fn read_scope(&self, agent: Uuid, units: Vec<Uuid>) -> Result<crate::grant::ReadScope, Refusal> {
         let (answer, heard) = oneshot::channel();
-        self.running.inbox.send(Envelope::Control(Control::ReadScope { by, units, answer })).await.map_err(|_closed| self.running.gone())?;
+        self.running.inbox.send(Envelope::Control(Control::ReadScope { agent, units, answer })).await.map_err(|_closed| self.running.gone())?;
         heard.await.map_err(|_lost| Refusal::AnswerLost)?
     }
 
-    /// How many units of each kind `by` reaches, by the kind's name, decided from the writer's memory as a read's scope is
+    /// How many units of each kind the agent `agent` reaches, by the kind's name, decided from the writer's memory as a read's scope is
     /// (`read_scope_of`); no row is read.
     ///
     /// # Errors
     /// `NotGranted` when the agent holds no read grant; `WriterClosed` or `AnswerLost` when the writer is gone.
-    pub async fn unit_counts(&self, by: crate::grant::ReadBy) -> Result<BTreeMap<String, usize>, Refusal> {
+    pub async fn unit_counts(&self, agent: Uuid) -> Result<BTreeMap<String, usize>, Refusal> {
         let (answer, heard) = oneshot::channel();
-        self.running.inbox.send(Envelope::Control(Control::UnitCounts { by, answer })).await.map_err(|_closed| self.running.gone())?;
+        self.running.inbox.send(Envelope::Control(Control::UnitCounts { agent, answer })).await.map_err(|_closed| self.running.gone())?;
         heard.await.map_err(|_lost| Refusal::AnswerLost)?
     }
 
@@ -63,6 +62,21 @@ impl Writer {
     pub async fn kinds(&self) -> Result<crate::kind_rules::kinds::WallKinds, Refusal> {
         let (answer, heard) = oneshot::channel();
         self.running.inbox.send(Envelope::Control(Control::Kinds { answer })).await.map_err(|_closed| self.running.gone())?;
+        heard.await.map_err(|_lost| Refusal::AnswerLost)?
+    }
+
+    /// The unit of `kind` holding `value` as its fact `attribute`, when the kind declares that fact unique: one keyed read of the
+    /// writer's memory's unique-mark index, with no row read.
+    ///
+    /// # Errors
+    /// `UnitOfNoKindInForce` for a kind the wall does not hold; `AttributeNotInKind` for a fact the kind does not mark unique;
+    /// `WriterClosed` or `AnswerLost` when the writer is gone.
+    pub async fn unique_unit(&self, kind: &str, attribute: Uuid, value: base::fact::FactValue) -> Result<Option<Uuid>, Refusal> {
+        let (answer, heard) = oneshot::channel();
+        self.running.inbox
+            .send(Envelope::Control(Control::UniqueUnit { kind: kind.to_owned(), attribute, value, answer }))
+            .await
+            .map_err(|_closed| self.running.gone())?;
         heard.await.map_err(|_lost| Refusal::AnswerLost)?
     }
 

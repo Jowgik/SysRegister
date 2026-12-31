@@ -8,6 +8,8 @@ use base::id::Uuid;
 use base::mark::Read as Marked;
 use contract::acts::{ActRowAnswer, ActsAnswer};
 use contract::refusal::Refusal;
+use contract::updates::UpdateAnswer;
+use contract::whole::sole_operation;
 use engine::cause::Cause;
 use engine::paged::Since;
 use engine::read::Read;
@@ -20,14 +22,13 @@ use trigger::claim::Received;
 
 impl Front {
     /// `GET /v1/walls/{wall}/acts`: one page of the wall's acts, newest first, held to the query's filters.
-    pub(crate) async fn acts_page(&self, wall: Uuid, received: Received, query: Option<&str>) -> Result<Reply, Refusal> {
+    pub(crate) async fn acts_page(&self, wall: Uuid, received: &Received, query: Option<&str>) -> Result<Reply, Refusal> {
         let opened = self.opened(wall).await?;
-        let _proven = self.proven_whole(&opened, &received).await?;
+        let _proven = self.proven_whole(&opened, received).await?;
         let asked = ActsQuery::parse(query, wall)?;
         let walls = self.walls(&opened.environment);
-        let size = usize::try_from(asked.limit).map_err(|_outside| Refusal::QueryLimitOutside)?;
         // Each read asks one block more than the page holds, so whether the wall goes on is read, not guessed.
-        let wanted = u64::try_from(asked.limit).map_err(|_outside| Refusal::QueryLimitOutside)?.checked_add(1).ok_or(Refusal::QueryLimitOutside)?;
+        let wanted = asked.page.wanted_rows()?;
         let mut since = match &asked.after {
             Some(cursor) => cursor.since(),
             None => Since::Newest,
@@ -75,11 +76,11 @@ impl Front {
                 if !asked.in_window(header.time())? {
                     continue;
                 }
-                if acts.len() >= size {
+                if asked.page.filled_by(acts.len()) {
                     more = true;
                     break 'pages;
                 }
-                let row = ActRowAnswer { id: header.id().to_string(), at: contract::answer::utc_text(header.time())?, agent: agent.to_string(), outcome, code, words, next, operation: None, operations: Vec::new(), called: None };
+                let row = ActRowAnswer { id: header.id().to_string(), at: contract::answer::utc_text(header.time())?, agent: agent.to_string(), outcome, code, words, next, operation: None, operations: Vec::new(), called: None, updates: Vec::new() };
                 acts.push((*sequence, *transaction, row));
             }
             match blocks.last() {
@@ -94,10 +95,14 @@ impl Front {
         // What each act of the page called is read for the acts the page shows, never for one a filter left out.
         let shown: Vec<Uuid> = acts.iter().map(|(_sequence, transaction, _row)| *transaction).collect();
         let mut called = self.called(&opened, &shown).await?;
+        let updated = walls.updates_of(&opened.writer, &shown).await?;
         let mut rows = Vec::with_capacity(acts.len());
         for (_sequence, transaction, mut row) in acts {
-            if let Some(named) = called.remove(&transaction) {
-                (row.operation, row.operations, row.called) = (named.operation, named.operations, named.kind);
+            // `called` answers for each transaction it is asked of, an act that called nothing among them.
+            let named = called.remove(&transaction).ok_or(Refusal::TransactionUnknown)?;
+            (row.operation, row.operations, row.called) = (sole_operation(&named.operations), named.operations, named.kind);
+            if let Some(updated) = updated.get(&transaction) {
+                row.updates = UpdateAnswer::each(updated);
             }
             rows.push(row);
         }

@@ -17,8 +17,8 @@ impl S3Heads {
     /// is another writer's put for the number that has not landed, and is refused as unsettled.
     async fn same_as_held(&self, head: SignedHead) -> Result<(), Refusal> {
         match self.at(head.head().wall(), head.head().sequence()).await? {
-            Held::Present(held) => head.settled(Stands::Present(&held)),
-            Held::Absent => head.settled(Stands::Absent),
+            Held::Present(written) => head.settled(&Stands::Present(&written)),
+            Held::Absent => head.settled(&Stands::Absent),
         }
     }
 
@@ -43,7 +43,7 @@ impl S3Heads {
         // own answer (404) before anything is written, and a bucket there has its key published before the first head.
         let latest = self.latest_number(head.head().wall()).await?;
         self.key_published(head.head().wall()).await?;
-        match head.placed(latest)? {
+        match head.placed(&latest)? {
             Placed::Written => self.same_as_held(head).await,
             Placed::Next => self.create(head).await,
         }

@@ -57,7 +57,7 @@ impl Page {
         all.into_iter()
             .filter(|segment| {
                 self.filters.iter().filter(|filter| filter.attribute == sort.attribute).all(|filter| match &filter.test {
-                    Test::Whole { low, high } => inside(*low, *high, segment.clone()).is_some(),
+                    Test::Whole { low, high } => inside(*low, *high, segment).is_some(),
                     Test::Flag(_) | Test::Words(_) => true,
                 })
             })

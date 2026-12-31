@@ -10,8 +10,8 @@ impl Platform {
         let key = self.place.key();
         json!({
             "wall": self.place.wall().to_string(),
-            "origin": key.named(KeyNamed::Origin).to_string(),
-            "agent": key.named(KeyNamed::Agent).to_string(),
+            "origin": key.named(&KeyNamed::Origin).to_string(),
+            "agent": key.named(&KeyNamed::Agent).to_string(),
             "action": self.place.action().to_string(),
             "key": self.portal.to_string(),
         })

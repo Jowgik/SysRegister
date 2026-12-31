@@ -1,7 +1,5 @@
 //! The one order of an atom's facts.
 
-use super::facts::Facts;
-use super::held_fact::Fact;
 use crate::id::Uuid;
 use std::collections::BTreeMap;
 
@@ -10,29 +8,6 @@ use std::collections::BTreeMap;
 pub enum Repeated {
     /// Two facts of one attribute.
     Attribute,
-}
-
-impl Fact {
-    /// The facts in the one order the leaf and the store use, by attribute, each attribute once.
-    ///
-    /// # Errors
-    /// `Repeated::Attribute` when an attribute is stated twice.
-    pub fn in_order(facts: Vec<Self>) -> Result<Vec<Self>, Repeated> {
-        ordered(facts, Self::attribute)
-    }
-}
-
-impl Facts {
-    /// The facts, in the one order the leaf and the store use, each attribute once.
-    ///
-    /// # Errors
-    /// `Repeated::Attribute` when an attribute is stated twice.
-    pub fn in_order(self) -> Result<Vec<Fact>, Repeated> {
-        match self {
-            Self::None => Ok(Vec::new()),
-            Self::These(first, rest) => Fact::in_order(std::iter::once(first).chain(rest).collect()),
-        }
-    }
 }
 
 /// The one order of an atom's facts, its leaf's and its store's: by attribute, each attribute once. A node's statements take

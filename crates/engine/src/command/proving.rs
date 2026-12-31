@@ -15,8 +15,8 @@ impl Initiated {
     /// The proven trigger of the command whose hash is `command`, claiming `claimed`: its claim names the wall as its origin, the
     /// agent of the kind and the action of the operation the command claims (`Called::claimed_action`), and holds the cause in place
     /// of a proof. Whether the wall holds that call is judged after, by `Called::holds`, as for a signed trigger.
-    pub(super) fn proven(&self, command: [u8; 32], claimed: Called<Cause>, at: i64, facts: CheckedFacts) -> Result<Proven, TriggerRefusal> {
-        let action = claimed.claimed_action()?;
+    pub(super) fn proven(&self, command: [u8; 32], claimed: impl std::borrow::Borrow<Called<Cause>>, at: i64, facts: CheckedFacts) -> Result<Proven, TriggerRefusal> {
+        let action = claimed.borrow().claimed_action()?;
         let named = |name: Named| match name {
             Named::Wall => self.wall,
             Named::Id => self.id,
