@@ -496,7 +496,7 @@ dependencies = [
  "serde",
  "serde_json",
  "support",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1671,7 +1671,7 @@ dependencies = [
  "serde",
  "serde_json",
  "support",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2500,7 +2500,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "store",
- "syn 2.0.119",
+ "syn 3.0.10",
  "tokio",
  "transaction",
  "trigger",
